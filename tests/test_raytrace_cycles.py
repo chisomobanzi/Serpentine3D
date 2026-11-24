@@ -1,0 +1,470 @@
+"""The Cycles frame source behind the Raytraced display mode.
+
+Most of this runs against a stand-in for the compiled module, so CI (which
+has no Cycles build) still checks the rules: which device, what size to
+render at, which sky, when to rebuild. The last test drives the real CPU
+build when there is one and skips otherwise.
+"""
+from __future__ import annotations
+
+import math
+import os
+import time
+
+import numpy as np
+import pytest
+
+from serpentine3d import raytrace
+from serpentine3d.core import geometry as g
+from serpentine3d.core.scene import Scene
+from serpentine3d.raytrace import cycles
+
+# -- pure rules ---------------------------------------------------------------
+
+def test_device_prefers_optix_then_cuda_then_cpu(monkeypatch):
+    monkeypatch.delenv(cycles.DEVICE_ENV, raising=False)
+    cpu = "CPU: AMD Ryzen 9 8940HX"
+    cuda = "CUDA: NVIDIA GeForce RTX 5070 Laptop GPU"
+    optix = "OPTIX: NVIDIA GeForce RTX 5070 Laptop GPU"
+    assert cycles.choose_device([cpu, cuda, optix]) == "OPTIX"
+    assert cycles.choose_device([cpu, cuda]) == "CUDA"
+    assert cycles.choose_device([cpu]) == "CPU"
+    assert cycles.choose_device([]) == "CPU"
+
+
+def test_device_override_from_the_environment(monkeypatch):
+    listing = ["CPU: x", "OPTIX: y"]
+    monkeypatch.setenv(cycles.DEVICE_ENV, "cpu")
+    assert cycles.choose_device(listing) == "CPU"
+    # asking for a device the machine lacks lands where the binding would
+    monkeypatch.setenv(cycles.DEVICE_ENV, "CUDA")
+    assert cycles.choose_device(listing) == "CPU"
+
+
+def test_render_size_halves_a_big_viewport():
+    assert cycles.render_size(1280, 720) == (1280, 720)
+    assert cycles.render_size(800, 1200) == (800, 1200)
+    assert cycles.render_size(1281, 720) == (640, 360)
+    assert cycles.render_size(1920, 1080) == (960, 540)
+    assert cycles.render_size(2560, 1440) == (1280, 720)
+    # a pane not laid out yet still gets a frame to render into
+    assert cycles.render_size(0, 0) == (1, 1)
+
+
+def test_hdri_from_the_environment_first(monkeypatch, tmp_path):
+    sky = tmp_path / "sky.exr"
+    sky.write_bytes(b"")
+    monkeypatch.setenv(cycles.HDRI_ENV, str(sky))
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "none" / "*.exr"))
+    assert cycles.choose_hdri() == str(sky)
+
+
+def test_hdri_falls_back_to_blenders_courtyard(monkeypatch, tmp_path):
+    monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
+    for version in ("5.3", "5.2"):
+        world = tmp_path / version / "world"
+        world.mkdir(parents=True)
+        (world / "courtyard.exr").write_bytes(b"")
+    monkeypatch.setattr(cycles, "HDRI_GLOB",
+                        str(tmp_path / "*" / "world" / "courtyard.exr"))
+    assert cycles.choose_hdri() == str(tmp_path / "5.2" / "world"
+                                       / "courtyard.exr")
+
+
+def test_no_hdri_anywhere(monkeypatch, tmp_path):
+    monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "*.exr"))
+    assert cycles.choose_hdri() is None
+
+
+def test_fov_stays_vertical_in_a_tall_frame():
+    # Cycles fits the field of view to the longer side; ours is vertical
+    assert cycles.cycles_fov(45.0, 320, 180) == pytest.approx(45.0)
+    assert cycles.cycles_fov(45.0, 180, 180) == pytest.approx(45.0)
+    tall = cycles.cycles_fov(45.0, 180, 360)
+    assert math.tan(math.radians(tall) / 2) == pytest.approx(
+        math.tan(math.radians(45.0) / 2) * 0.5)
+
+
+def test_up_along_the_view_is_replaced():
+    # straight down with Z up: +Y goes up the frame, as in a plan view
+    assert cycles.usable_up((0, 0, 10), (0, 0, 0), (0, 0, 1)) == \
+        pytest.approx((0, 1, 0))
+    assert cycles.usable_up((0, 0, -10), (0, 0, 0), (0, 0, 1)) == \
+        pytest.approx((0, 1, 0))
+    up = cycles.usable_up((0, 10, 0), (0, 0, 0), (0, -1, 0))
+    assert abs(up[1]) < 1e-9 and np.linalg.norm(up) == pytest.approx(1.0)
+    assert cycles.usable_up((10, 0, 0), (0, 0, 0), (0, 0, 1)) == (0, 0, 1)
+
+
+# -- the source's bookkeeping, on a stand-in for the compiled module ----------
+
+class FakeRenderer:
+    def __init__(self, device, width, height):
+        self.device, self.size = device, (width, height)
+        self.materials, self.meshes = [], []
+        self.camera = self.denoise = self.environment = None
+        self.started = self.closed = False
+        self.rendered = 0
+
+    def set_denoise(self, on=True, start_sample=1):
+        self.denoise = (on, start_sample)
+
+    def set_environment(self, path, strength=1.0):
+        self.environment = path
+
+    def add_material(self, color, metallic=0.0, roughness=0.5,
+                     transmission=0.0, ior=1.5):
+        self.materials.append((tuple(color), metallic, roughness,
+                               transmission, ior))
+        return len(self.materials) - 1
+
+    def add_mesh(self, vertices, triangles, material, smooth=True):
+        assert vertices.dtype == np.float32 and triangles.dtype == np.int32
+        self.meshes.append((vertices, triangles, material, smooth))
+
+    def set_camera(self, eye, target, up, fov_deg):
+        self.camera = (tuple(eye), tuple(target), tuple(up), fov_deg)
+
+    def start(self):
+        assert self.camera is not None, "started before any camera"
+        self.started = True
+
+    def render(self):
+        """Test hook: Cycles finished another pass."""
+        self.rendered += 1
+
+    def frame(self):
+        if not self.rendered:
+            return None
+        w, h = self.size
+        return (self.rendered, self.rendered * 4, 12.0,
+                np.full((h, w, 4), self.rendered, np.uint8))
+
+    def close(self):
+        self.closed = True
+
+
+class FakeModule:
+    def __init__(self, listing=("CPU: fake",)):
+        self.listing = list(listing)
+        self.renderers = []
+
+    def devices(self):
+        return self.listing
+
+    def Renderer(self, device, width, height):
+        r = FakeRenderer(device, width, height)
+        self.renderers.append(r)
+        return r
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    mod = FakeModule()
+    clock = Clock()
+    monkeypatch.setattr(cycles, "_load_module", lambda prefix: mod)
+    monkeypatch.setattr(cycles, "_clock", clock)
+    monkeypatch.delenv(cycles.DEVICE_ENV, raising=False)
+    monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
+    monkeypatch.delenv(cycles.DENOISE_ENV, raising=False)
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "*.exr"))
+    return mod, clock
+
+
+def _box_scene(*corners):
+    scene = Scene()
+    for c in corners or ((0, 0, 0),):
+        scene.add(g.make_box(c, 1, 1, 1), name="Box")
+    return scene
+
+
+CAM = ((5.0, -5.0, 4.0), (0.5, 0.5, 0.5), (0.0, 0.0, 1.0), 45.0)
+
+
+def test_scene_goes_in_once_and_waits_for_a_camera(fake):
+    mod, _ = fake
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r, = mod.renderers
+    assert r.size == (320, 180) and r.device == "CPU"
+    assert r.denoise == (False, 1)
+    assert r.environment is None       # no sky to be had in this test
+    # the box and a floor under it
+    assert len(r.meshes) == 2
+    floor = r.meshes[-1][0]
+    assert floor[:, 2].max() == pytest.approx(0.0)
+    assert not r.started and src.frame() is None
+    src.set_camera(*CAM)
+    assert r.started and r.camera == CAM
+    src.close()
+
+
+def test_gpu_renders_raw_with_the_sky(fake, monkeypatch, tmp_path):
+    # a denoiser makes every move cost hundreds of ms, even on OptiX
+    mod, _ = fake
+    mod.listing = ["CPU: x", "OPTIX: y"]
+    sky = tmp_path / "sky.exr"
+    sky.write_bytes(b"")
+    monkeypatch.setenv(cycles.HDRI_ENV, str(sky))
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r, = mod.renderers
+    assert r.device == "OPTIX" and r.denoise == (False, 1)
+    assert r.environment == str(sky)
+    src.close()
+
+
+def test_denoise_on_request_once_samples_pile_up(fake, monkeypatch):
+    mod, _ = fake
+    monkeypatch.setenv(cycles.DENOISE_ENV, "1")
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    assert mod.renderers[0].denoise == (True, 64)
+    src.close()
+
+
+def test_hidden_objects_stay_out_of_the_render(fake):
+    mod, _ = fake
+    scene = _box_scene((0, 0, 0), (3, 0, 0))
+    scene.update(scene.all()[1].id, visible=False)
+    src = cycles.CyclesSource(scene, 320, 180)
+    assert len(mod.renderers[0].meshes) == 2   # one box and the floor
+    src.close()
+
+
+def test_material_colour_and_glass(fake):
+    mod, _ = fake
+    scene = _box_scene((0, 0, 0), (3, 0, 0))
+    a, b = scene.all()
+    scene.update(a.id, material={"color": (0.9, 0.1, 0.1), "metallic": 1.0,
+                                 "roughness": 0.2})
+    scene.update(b.id, material={"opacity": 0.5, "metallic": 1.0})
+    src = cycles.CyclesSource(scene, 320, 180)
+    mats = mod.renderers[0].materials
+    assert mats[0] == ((0.9, 0.1, 0.1), 1.0, 0.2, 0.0, 1.5)
+    # see-through renders as glass, never metal
+    assert mats[1][1] == 0.0 and mats[1][3] == 1.0
+    src.close()
+
+
+def test_frames_carry_ids_samples_and_pixels(fake):
+    mod, _ = fake
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    src.set_camera(*CAM)
+    r = mod.renderers[0]
+    assert src.frame() is None
+    r.render()
+    fid, samples, rgba = src.frame()
+    assert (fid, samples) == (1, 4)
+    assert rgba.shape == (180, 320, 4) and rgba.dtype == np.uint8
+    assert src.frame()[0] == 1         # nothing new, same id
+    r.render()
+    assert src.frame()[0] == 2
+    src.close()
+
+
+def test_a_window_drag_rebuilds_once_when_it_settles(fake):
+    mod, clock = fake
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    src.set_camera(*CAM)
+    mod.renderers[0].render()
+    assert src.frame()[0] == 1
+    for w in range(330, 400, 10):
+        src.resize(w, 200)
+        clock.t += 0.03
+        src.frame()
+    assert len(mod.renderers) == 1     # still dragging
+    # the old image stands in while the drag goes on
+    assert src.frame()[0] == 1
+    clock.t += cycles.REBUILD_QUIET_S
+    src.frame()
+    assert len(mod.renderers) == 2
+    old, new = mod.renderers
+    assert old.closed and not new.closed
+    assert new.size == (390, 200)
+    assert new.started and new.camera[:3] == CAM[:3]
+    src.close()
+
+
+def test_a_resize_to_the_same_render_size_is_free(fake):
+    mod, clock = fake
+    src = cycles.CyclesSource(_box_scene(), 1920, 1080)
+    src.set_camera(*CAM)
+    src.resize(1921, 1081)             # still 960x540 once halved
+    clock.t += 1.0
+    src.frame()
+    assert len(mod.renderers) == 1
+    assert mod.renderers[0].size == (960, 540)
+    src.close()
+
+
+def test_frame_ids_keep_growing_across_a_rebuild(fake):
+    mod, clock = fake
+    scene = _box_scene()
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    first = mod.renderers[0]
+    for _ in range(3):
+        first.render()
+    assert src.frame()[0] == 3
+    scene.add(g.make_box((3, 0, 0), 1, 1, 1), name="Second")
+    src.scene_changed(scene)
+    clock.t += cycles.REBUILD_QUIET_S
+    held = src.frame()                 # rebuilt; the new one has nothing yet
+    assert len(mod.renderers) == 2 and held[0] == 3
+    second = mod.renderers[1]
+    assert len(second.meshes) == 3     # two boxes and the floor
+    second.render()
+    assert src.frame()[0] == 4
+    src.close()
+
+
+def test_an_unchanged_object_is_not_tessellated_again(fake, monkeypatch):
+    _, clock = fake
+    calls = []
+    real = cycles.tessellate
+    monkeypatch.setattr(cycles, "tessellate",
+                        lambda shape: calls.append(shape) or real(shape))
+    scene = _box_scene()
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    assert len(calls) == 1
+    scene.add(g.make_box((3, 0, 0), 1, 1, 1), name="Second")
+    src.scene_changed(scene)
+    src.resize(400, 300)
+    clock.t += cycles.REBUILD_QUIET_S
+    src.frame()
+    assert len(calls) == 2             # only the new box
+    src.close()
+
+
+def test_a_tall_pane_gets_its_fov_widened(fake):
+    mod, _ = fake
+    src = cycles.CyclesSource(_box_scene(), 180, 360)
+    src.set_camera(*CAM)
+    assert mod.renderers[0].camera[3] == pytest.approx(
+        cycles.cycles_fov(45.0, 180, 360))
+    src.close()
+
+
+def test_close_is_safe_twice_and_silences_the_source(fake):
+    mod, clock = fake
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    src.set_camera(*CAM)
+    mod.renderers[0].render()
+    src.close()
+    src.close()
+    assert mod.renderers[0].closed
+    assert src.frame() is None
+    src.set_camera(*CAM)
+    src.resize(640, 480)
+    src.scene_changed(_box_scene())
+    clock.t += 1.0
+    assert src.frame() is None
+    assert len(mod.renderers) == 1
+
+
+# -- the real thing, on the CPU build -----------------------------------------
+
+def _wait(src, after_id, timeout, shape=None):
+    end = time.perf_counter() + timeout
+    while time.perf_counter() < end:
+        f = src.frame()
+        if f is not None and f[0] > after_id and (
+                shape is None or f[2].shape == shape):
+            return f
+        time.sleep(0.002)
+    return None
+
+
+def _wait_rebuilt(src, timeout, shape=None):
+    """The first frame from a session newer than the one running now (the
+    old one goes on refining, with new ids, until the rebuild)."""
+    old = src._renderer
+    end = time.perf_counter() + timeout
+    while time.perf_counter() < end:
+        f = src.frame()
+        if (src._renderer is not old and f is not None and f[0] > src._base
+                and (shape is None or f[2].shape == shape)):
+            return f
+        time.sleep(0.002)
+    return None
+
+
+def test_cycles_renders_a_box_live(monkeypatch):
+    why = raytrace.why_unavailable()
+    if why is not None:
+        pytest.skip(why)
+    if cycles.choose_hdri() is None:
+        pytest.skip("no HDRI to light the scene (set SERP3D_CYCLES_HDRI)")
+    monkeypatch.setenv(cycles.DEVICE_ENV,
+                       os.environ.get(cycles.DEVICE_ENV) or "CPU")
+    from serpentine3d.ui.camera import Camera
+
+    scene = _box_scene()
+    w, h = 320, 180
+    cam = Camera()
+    cam.set_standard_view("perspective")
+    cam.zoom_extents(scene.bbox(), aspect=w / h)
+
+    def view():
+        return (tuple(map(float, cam.position)), tuple(map(float, cam.target)),
+                (0.0, 0.0, 1.0), float(cam.fov))
+
+    t0 = time.perf_counter()
+    src = raytrace.open_source(scene, w, h)
+    assert isinstance(src, cycles.CyclesSource)
+    try:
+        t_built = time.perf_counter()
+        src.set_camera(*view())
+        f = _wait(src, 0, 20.0)
+        t_first = time.perf_counter()
+        assert f is not None, "no frame in 20 s"
+        # Cycles' resolution divider draws coarse frames first (a half or a
+        # quarter of the size), then the full size; the viewport scales
+        # whatever arrives.
+        rgba = f[2]
+        assert rgba.dtype == np.uint8 and rgba.shape[2] == 4
+        assert rgba.shape[1] / rgba.shape[0] == pytest.approx(w / h, rel=0.05)
+        f = _wait(src, 0, 20.0, shape=(h, w, 4))
+        t_full = time.perf_counter()
+        assert f is not None, "no full-size frame in 20 s"
+        rgba = f[2]
+        # the box and its shadow show against the sky
+        assert rgba[..., :3].astype(float).std() > 5.0
+
+        cam.azimuth += math.radians(20)
+        last = src.frame()[0]
+        t_move = time.perf_counter()
+        src.set_camera(*view())
+        f = _wait(src, last, 5.0)
+        t_moved = time.perf_counter()
+        assert f is not None, "no new frame within 5 s of a camera move"
+
+        scene.add(g.make_box((2, 0, 0), 1, 1, 1), name="Second")
+        t_edit = time.perf_counter()
+        src.scene_changed(scene)
+        f = _wait_rebuilt(src, 20.0)
+        t_edited = time.perf_counter()
+        assert f is not None, "no frame after the scene changed"
+        assert _wait(src, f[0] - 1, 20.0, shape=(h, w, 4)) is not None
+
+        time.sleep(1.0)
+        settled = src.frame()[1]
+        print(f"\nCYCLES {src.device} {w}x{h}: built in "
+              f"{1000 * (t_built - t0):.0f} ms, first frame "
+              f"{1000 * (t_first - t_built):.0f} ms after the camera, "
+              f"full size at {1000 * (t_full - t_built):.0f} ms; "
+              f"after a camera move {1000 * (t_moved - t_move):.0f} ms; "
+              f"after a scene change {1000 * (t_edited - t_edit):.0f} ms "
+              f"(with the {1000 * cycles.REBUILD_QUIET_S:.0f} ms settle); "
+              f"{settled} samples 1 s later")
+    finally:
+        src.close()
+        src.close()
