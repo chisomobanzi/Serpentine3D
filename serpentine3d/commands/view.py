@@ -534,6 +534,17 @@ def cmd_rendered(ctx):
     yield from ()
 
 
+@command("raytraced", aliases=("raytrace",), mutates=False)
+def cmd_raytraced(ctx):
+    """A live path-traced view of the model, rendered by Cycles."""
+    vp = _vp(ctx)
+    if vp.set_display_mode("raytraced"):
+        ctx.echo("Raytraced display. It sharpens while the view holds still.")
+    else:
+        ctx.echo(vp.live_refusal)
+    yield from ()
+
+
 @command("technical", aliases=("tech",), mutates=False)
 def cmd_technical(ctx):
     """Hidden-line technical display (parallel projection linework)."""

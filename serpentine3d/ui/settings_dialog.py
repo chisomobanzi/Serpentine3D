@@ -728,7 +728,9 @@ class SettingsDialog(QDialog):
         self.cb_mode = QComboBox()
         from .viewport import VIEW_FLIGHT_MS, Viewport
         for mode in Viewport.DISPLAY_MODES:
-            self.cb_mode.addItem(mode.capitalize(), mode)
+            # not raytraced: every new pane would start a render of its own
+            if mode not in Viewport.LIVE_MODES:
+                self.cb_mode.addItem(mode.capitalize(), mode)
         current = self.cfg.get("display", "default_mode", default="shaded")
         index = self.cb_mode.findData(current)
         self.cb_mode.setCurrentIndex(index if index >= 0 else 0)

@@ -19,6 +19,7 @@ _MODES = [
     ("shaded", "Shaded"),
     ("ghosted", "Ghosted"),
     ("rendered", "Rendered"),
+    ("raytraced", "Raytraced"),
     ("technical", "Technical"),
     ("zebra", "Zebra"),
     ("curvature", "Curvature"),

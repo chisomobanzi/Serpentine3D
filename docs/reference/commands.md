@@ -99,6 +99,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `pointson` (`po`) | Show control points for selected curves and surfaces (F10). |
 | `printcheck` (`printinfo`) | Check selected objects for 3D-print readiness: watertight, manifold, |
 | `radius` | Radius of curvature of a curve at a picked point. |
+| `raytraced` (`raytrace`) | A live path-traced view of the model, rendered by Cycles. |
 | `redoview` | Go forward again through the views `undoview` stepped back through. |
 | `rendered` (`render`) | Environment-lit display with materials and a ground shadow. |
 | `right` | Right |

@@ -1098,6 +1098,8 @@ class MainWindow(QMainWindow):
                      lambda: self.run_command("ghosted"))
         self._action(m_view, "Rendered", None,
                      lambda: self.run_command("rendered"))
+        self._action(m_view, "Raytraced", None,
+                     lambda: self.run_command("raytraced"))
         self._action(m_view, "Technical", None,
                      lambda: self.run_command("technical"))
         m_view.addSeparator()
@@ -2571,6 +2573,10 @@ class MainWindow(QMainWindow):
         # user chose with default-constructed geometry.
         if self.isVisible():
             self._remember_window()
+        # A raytraced pane renders on threads of its own: stop them with the
+        # window, not whenever the interpreter gets round to it.
+        for pane in self.findChildren(Viewport):
+            pane.close_live_source()
         if self.command_workspace.console is not None:
             self.command_workspace.console.shutdown()
         if self.command_workspace.assistant is not None:

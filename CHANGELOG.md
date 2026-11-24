@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- Raytraced display mode: a live path-traced view of the model, powered by
+  Blender's Cycles (needs the Cycles add-on).
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
