@@ -4677,6 +4677,8 @@ class Viewport(QOpenGLWidget):
         if source is None:
             return
         cam = self.camera
+        # Perspective only: a parallel view (Top, Front...) renders in
+        # perspective until the source has an orthographic camera.
         view = (tuple(float(c) for c in cam.position),
                 tuple(float(c) for c in cam.target),
                 tuple(float(c) for c in cam.right_up()[1]),

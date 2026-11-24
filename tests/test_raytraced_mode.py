@@ -42,6 +42,7 @@ class FakeSource:
         self.blank = False          # True: nothing rendered yet
         self.color = ORANGE
         self.bottom = None          # a colour for the lower half, if any
+        self.size = (64, 48)        # Cycles starts small and grows
         self._frame = None
 
     def set_camera(self, eye, target, up, fov_deg):
@@ -56,12 +57,13 @@ class FakeSource:
     def frame(self):
         if self.blank:
             return None
-        key = (self.frame_id, self.color, self.bottom)
+        key = (self.frame_id, self.color, self.bottom, self.size)
         if self._frame is None or self._frame[0] != key:
-            rgba = np.empty((48, 64, 4), np.uint8)
+            w, h = self.size
+            rgba = np.empty((h, w, 4), np.uint8)
             rgba[..., :3] = self.color
             if self.bottom is not None:
-                rgba[24:, :, :3] = self.bottom     # top row first
+                rgba[h // 2:, :, :3] = self.bottom     # top row first
             rgba[..., 3] = 255
             self._frame = (key, rgba)
         return self.frame_id, 16, self._frame[1]
@@ -392,6 +394,24 @@ def test_only_a_new_frame_id_is_uploaded(window):
     assert _is(_samples(vp.grabFramebuffer())[0], ORANGE)
     src.frame_id += 1
     assert _is(_samples(vp.grabFramebuffer())[0], BLUE)
+
+
+def test_a_frame_of_another_size_still_fills_the_pane(window):
+    """After a camera move Cycles hands back a quarter-size frame, then
+    half, then full: each one is stretched over the whole pane."""
+    w, made = window
+    vp = w.viewport
+    vp.set_display_mode("raytraced")
+    src = made[0]
+    vp.grabFramebuffer()
+    for size, color in (((16, 12), BLUE), ((32, 24), ORANGE),
+                        ((200, 150), BLUE)):
+        src.size, src.color = size, color
+        src.frame_id += 1
+        centre, corner = _samples(vp.grabFramebuffer())
+        assert _is(centre, color), (size, centre.name())
+        assert _is(corner, color), (size, corner.name())
+        assert vp._live_tex_size == size
 
 
 def test_a_paint_after_an_orbit_sends_the_new_camera(window):
