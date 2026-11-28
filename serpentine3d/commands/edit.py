@@ -326,9 +326,48 @@ def cmd_fillet(ctx):
                         want_point=True)
     near_b = ctx.pick_points.get(b[0].id)
     if b[0].id == a[0].id:
-        ctx.echo("A curve cannot be filleted with itself.")
+        _fillet_same_curve(ctx, a[0], near_a, near_b)
         return
     _fillet_the_corner(ctx, a[0], b[0], near_a, near_b)
+
+
+def _fillet_same_curve(ctx, obj, near_a, near_b):
+    """Round a corner between two meeting segments of the same polyline."""
+    edges = g.edges_of(obj.shape)
+    if near_a is None or near_b is None or len(edges) < 2:
+        ctx.echo("A curve cannot be filleted with itself.")
+        return
+    ea = g.occ.to_edge(g.edge_near(obj.shape, near_a))
+    eb = g.occ.to_edge(g.edge_near(obj.shape, near_b))
+    if ea.IsSame(eb):
+        ctx.echo("A curve cannot be filleted with itself.")
+        return
+    if g._shared_end(ea, eb) is None:
+        ctx.echo("Those segments do not meet at a corner.")
+        return
+    radius = _fillet_radius(ctx)
+    trim = ctx.opt("Trim", "Yes") == "Yes"
+    if radius <= 0:
+        if not trim:
+            ctx.echo("Radius 0 with Trim=No leaves the curves as they are.")
+        else:
+            ctx.echo("Radius is 0 — that corner is already sharp "
+                     "(type a radius to round it).")
+        return
+    try:
+        joined, arc = g.fillet_polyline_corner(
+            obj.shape, radius, near_a, near_b, plane=ctx.cplane)
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc}")
+        return
+    if trim:
+        new = ctx.scene.replace_shape(obj.id, joined)
+        ctx.select_result([new])
+        ctx.echo(f"Filleted into {new.name} (r={radius:g}).")
+        return
+    added = ctx.scene.add(arc, layer_id=obj.layer_id)
+    ctx.select_result([added])
+    ctx.echo(f"Fillet arc added (r={radius:g}).")
 
 
 def _fillet_the_corner(ctx, first, second, near_a, near_b):
