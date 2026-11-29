@@ -57,6 +57,13 @@
   flat by where it lies. A flat freeform face is rebuilt as a plane over
   the same outline when it is pushed, pulled, slid, tilted or tapered,
   and the Gumball holds it as flat, with every handle a flat face has.
+- **Enter in a viewport answers the running command** (#187). Picking
+  objects is clicking in a viewport, which gives it the keyboard, and the
+  Enter that should end the picking was dropped there: Move, Copy, Rotate
+  and the rest kept asking for objects until you clicked back into the
+  command line or right-clicked. Enter now answers the prompt wherever it
+  is pressed, with anything typed in the command line, as it does there.
+  Contributed by SlapBackers (#188).
 
 ## 0.13.1 (2026-11-17)
 
