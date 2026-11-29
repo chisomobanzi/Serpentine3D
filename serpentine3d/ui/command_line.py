@@ -367,13 +367,19 @@ class CommandLine(QWidget):
         """Submit the current input text exactly as pressing Enter does:
         record history, clear the box, and emit `submitted`. Public so a
         right-click in the viewport can act as Enter (Rhino-style)."""
+        self.submitted.emit(self.take_input())
+
+    def take_input(self) -> str:
+        """The text typed, taken out of the box and kept in the history as
+        Enter keeps it, for a caller that answers the prompt itself: a
+        click that commits the size typed."""
         self.suggestions.hide()
         text = self.input.text()
         self.input.clear()
         if text.strip():
             self._history.append(text.strip())
         self._hist_pos = len(self._history)
-        self.submitted.emit(text)
+        return text
 
     # -- internals --
 

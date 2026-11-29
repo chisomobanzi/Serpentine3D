@@ -1831,13 +1831,7 @@ class MainWindow(QMainWindow):
             self._last_cursor_world = point
             tc = self._typed_constraint(cursor=point)
             if tc is not None:
-                text = self.command_line.input.text().strip()
-                self.command_line.input.clear()
-                self.command_line.suggestions.hide()
-                if text:
-                    self.command_line._history.append(text)
-                    self.command_line._hist_pos = len(
-                        self.command_line._history)
+                self.command_line.take_input()
                 if isinstance(tc.commit_value, tuple):
                     self.ctx.last_point = tc.commit_value
                 self.processor.provide(tc.commit_value)
