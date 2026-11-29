@@ -343,6 +343,14 @@ class CommandLine(QWidget):
     def focus(self):
         self.input.setFocus()
 
+    def prefill_option(self, name: str, current_value: str):
+        """Pre-fill `name=current_value` with the value selected for editing."""
+        value = str(current_value)
+        self.suggestions.hide()
+        self.input.setText(f"{name}={value}")
+        self.input.setFocus()
+        self.input.setSelection(len(name) + 1, len(value))
+
     def run_command(self, text: str):
         """Run as if typed at the prompt (records history)."""
         self.suggestions.hide()

@@ -255,3 +255,51 @@ def test_session_sticky_options_persist_across_runs_until_reset():
     proc.provide_text("0,0,0")
     assert "Radius" in proc.prompt_text()
     proc.cancel()
+
+
+# ===================================== Part 3: Click-to-Edit Numeric Option Chips
+
+def test_clicking_numeric_option_chip_prefills_and_toggle_chip_cycles(tmp_path, monkeypatch):
+    monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
+    from serpentine3d.app import MainWindow
+    from serpentine3d.core import geometry as g
+    w = MainWindow()
+    w.resize(1200, 800)
+    try:
+        # Fillet: numeric chip pre-fills "Radius=0" with "0" selected; toggle chip cycles
+        w.run_command("fillet")
+        w.command_line.optionClicked.emit("Radius")
+        assert w.command_line.input.text() == "Radius=0"
+        assert w.command_line.input.selectedText() == "0"
+
+        # Typing replacement value and submitting sets Radius=5
+        w.command_line.input.insert("10/2")
+        w.command_line.submit_input()
+        assert dict(w.processor.option_chips())["Radius"] == "5"
+
+        # Toggle chip cycles immediately without touching input box
+        w.command_line.optionClicked.emit("Trim")
+        assert dict(w.processor.option_chips())["Trim"] == "No"
+        assert w.command_line.input.text() == ""
+        w.processor.cancel()
+
+        # Curve: numeric chip pre-fills "Degree=3" with "3" selected
+        w.run_command("curve")
+        w.command_line.optionClicked.emit("Degree")
+        assert w.command_line.input.text() == "Degree=3"
+        assert w.command_line.input.selectedText() == "3"
+        w.command_line.input.clear()
+        w.processor.cancel()
+
+        # Extrude: BothSides toggle chip cycles immediately
+        rect = w.scene.add(g.make_rectangle((0.0, 0.0, 0.0), (10.0, 10.0, 0.0)))
+        w.run_command("extrude")
+        w.processor.provide([rect])
+        w.command_line.optionClicked.emit("BothSides")
+        assert dict(w.processor.option_chips())["BothSides"] == "Yes"
+        assert w.command_line.input.text() == ""
+    finally:
+        w.processor.cancel()
+        w.mark_saved()
+        w.close()

@@ -1273,6 +1273,10 @@ class MainWindow(QMainWindow):
         self.command_line.submit_input()
 
     def _on_option_chip(self, name: str):
+        if self.processor.is_value_option(name):
+            current = dict(self.processor.option_chips()).get(name, "")
+            self.command_line.prefill_option(name, current)
+            return
         self.processor.set_option(name)
         self._live_preview(self.command_line.input.text(), use_cursor=True)
         self.command_line.focus()
