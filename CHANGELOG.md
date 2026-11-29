@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.13.2 (2026-11-30)
+
 ### Added
 
 - **A Gumball switch on the bar under the command line**, beside Grid and
@@ -12,13 +22,9 @@
 
 ### Changed
 
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom. The installer also opens with a page on what Serpentine3D sends
-  anywhere (the update check, and the assistant once you set it up) and how
-  to turn the update check off.
+- **The Windows installer opens with a page on what Serpentine3D sends
+  anywhere** (the update check, and the assistant once you set it up) and
+  how to turn the update check off.
 - **Fillet rounds a corner inside a rectangle or polyline.** A rectangle,
   a star or a joined polyline is one curve, so clicking two of its sides
   picked the same curve twice, and Fillet stopped at "A curve cannot be
