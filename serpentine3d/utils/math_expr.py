@@ -73,11 +73,14 @@ def _eval_ast(node: ast.AST) -> float:
 
 def eval_number_expr(text: str) -> float | None:
     """Safely evaluate a numeric expression (+, -, *, /, (), pi, sqrt)."""
+    import warnings
     text = str(text).strip()
     if not text:
         return None
     try:
-        tree = ast.parse(text, mode="eval")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(text, mode="eval")
         val = float(_eval_ast(tree))
     except (SyntaxError, ValueError, ZeroDivisionError, OverflowError):
         return None
