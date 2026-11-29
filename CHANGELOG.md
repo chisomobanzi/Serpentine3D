@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **A Gumball switch on the bar under the command line**, beside Grid and
+  Ortho. The Gumball could only be turned off and on with the `gumball`
+  command; the button shows whether it is on, switches it in every pane,
+  keeps its alignment, and follows the command. Contributed by LCmaster
+  (#190).
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
