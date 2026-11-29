@@ -11,6 +11,14 @@
   by whom. The installer also opens with a page on what Serpentine3D sends
   anywhere (the update check, and the assistant once you set it up) and how
   to turn the update check off.
+- **Fillet rounds a corner inside a rectangle or polyline.** A rectangle,
+  a star or a joined polyline is one curve, so clicking two of its sides
+  picked the same curve twice, and Fillet stopped at "A curve cannot be
+  filleted with itself" until the shape was exploded. Clicking two sides
+  that meet now rounds that corner in place and keeps the curve whole
+  (closed if it was), one corner after another; with Trim=No only the arc
+  is added. Two sides that don't meet say so. Contributed by LCmaster
+  (#192).
 
 ### Fixed
 
@@ -22,6 +30,16 @@
   where the triangle under it is, and is drawn at whichever is nearer the
   eye, so the line keeps the surface's shape and is never hidden by its
   own face.
+- **A curved surface stays smooth, seen whole or zoomed in (#168).** A
+  surface is drawn from a mesh made once, at 0.2% of its object's size, so
+  its shaded outline was a polygon a pixel or more off the curve, with
+  corners you could see even seen whole. A view that has stopped moving
+  now meshes the faces it is looking at again, finely enough that none
+  strays more than half a pixel, and lets them go when you zoom back out.
+  Only faces that would look different are redone: a flat face with
+  straight edges never is, nor a small round already meshed finer than it
+  needs. Only that view pays for it; the other views, exports and prints
+  keep the mesh they had.
 - **A face pushed on a surface stays on it** (#176). Push/pull adds to a
   solid or carves into it, and a surface has no inside: pushing a face in
   carved away the face itself, so three flat surfaces joined into one lost
@@ -47,6 +65,19 @@
   flat by where it lies. A flat freeform face is rebuilt as a plane over
   the same outline when it is pushed, pulled, slid, tilted or tapered,
   and the Gumball holds it as flat, with every handle a flat face has.
+- **Enter in a viewport answers the running command** (#187). Picking
+  objects is clicking in a viewport, which gives it the keyboard, and the
+  Enter that should end the picking was dropped there: Move, Copy, Rotate
+  and the rest kept asking for objects until you clicked back into the
+  command line or right-clicked. Enter now answers the prompt wherever it
+  is pressed, with anything typed in the command line, as it does there.
+  Contributed by SlapBackers (#188).
+- **Fillet rounds the corner it is asked for, and leaves nothing behind.**
+  Two curves that meet at both ends, such as a half circle and its
+  diameter, as one curve or two, were rounded at whichever end the fillet
+  came to first, often the far one, and the shape came out open and torn
+  while the command said it had filleted it. A radius as long as a side
+  used the side up but left a zero-length piece of it in the curve.
 
 ## 0.13.1 (2026-11-17)
 
