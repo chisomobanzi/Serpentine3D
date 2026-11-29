@@ -11,6 +11,14 @@
   by whom. The installer also opens with a page on what Serpentine3D sends
   anywhere (the update check, and the assistant once you set it up) and how
   to turn the update check off.
+- **Fillet rounds a corner inside a rectangle or polyline.** A rectangle,
+  a star or a joined polyline is one curve, so clicking two of its sides
+  picked the same curve twice, and Fillet stopped at "A curve cannot be
+  filleted with itself" until the shape was exploded. Clicking two sides
+  that meet now rounds that corner in place and keeps the curve whole
+  (closed if it was), one corner after another; with Trim=No only the arc
+  is added. Two sides that don't meet say so. Contributed by LCmaster
+  (#192).
 
 ### Fixed
 

@@ -944,6 +944,29 @@ def fillet_curves(edge_a, edge_b, radius: float, near: Point,
             _with_the_rest(whole_b, eb, eb_cut, for_b))
 
 
+def fillet_polyline_corner(curve, radius: float, near_a: Point,
+                           near_b: Point, plane=None) -> tuple:
+    """Fillet the corner between two meeting segments of the same curve.
+
+    Returns (joined_curve, arc) so the caller can either replace the curve
+    in place (Trim=Yes) or add the standalone arc (Trim=No).
+    """
+    edges = edges_of(curve)
+    if len(edges) < 2:
+        raise GeometryError("A curve cannot be filleted with itself.")
+    ea = occ.to_edge(edge_near(curve, near_a))
+    eb = occ.to_edge(edge_near(curve, near_b))
+    if ea.IsSame(eb):
+        raise GeometryError("A curve cannot be filleted with itself.")
+    if _shared_end(ea, eb) is None:
+        raise GeometryError("Those segments do not meet at a corner.")
+    ea_cut, arc, eb_cut = fillet_curves(
+        ea, eb, radius, near_a, plane=plane, near_b=near_b)
+    rest = [e for e in edges if not e.IsSame(ea) and not e.IsSame(eb)]
+    joined = join_curves([ea_cut, arc, eb_cut] + rest)
+    return joined, arc
+
+
 def _with_the_rest(curve, clicked, cut, corner: Point):
     """The cut piece, carrying whatever else the curve is made of.
 
