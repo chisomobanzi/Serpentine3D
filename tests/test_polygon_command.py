@@ -252,3 +252,28 @@ def test_polygon_numsides_chip_click_to_edit_in_mainwindow(tmp_path, monkeypatch
         w.processor.cancel()
         w.mark_saved()
         w.close()
+
+
+# ===================================================== UI, Icon, Rhino Map
+
+def test_polygon_toolbar_button_icon_and_rhino_alias_mapping(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
+    from PySide6.QtWidgets import QToolBar, QToolButton
+    from serpentine3d.app import MainWindow
+    from serpentine3d.ui.icons import command_icon
+    from serpentine3d.utils.config import RHINO_COMMAND_MAP
+
+    assert RHINO_COMMAND_MAP.get("polygon") == "polygon"
+    w = MainWindow()
+    try:
+        icon = command_icon("polygon")
+        assert icon is not None and not icon.isNull()
+        bar = w.findChild(QToolBar, "toolPalette")
+        buttons = bar.findChildren(QToolButton)
+        assert any("(polygon)" in b.toolTip() for b in buttons)
+    finally:
+        w.processor.cancel()
+        w.mark_saved()
+        w.close()
