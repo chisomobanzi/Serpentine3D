@@ -1861,9 +1861,7 @@ class MainWindow(QMainWindow):
                 self._refresh_rubber(tc.rubber_point, source=self.sender())
             if isinstance(req, PointReq) and getattr(req, "preview_fn", None):
                 self._cursor_preview = (req, tc.preview_value)
-                ghost = self.processor.preview_for(tc.preview_value)
-                for vp in self.all_viewports():
-                    vp.set_ghost(ghost)
+                self._ghost_now(tc.preview_value)
             return
         # whichever pane the cursor is in, which is not the same as the one
         # last clicked in: the whole point of picking across panes is that
@@ -1871,17 +1869,21 @@ class MainWindow(QMainWindow):
         self._refresh_rubber(point, source=self.sender())
         if isinstance(req, PointReq) and getattr(req, "preview_fn", None):
             self._cursor_preview = (req, point)
-            # ghost of the pending result under the cursor, ~30Hz cap
-            from PySide6.QtCore import QElapsedTimer
-            timer = getattr(self, "_ghost_timer", None)
-            due = timer is None or timer.elapsed() >= 33
-            if timer is None:
-                timer = self._ghost_timer = QElapsedTimer()
-            if due:
-                timer.restart()
-                ghost = self.processor.preview_for(point)
-                for vp in self.all_viewports():
-                    vp.set_ghost(ghost)
+            self._ghost_now(point)
+
+    def _ghost_now(self, value):
+        """The pending result's ghost for `value`, in every pane, at most
+        about 30 times a second: building one is building the shape."""
+        from PySide6.QtCore import QElapsedTimer
+        timer = getattr(self, "_ghost_timer", None)
+        due = timer is None or timer.elapsed() >= 33
+        if timer is None:
+            timer = self._ghost_timer = QElapsedTimer()
+        if due:
+            timer.restart()
+            ghost = self.processor.preview_for(value)
+            for vp in self.all_viewports():
+                vp.set_ghost(ghost)
 
     def _refresh_rubber(self, cursor, source=None):
         """`source` is the pane the cursor is in, and gets the number."""

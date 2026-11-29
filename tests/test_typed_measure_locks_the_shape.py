@@ -71,7 +71,9 @@ def test_resolve_typed_constraint_radial_and_units():
     ctx = CommandContext(scene, SelectionManager(scene), History(scene))
     center = (0.0, 0.0, 0.0)
     xdir = (1.0, 0.0, 0.0)
-    req = PointReq("Radius", number_from=(center, xdir), rubber_from=center)
+    # a radius: the number is a distance from the center whichever way
+    req = PointReq("Radius", number_from=(center, xdir), rubber_from=center,
+                   number_any_way=True)
 
     tc = resolve_typed_constraint(req, "20", ctx, cursor=(30.0, 40.0, 0.0))
     assert tc is not None
@@ -93,6 +95,7 @@ def test_resolve_typed_constraint_radial_and_units():
     req_d = PointReq(
         "Diameter",
         number_from=lambda v: (v / 2.0, 0.0, 0.0),
+        number_any_way=True,
         rubber_from=center,
     )
     tc_d = resolve_typed_constraint(req_d, "20", ctx, cursor=(0.0, 50.0, 0.0))
@@ -341,3 +344,86 @@ def test_first_keystroke_from_viewport_focus_and_clearing_restores_cursor(window
     # Clearing the input box restores live cursor preview
     _type_text(window, "")
     assert _bbox_size(window.viewport)[:2] == pytest.approx((100.0, 100.0), abs=1e-2)
+
+
+# ------------------------------------------- 6. A size along the command's own axis
+#
+# A width is measured across the shape, along an axis the command chose,
+# not from the rubber band's base towards the cursor: turning it to face
+# the cursor kept its distance from the base and shrank what was measured.
+
+
+def _typed_then_clicked_off_the_axis(window, text, at):
+    _type_text(window, text)
+    window._on_mouse_world(at)
+    window._on_point_picked(at)
+
+
+def test_a_width_typed_for_a_rectangle_from_its_center_is_the_width_clicked(
+        window):
+    window.run_command("rectangle")
+    window.processor.provide_text("Center")
+    window._on_point_picked((0.0, 0.0, 0.0))
+    window.processor.provide_text("20")
+    _typed_then_clicked_off_the_axis(window, "8", (3.0, 10.0, 0.0))
+    assert _obj_size(window.scene.all()[-1])[:2] == pytest.approx((20.0, 8.0))
+
+
+def test_a_width_typed_for_a_box_from_its_center_is_the_width_clicked(window):
+    window.run_command("box")
+    window.processor.provide_text("Center")
+    window._on_point_picked((0.0, 0.0, 0.0))
+    window.processor.provide_text("20")
+    _typed_then_clicked_off_the_axis(window, "8", (3.0, 10.0, 0.0))
+    window.processor.provide_text("5")
+    assert _obj_size(window.scene.all()[-1]) == pytest.approx((20.0, 8.0, 5.0))
+
+
+def test_a_width_typed_for_a_three_point_rectangle_is_the_width_clicked(
+        window):
+    window.run_command("rectangle")
+    window.processor.provide_text("3Point")
+    window._on_point_picked((0.0, 0.0, 0.0))
+    window._on_point_picked((20.0, 0.0, 0.0))
+    _typed_then_clicked_off_the_axis(window, "8", (25.0, 10.0, 0.0))
+    assert _obj_size(window.scene.all()[-1])[:2] == pytest.approx((20.0, 8.0))
+
+
+def test_an_ellipse_axis_typed_is_the_axis_clicked(window):
+    window.run_command("ellipse")
+    window.processor.provide_text("Diameter")
+    window._on_point_picked((-20.0, 0.0, 0.0))
+    window._on_point_picked((20.0, 0.0, 0.0))
+    _typed_then_clicked_off_the_axis(window, "6", (15.0, 3.0, 0.0))
+    assert _obj_size(window.scene.all()[-1])[:2] == pytest.approx((40.0, 12.0))
+
+
+def test_a_width_typed_is_also_what_the_ghost_shows(window):
+    window.run_command("rectangle")
+    window.processor.provide_text("Center")
+    window._on_point_picked((0.0, 0.0, 0.0))
+    window.processor.provide_text("20")
+    _type_text(window, "8")
+    window._on_mouse_world((3.0, 10.0, 0.0))
+    assert _bbox_size(window.viewport)[:2] == pytest.approx((20.0, 8.0),
+                                                            abs=1e-3)
+
+
+# ------------------------------------------- 7. The ghost keeps to its frame rate
+
+
+def test_a_typed_ghost_is_built_no_more_often_than_a_cursor_ghost(
+        window, monkeypatch):
+    """Building a ghost is a whole shape (a pipe, a torus, text), so the
+    cursor's ghost is built at most 30 times a second; a typed one was
+    built on every move."""
+    window.run_command("circle")
+    window._on_point_picked((0.0, 0.0, 0.0))
+    _type_text(window, "20")
+    built = []
+    real = window.processor.preview_for
+    monkeypatch.setattr(window.processor, "preview_for",
+                        lambda v: built.append(v) or real(v))
+    for k in range(5):
+        window._on_mouse_world((30.0 + k, 40.0, 0.0))
+    assert len(built) == 1

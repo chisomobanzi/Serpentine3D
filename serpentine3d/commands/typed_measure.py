@@ -126,6 +126,12 @@ def resolve_typed_constraint(req, text: str, ctx,
     if isinstance(val, tuple):
         if req.axis_lock is not None or _is_explicit_coordinate(text, req, ctx):
             return TypedConstraint(val, val, val)
+        # A number the command measures along an axis of its own, such as
+        # a width across a rectangle, is a point on that axis, as Enter
+        # makes it: turned to face the cursor it would keep its distance
+        # from the base and shrink what is measured.
+        if req.number_from is not None and not req.number_any_way:
+            return TypedConstraint(val, val, val)
         base = _base_point(req, ctx)
         if base is not None and cursor is not None:
             dist = math.dist(base, val)
@@ -157,6 +163,7 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 diameter_prompt,
                 number_from=lambda v, c=center, d=axis_dir: tuple(
                     ci + (v / 2.0) * di for ci, di in zip(c, d)),
+                number_any_way=True,
                 rubber_from=center,
                 preview_fn=preview_fn,
                 extra_options=("Radius",),
@@ -166,6 +173,7 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
             req = PointReq(
                 radius_prompt,
                 number_from=(center, axis_dir),
+                number_any_way=True,
                 rubber_from=center,
                 preview_fn=preview_fn,
                 extra_options=("Diameter",),
