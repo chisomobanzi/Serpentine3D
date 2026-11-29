@@ -108,12 +108,13 @@ def parse_length(text: str, doc_units: str = "mm") -> float | None:
             try:
                 return convert(float(body), unit, doc_units)
             except ValueError:
-                return None
+                break
 
     try:
         return float(text)
     except ValueError:
-        return None
+        from .math_expr import eval_length_expr
+        return eval_length_expr(text, doc_units, convert_fn=convert)
 
 
 def format_length(value: float, doc_units: str = "mm",

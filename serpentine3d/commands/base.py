@@ -637,14 +637,13 @@ def parse_point(text: str, last_point: Point | None = None,
 
     # polar: distance<angle_degrees (CPlane XY, from last point)
     if "<" in text:
+        from ..utils.math_expr import eval_number_expr
         dist_s, _, ang_s = text.partition("<")
         dist = parse_length(dist_s, units)
-        try:
-            ang = math.radians(float(ang_s.strip()))
-        except ValueError:
+        ang_deg = eval_number_expr(ang_s)
+        if dist is None or ang_deg is None:
             return None
-        if dist is None:
-            return None
+        ang = math.radians(ang_deg)
         base = last_point or (0.0, 0.0, 0.0)
         if cplane is not None:
             u, v, w = cplane.from_world(base)
@@ -742,9 +741,9 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     if isinstance(req, NumberReq):
         if not text and req.default is not None:
             return True, req.default
-        try:
-            v = float(text)
-        except ValueError:
+        from ..utils.math_expr import eval_number_expr
+        v = eval_number_expr(text)
+        if v is None:
             return False, "Expected a number"
         if req.minimum is not None and v < req.minimum:
             return False, f"Value must be >= {req.minimum}"
@@ -752,10 +751,11 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     if isinstance(req, IntReq):
         if not text and req.default is not None:
             return True, req.default
-        try:
-            v = int(text)
-        except ValueError:
+        from ..utils.math_expr import eval_number_expr
+        val = eval_number_expr(text)
+        if val is None or abs(val - round(val)) > 1e-9:
             return False, "Expected an integer"
+        v = int(round(val))
         if req.minimum is not None and v < req.minimum:
             return False, f"Value must be >= {req.minimum}"
         return True, v
