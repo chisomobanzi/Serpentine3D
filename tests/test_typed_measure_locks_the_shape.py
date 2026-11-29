@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
 
 from serpentine3d.commands.base import (
     CommandContext,
@@ -303,6 +304,15 @@ def test_viewport_click_commits_typed_measure_for_circle_and_line(window):
     _type_text(window, "30")
     window._on_point_picked((20.0, 95.0, 0.0))
     assert _obj_size(window.scene.all()[-1])[:2] == pytest.approx((20.0, 30.0), abs=1e-3)
+
+
+def test_a_size_a_click_commits_goes_in_the_history_as_enter_s_would(window):
+    window.run_command("circle")
+    window._on_point_picked((0.0, 0.0, 0.0))
+    _type_text(window, "20")
+    window._on_point_picked((85.0, 40.0, 0.0))
+    QTest.keyClick(window.command_line.input, Qt.Key.Key_Up)
+    assert window.command_line.input.text() == "20"
 
 
 # ------------------------------------------- 5. Units, viewport focus keystroke & clearing

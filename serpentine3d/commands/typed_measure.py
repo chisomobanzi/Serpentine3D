@@ -62,6 +62,15 @@ def _unit_direction(vec: tuple[float, float, float]) -> Point | None:
 
 
 def _aim_direction(base: Point, cursor: Point, cplane=None) -> Point | None:
+    """Which way the cursor lies from `base`, flattened onto `cplane` when
+    given one (a radius lies in the plane), or None on the base itself.
+
+    Not `ctx.aim_direction()`, which Enter uses: that asks the viewport,
+    which reads the mouse position it last stored, and it stores a move's
+    only after telling the window about it, so a ghost drawn from it would
+    trail the cursor by a move. `cursor` is this move's point, already
+    snapped, which is what the viewport would have read.
+    """
     raw = tuple(c - b for b, c in zip(base, cursor))
     if cplane is not None:
         n = tuple(float(v) for v in cplane.normal)
