@@ -78,3 +78,50 @@ def test_offset_curve_ribbon_closed_curve_ignores_cap():
     assert all(g.is_closed_curve(c) for c in res)
     lengths = sorted(g.curve_length(c) for c in res)
     assert lengths == pytest.approx([32.0, 48.0], abs=1e-4)
+
+
+# ============================================================ Command flow
+
+def test_offset_command_bothsides_uncapped_and_caps(env):
+    scene, sel, _hist, _ctx, proc = env
+    line = scene.add(g.make_line((0.0, 0.0, 0.0), (10.0, 0.0, 0.0)))
+
+    # 1. BothSides=Yes, Cap=None -> creates two offset curves and selects them
+    proc.run("offset")
+    assert dict(proc.option_chips()) == {"BothSides": "No", "Cap": "None"}
+    proc.click_object(line.id)
+    proc.provide_text("b=Yes")
+    assert dict(proc.option_chips())["BothSides"] == "Yes"
+    proc.provide_text("2")
+    assert not proc.busy
+    made = [o for o in scene.all() if o.id != line.id]
+    assert len(made) == 2
+    assert set(sel.ids) == {o.id for o in made}
+
+    # 2. BothSides=Yes, Cap=Flat -> closed 10x4 rectangle wall profile
+    sel.clear()
+    proc.run("offset")
+    proc.provide_text("b=Yes")
+    proc.provide_text("c=Flat")
+    proc.click_object(line.id)
+    proc.provide_text("2")
+    assert not proc.busy
+    wall = scene.all()[-1]
+    assert g.is_closed_curve(wall.shape)
+    assert g.curve_length(wall.shape) == pytest.approx(28.0, abs=1e-4)
+
+    # 3. BothSides=Yes, Cap=Round -> closed slot loop (preview + commit)
+    sel.clear()
+    proc.run("offset")
+    proc.click_object(line.id)
+    proc.provide_text("b=Yes")
+    proc.provide_text("c=Round")
+    assert dict(proc.option_chips()) == {"BothSides": "Yes", "Cap": "Round"}
+    ghost = proc.preview_for((5.0, 2.0, 0.0))
+    assert ghost is not None
+    assert g.is_closed_curve(ghost)
+    proc.provide_text("2")
+    slot = scene.all()[-1]
+    assert g.is_closed_curve(slot.shape)
+    assert g.curve_length(slot.shape) == pytest.approx(
+        20.0 + 4.0 * math.pi, rel=1e-4)
