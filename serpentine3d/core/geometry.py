@@ -195,6 +195,101 @@ def make_rectangle(corner1: Point, corner2: Point) -> TopoDS_Shape:
     return make_polyline(pts, closed=True)
 
 
+def _plane_frame(origin: Point, target: Point, normal: Point,
+                 err: str) -> tuple:
+    """Orthonormal plane frame `(o, u, v, span)` aligned with `origin -> target`."""
+    import numpy as np
+
+    o = np.asarray(origin, dtype=float)
+    n = np.asarray(normal, dtype=float)
+    n_len = float(np.linalg.norm(n))
+    if n_len < 1e-12:
+        raise GeometryError("Invalid polygon normal")
+    n = n / n_len
+    vec = np.asarray(target, dtype=float) - o
+    vec = vec - n * float(vec @ n)
+    span = float(np.linalg.norm(vec))
+    if span < tight():
+        raise GeometryError(err)
+    u = vec / span
+    v = np.cross(n, u)
+    return o, u, v, span
+
+
+def make_polygon(center: Point, radius_point: Point, sides: int = 6,
+                 normal: Point = (0, 0, 1),
+                 circumscribed: bool = False) -> TopoDS_Shape:
+    """Regular closed N-gon in the plane through `center` with `normal`.
+
+    When `circumscribed` is False (Inscribed), `radius_point` is the first
+    corner vertex. When `circumscribed` is True, `radius_point` is the
+    midpoint of the first edge (apothem = distance(center, radius_point)).
+    """
+    n_sides = int(sides)
+    if n_sides < 3:
+        raise GeometryError("Polygon needs at least 3 sides")
+    c, u, v, r = _plane_frame(
+        center, radius_point, normal, "Polygon radius must be positive")
+    step = 2.0 * math.pi / n_sides
+    if circumscribed:
+        corner_r = r / math.cos(math.pi / n_sides)
+        start_angle = -math.pi / n_sides
+    else:
+        corner_r = r
+        start_angle = 0.0
+    pts = [
+        tuple(float(x) for x in (
+            c + corner_r * (math.cos(start_angle + i * step) * u
+                            + math.sin(start_angle + i * step) * v)
+        ))
+        for i in range(n_sides)
+    ]
+    return make_polyline(pts, closed=True)
+
+
+def make_polygon_edge(p1: Point, p2: Point, sides: int = 6,
+                      normal: Point = (0, 0, 1),
+                      flip: bool = False) -> TopoDS_Shape:
+    """Regular closed N-gon built from one edge `p1 -> p2` on the plane."""
+    n_sides = int(sides)
+    if n_sides < 3:
+        raise GeometryError("Polygon needs at least 3 sides")
+    a, u, v, edge_len = _plane_frame(
+        p1, p2, normal, "Polygon edge length must be positive")
+    if flip:
+        v = -v
+    step = 2.0 * math.pi / n_sides
+    pts = [tuple(float(x) for x in a)]
+    cur = a.copy()
+    for i in range(n_sides - 1):
+        angle = i * step
+        cur = cur + edge_len * (math.cos(angle) * u + math.sin(angle) * v)
+        pts.append(tuple(float(x) for x in cur))
+    return make_polyline(pts, closed=True)
+
+
+def make_star_polygon(center: Point, corner_point: Point, inner_radius: float,
+                      sides: int = 6,
+                      normal: Point = (0, 0, 1)) -> TopoDS_Shape:
+    """Closed 2N-vertex star polygon alternating outer and inner vertices."""
+    n_sides = int(sides)
+    if n_sides < 3:
+        raise GeometryError("Star polygon needs at least 3 sides")
+    r2 = float(inner_radius)
+    if r2 < tight():
+        raise GeometryError("Star inner radius must be positive")
+    c, u, v, r1 = _plane_frame(
+        center, corner_point, normal, "Star outer radius must be positive")
+    half_step = math.pi / n_sides
+    pts = []
+    for i in range(2 * n_sides):
+        r = r1 if (i % 2 == 0) else r2
+        ang = i * half_step
+        pt = c + r * (math.cos(ang) * u + math.sin(ang) * v)
+        pts.append(tuple(float(x) for x in pt))
+    return make_polyline(pts, closed=True)
+
+
 def make_interp_curve(points: list[Point], closed: bool = False) -> TopoDS_Shape:
     """NURBS curve interpolated through the given points."""
     if len(points) < 2:
