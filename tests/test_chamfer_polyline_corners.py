@@ -262,3 +262,33 @@ def test_chamfer_line_used_up_by_distance_leaves_only_bevel_on_other(env):
     [c] = [o for o in scene.all() if o.kind == "curve"]
     lengths = sorted(g.curve_length(e) for e in g.edges_of(c.shape))
     assert lengths == pytest.approx([math.hypot(4.0, 4.0), 6.0], abs=1e-4)
+
+
+def test_chamfer_toolbar_button_and_icon_sit_next_to_fillet(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
+    from PySide6.QtWidgets import QToolBar, QToolButton
+    from serpentine3d.app import MainWindow
+    from serpentine3d.ui.icons import command_icon
+
+    icon = command_icon("chamfer")
+    assert icon is not None and not icon.isNull()
+
+    w = MainWindow()
+    try:
+        bar = w.findChild(QToolBar, "toolPalette")
+        buttons = bar.findChildren(QToolButton)
+        tips = [b.toolTip() for b in buttons]
+        fillet_idx = tips.index("Fillet  (fillet)")
+        assert tips[fillet_idx + 1] == "Chamfer  (chamfer)"
+        chamfer_btn = buttons[fillet_idx + 1]
+        assert not chamfer_btn.icon().isNull()
+
+        chamfer_btn.click()
+        assert w.processor.active is not None
+        assert w.processor.active.name == "chamfer"
+    finally:
+        w.processor.cancel()
+        w.mark_saved()
+        w.close()
