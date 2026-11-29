@@ -386,7 +386,8 @@ def _fillet_the_corner(ctx, first, second, near_a, near_b):
         else:
             ea, arc, eb = g.fillet_curves(first.shape, second.shape, radius,
                                           near_a, plane=ctx.cplane)
-            pieces = [ea, arc, eb]
+            # A curve the radius used all of has nothing left to join.
+            pieces = [p for p in (ea, arc, eb) if p is not None]
     except g.GeometryError as exc:
         ctx.echo(f"{exc}")
         return
