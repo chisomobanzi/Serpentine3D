@@ -937,10 +937,21 @@ def fillet_curves(edge_a, edge_b, radius: float, near: Point,
         ka, kb = _half_to(ea, at), _half_to(eb, at)
         pick, orders = _just_inside(ka, kb, at), (False, True)
     performed, best = False, None
+    # A radius exactly as long as a side is at the kernel's limit: Linux's
+    # build rounds the corner and stops a hair short of the side's end, and
+    # Windows' and macOS's refuse it. Refused, it is asked again a hair
+    # smaller, and the arc is drawn on to the end below, as it is when the
+    # kernel stops short.
+    radii = [float(radius)] + [float(radius) - f * tol() for f in (0.01, 0.1)
+                               if float(radius) > f * tol()]
     for swapped in orders:
         first, second = (kb, ka) if swapped else (ka, kb)
-        api = ChFi2d_FilletAPI(first, second, gp_Pln(_pnt(at), _dir(normal)))
-        if not api.Perform(float(radius)):
+        for r in radii:
+            api = ChFi2d_FilletAPI(first, second,
+                                   gp_Pln(_pnt(at), _dir(normal)))
+            if api.Perform(r):
+                break
+        else:
             continue
         performed = True
         out_1, out_2 = occ.TopoDS_Edge(), occ.TopoDS_Edge()

@@ -17,6 +17,8 @@ import numpy as np
 import pytest
 
 from serpentine3d.core import geometry as g
+from serpentine3d.core import occ
+from serpentine3d.core.tolerance import tol
 
 HALF_CIRCLE = 20.0 + 10.0 * math.pi      # its diameter and its arc, r=10
 
@@ -77,18 +79,45 @@ def test_a_half_circle_of_two_curves_is_rounded_at_the_corner_clicked(env):
     assert (-10.0, 0.0, 0.0) in _ends(c.shape)          # still sharp
 
 
-def test_a_radius_as_long_as_a_side_uses_it_up(env):
+class _RefusingAtTheLimit:
+    """The kernel's fillet as Windows' and macOS's builds of it answer: a
+    radius exactly as long as a side is refused, where Linux's rounds the
+    corner and stops a hair short of the side's end."""
+
+    real = occ.ChFi2d_FilletAPI
+    limit = 4.0
+
+    def __init__(self, *args):
+        self._api = self.real(*args)
+
+    def Perform(self, radius):
+        return radius < self.limit - 1e-12 and self._api.Perform(radius)
+
+    def __getattr__(self, name):
+        return getattr(self._api, name)
+
+
+@pytest.fixture(params=["kernel as built here", "kernel refusing the limit"])
+def kernel(request, monkeypatch):
+    if request.param == "kernel refusing the limit":
+        monkeypatch.setattr(occ, "ChFi2d_FilletAPI", _RefusingAtTheLimit)
+
+
+# lengths to the modelling tolerance: at the limit the kernel's arc is a
+# hair smaller than asked for, and is drawn on to the side's end
+def test_a_radius_as_long_as_a_side_uses_it_up(env, kernel):
     scene, *_, proc = env
     rect = scene.add(g.make_rectangle((0, 0, 0), (10, 4, 0)))
     _fillet(proc, rect, (8, 0, 0), rect, (10, 2, 0), 4)
 
     [c] = _curves(scene)
     lengths = sorted(g.curve_length(e) for e in g.edges_of(c.shape))
-    assert lengths == pytest.approx([4.0, 6.0, 2 * math.pi, 10.0], abs=1e-4)
+    assert lengths == pytest.approx([4.0, 6.0, 2 * math.pi, 10.0], abs=tol())
     assert g.is_closed_curve(c.shape)
 
 
-def test_a_line_used_up_by_the_radius_leaves_only_the_arc_on_the_other(env):
+def test_a_line_used_up_by_the_radius_leaves_only_the_arc_on_the_other(
+        env, kernel):
     scene, *_, proc = env
     bottom = scene.add(g.make_line((0, 0, 0), (10, 0, 0)))
     right = scene.add(g.make_line((10, 0, 0), (10, 4, 0)))
@@ -96,4 +125,4 @@ def test_a_line_used_up_by_the_radius_leaves_only_the_arc_on_the_other(env):
 
     [c] = _curves(scene)
     lengths = sorted(g.curve_length(e) for e in g.edges_of(c.shape))
-    assert lengths == pytest.approx([6.0, 2 * math.pi], abs=1e-4)
+    assert lengths == pytest.approx([6.0, 2 * math.pi], abs=tol())
