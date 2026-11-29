@@ -121,3 +121,144 @@ def test_chamfer_corners_closed_and_open_polylines():
         g.chamfer_corners(rect, 0.0)
     with pytest.raises(g.GeometryError):
         g.chamfer_corners(rect, 6.0)
+
+
+# ============================================================ Command flows
+
+def test_chamfer_command_bevels_rectangle_corner_symmetric_and_asymmetric(env):
+    scene, _sel, _hist, _ctx, proc = env
+    rect = scene.add(g.make_rectangle((0.0, 0.0, 0.0), (10.0, 10.0, 0.0)),
+                     name="Rect")
+
+    proc.run("chamfer")
+    proc.click_object(rect.id, at=(8.0, 0.0, 0.0))
+    proc.click_object(rect.id, at=(10.0, 2.0, 0.0))
+    proc.provide_text("2")
+
+    assert not proc.busy
+    curves = [o for o in scene.all() if o.kind == "curve"]
+    assert len(curves) == 1
+    assert g.is_closed_curve(curves[0].shape)
+    assert len(g.edges_of(curves[0].shape)) == 5
+    assert g.curve_length(curves[0].shape) == pytest.approx(
+        40.0 - 4.0 + math.sqrt(8.0), rel=1e-4)
+
+    # Second corner with asymmetric distances 2,4
+    proc.run("chamfer")
+    proc.click_object(curves[0].id, at=(10.0, 8.0, 0.0))
+    proc.click_object(curves[0].id, at=(8.0, 10.0, 0.0))
+    proc.provide_text("2,4")
+
+    assert not proc.busy
+    curves = [o for o in scene.all() if o.kind == "curve"]
+    assert len(curves) == 1
+    assert len(g.edges_of(curves[0].shape)) == 6
+    assert g.curve_length(curves[0].shape) == pytest.approx(
+        40.0 - 4.0 + math.sqrt(8.0) - 6.0 + math.hypot(2.0, 4.0), rel=1e-4)
+
+
+def test_chamfer_with_trim_no_adds_standalone_bevel_segment(env):
+    scene, _sel, _hist, _ctx, proc = env
+    rect = scene.add(g.make_rectangle((0.0, 0.0, 0.0), (10.0, 10.0, 0.0)),
+                     name="Rect")
+
+    proc.run("chamfer")
+    proc.provide_text("t=No")
+    assert dict(proc.option_chips())["Trim"] == "No"
+    proc.click_object(rect.id, at=(8.0, 0.0, 0.0))
+    proc.click_object(rect.id, at=(10.0, 2.0, 0.0))
+    proc.provide_text("2")
+
+    assert not proc.busy
+    curves = [o for o in scene.all() if o.kind == "curve"]
+    assert len(curves) == 2
+    assert len(g.edges_of(scene.get(rect.id).shape)) == 4
+    bevel = next(o for o in curves if o.id != rect.id)
+    assert g.curve_length(bevel.shape) == pytest.approx(
+        math.sqrt(8.0), rel=1e-4)
+
+
+def test_chamfer_command_refuses_same_or_non_adjacent_sides(env):
+    scene, _sel, _hist, ctx, proc = env
+    said = []
+    ctx.add_echo_listener(said.append)
+    rect = scene.add(g.make_rectangle((0.0, 0.0, 0.0), (10.0, 10.0, 0.0)))
+
+    proc.run("chamfer")
+    proc.click_object(rect.id, at=(3.0, 0.0, 0.0))
+    proc.click_object(rect.id, at=(7.0, 0.0, 0.0))
+    proc.provide_text("2")
+    assert any("cannot be chamfered with itself" in m for m in said)
+    assert len(g.edges_of(scene.get(rect.id).shape)) == 4
+
+    said.clear()
+    proc.run("chamfer")
+    proc.click_object(rect.id, at=(5.0, 0.0, 0.0))
+    proc.click_object(rect.id, at=(5.0, 10.0, 0.0))
+    proc.provide_text("2")
+    assert any("do not meet at a corner" in m for m in said)
+    assert len(g.edges_of(scene.get(rect.id).shape)) == 4
+
+
+def test_chamfer_delegates_solid_to_chamferedge(env):
+    scene, sel, _hist, _ctx, proc = env
+    box = scene.add(g.make_box((0.0, 0.0, 0.0), 10.0, 10.0, 10.0))
+    sel.set([box.id])
+
+    proc.run("chamfer")
+    assert proc.busy
+    assert "Chamfer" in proc.prompt_text() or "distance" in proc.prompt_text().lower()
+    proc.cancel()
+
+
+def test_chamfercorners_command_and_rhino_alias_map(env):
+    from serpentine3d.utils.config import RHINO_COMMAND_MAP
+
+    assert RHINO_COMMAND_MAP.get("chamfer") == "chamfer"
+    assert RHINO_COMMAND_MAP.get("chamfercorners") == "chamfercorners"
+    assert RHINO_COMMAND_MAP.get("filletcorners") == "filletcorners"
+
+    scene, _sel, _hist, _ctx, proc = env
+    rect = scene.add(g.make_rectangle((0.0, 0.0, 0.0), (10.0, 10.0, 0.0)),
+                     name="Rect")
+    proc.run("chamfercorners")
+    proc.click_object(rect.id)
+    proc.provide_text("2")
+
+    assert not proc.busy
+    res = scene.all()[-1]
+    assert g.is_closed_curve(res.shape)
+    assert len(g.edges_of(res.shape)) == 8
+    assert g.curve_length(res.shape) == pytest.approx(
+        40.0 - 16.0 + 4.0 * math.sqrt(8.0), rel=1e-4)
+
+
+def test_chamfer_distance_as_long_as_a_side_uses_it_up(env):
+    scene, _sel, _hist, _ctx, proc = env
+    rect = scene.add(g.make_rectangle((0.0, 0.0, 0.0), (10.0, 4.0, 0.0)))
+
+    proc.run("chamfer")
+    proc.click_object(rect.id, at=(8.0, 0.0, 0.0))
+    proc.click_object(rect.id, at=(10.0, 2.0, 0.0))
+    proc.provide_text("4")
+
+    [c] = [o for o in scene.all() if o.kind == "curve"]
+    lengths = sorted(g.curve_length(e) for e in g.edges_of(c.shape))
+    assert lengths == pytest.approx([4.0, math.hypot(4.0, 4.0), 6.0, 10.0],
+                                    abs=1e-4)
+    assert g.is_closed_curve(c.shape)
+
+
+def test_chamfer_line_used_up_by_distance_leaves_only_bevel_on_other(env):
+    scene, _sel, _hist, _ctx, proc = env
+    bottom = scene.add(g.make_line((0.0, 0.0, 0.0), (10.0, 0.0, 0.0)))
+    right = scene.add(g.make_line((10.0, 0.0, 0.0), (10.0, 4.0, 0.0)))
+
+    proc.run("chamfer")
+    proc.click_object(bottom.id, at=(8.0, 0.0, 0.0))
+    proc.click_object(right.id, at=(10.0, 2.0, 0.0))
+    proc.provide_text("4")
+
+    [c] = [o for o in scene.all() if o.kind == "curve"]
+    lengths = sorted(g.curve_length(e) for e in g.edges_of(c.shape))
+    assert lengths == pytest.approx([math.hypot(4.0, 4.0), 6.0], abs=1e-4)

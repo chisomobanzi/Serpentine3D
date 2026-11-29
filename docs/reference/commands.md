@@ -163,7 +163,8 @@ Commands that need a file open a filtered chooser by default. Append
 | Command | Does |
 |---|---|
 | `boundingbox` (`bb`) | Create the world-aligned bounding box of the selection. |
-| `chamfer` | Bevel the corner between two curves with straight cut-offs. |
+| `chamfer` | Bevel the corner between two curves (or inside a polyline) with straight cut-offs (`Trim=Yes/No`, supports `d1,d2`), or bevel solid edges. |
+| `chamfercorners` | Bevel every sharp corner of a polyline at once with one distance. |
 | `delete` (`del`, `erase`) | Delete |
 | `dir` | Show which way curves run and which way surfaces face. |
 | `explode` (`x`) | Explode |
