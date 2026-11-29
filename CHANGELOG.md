@@ -72,6 +72,12 @@
   command line or right-clicked. Enter now answers the prompt wherever it
   is pressed, with anything typed in the command line, as it does there.
   Contributed by SlapBackers (#188).
+- **Fillet rounds the corner it is asked for, and leaves nothing behind.**
+  Two curves that meet at both ends, such as a half circle and its
+  diameter, as one curve or two, were rounded at whichever end the fillet
+  came to first, often the far one, and the shape came out open and torn
+  while the command said it had filleted it. A radius as long as a side
+  used the side up but left a zero-length piece of it in the curve.
 
 ## 0.13.1 (2026-11-17)
 
