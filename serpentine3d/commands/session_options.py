@@ -7,6 +7,9 @@ import re
 from ..utils.units import parse_length
 
 _SESSION_OPTIONS: dict[str, dict[str, str]] = {}
+# One-shot per-invocation flags (like Move/Copy Vertical) always open on
+# their safe default rather than sticking across commands.
+_EPHEMERAL_OPTIONS = {("move", "Vertical"), ("copy", "Vertical")}
 
 
 def get_sticky(command_name: str, option_name: str, default: str) -> str:
@@ -19,7 +22,7 @@ def get_sticky(command_name: str, option_name: str, default: str) -> str:
 
 def set_sticky(command_name: str, option_name: str, value: str) -> None:
     """Remember an option value for `command_name` for the rest of the session."""
-    if not command_name:
+    if not command_name or (command_name.lower(), option_name) in _EPHEMERAL_OPTIONS:
         return
     _SESSION_OPTIONS.setdefault(command_name.lower(), {})[option_name] = str(
         value)

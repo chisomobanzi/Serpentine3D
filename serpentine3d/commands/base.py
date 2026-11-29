@@ -941,10 +941,14 @@ class CommandProcessor:
         self.ctx.options = self.command_options
         self._journal_priming = True
         self._advance(None)
-        for arg in args:
-            if not self.busy:
-                break
-            self.provide_text(arg)
+        self._applying_macro_args = True
+        try:
+            for arg in args:
+                if not self.busy:
+                    break
+                self.provide_text(arg)
+        finally:
+            self._applying_macro_args = False
         return True
 
     def _advance(self, value, journal: bool = True):
@@ -1262,7 +1266,8 @@ class CommandProcessor:
                 return False
             value = matches[0]
         self.command_options[opt_name] = value
-        if self.active is not None:
+        if (self.active is not None
+                and not getattr(self, "_applying_macro_args", False)):
             set_sticky(self.active.name, opt_name, value)
         changed = getattr(req, "option_changed", None)
         if changed is not None:
