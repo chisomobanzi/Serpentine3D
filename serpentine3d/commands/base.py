@@ -52,6 +52,9 @@ class PointReq(Req):
     axis_lock: tuple | None = None        # (base, dir): pick along this axis
     number_from: object = None            # (base, dir) or point-fn: '10' ->
                                           # base+10*dir / number_from(10.0)
+    number_any_way: bool = False          # that number is a distance from
+                                          # rubber_from whichever way (a
+                                          # radius): the cursor aims it
     allow_number: bool = False            # bare number returns the float
     option_changed: object = None         # update constraints before notifying
     # This prompt is one of a run of points, which Ctrl+Z walks back one at a

@@ -19,6 +19,14 @@
   (closed if it was), one corner after another; with Trim=No only the arc
   is added. Two sides that don't meet say so. Contributed by LCmaster
   (#192).
+- **A typed size holds while you aim and click.** A length typed at a
+  point prompt (`20`, `20mm`, `2in`, `3'6"`) showed in the preview only
+  until the mouse moved, and a click in a viewport took the cursor's
+  distance instead. Now the preview, the rubber band and its readout keep
+  the typed size while the cursor aims it, and a click commits it, as
+  Enter does: a radius, a line's length, a rectangle's first side or
+  width, a height. Every prompt that asks for a radius also takes
+  Diameter, and Radius again. Contributed by LCmaster (#191).
 
 ### Fixed
 
