@@ -34,13 +34,15 @@ def _isolated_config(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _fresh_fillet_options():
-    """Fillet remembers its radius and Trim for as long as the program
-    runs; a test is a fresh program, not the one before it."""
+    """Fillet and session options reset cleanly between tests."""
     from serpentine3d.commands import edit
+    from serpentine3d.commands.session_options import reset_session_options
     was = dict(edit._FILLET_STICKY)
+    reset_session_options()
     yield
     edit._FILLET_STICKY.clear()
     edit._FILLET_STICKY.update(was)
+    reset_session_options()
 
 
 @pytest.fixture(scope="session", autouse=True)

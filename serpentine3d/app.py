@@ -1831,7 +1831,9 @@ class MainWindow(QMainWindow):
             self._last_cursor_world = point
             tc = self._typed_constraint(cursor=point)
             if tc is not None:
-                self.command_line.take_input()
+                from .commands.typed_measure import commit_radial_assignment
+                text = self.command_line.take_input().strip()
+                commit_radial_assignment(self.processor.request, text, self.ctx)
                 if isinstance(tc.commit_value, tuple):
                     self.ctx.last_point = tc.commit_value
                 self.processor.provide(tc.commit_value)

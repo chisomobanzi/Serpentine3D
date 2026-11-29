@@ -109,8 +109,14 @@ def cmd_curve(ctx):
     The curve is pulled toward the points rather than run through them,
     and Degree decides how far.
     """
-    degree = 3
+    from .session_options import set_sticky
+    degree = max(1, int(ctx.opt("Degree", "3")))
     pts = []
+
+    def _sync_degree():
+        nonlocal degree
+        degree = max(1, int(ctx.opt("Degree", str(degree))))
+
     while True:
         opts = ["Degree"]
         if len(pts) >= 3:
@@ -124,6 +130,8 @@ def cmd_curve(ctx):
         p = yield PointReq(
             prompt, rubber_pts=list(pts), allow_empty=len(pts) >= 2,
             extra_options=tuple(opts),
+            choices={"Degree": [str(degree)]},
+            option_changed=_sync_degree,
             # the chain between control points is the control polygon, which
             # is part of what you are drawing rather than a stand-in for it
             preview_fn=_curve_ghost(g.make_control_curve, pts, degree=degree))
@@ -131,6 +139,8 @@ def cmd_curve(ctx):
             break
         if p == "Degree":
             degree = yield IntReq("Degree", default=degree, minimum=1)
+            ctx.options["Degree"] = str(degree)
+            set_sticky("curve", "Degree", str(degree))
             continue
         if p == "Close" or _back_at_the_start(p, pts):
             obj = ctx.add(g.make_control_curve(pts, degree=degree,

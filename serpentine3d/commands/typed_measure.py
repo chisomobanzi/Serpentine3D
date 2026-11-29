@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from ..utils.units import parse_length
 from .base import Point, PointReq, parse_point, parse_value, quadrant
+from .session_options import get_sticky, parse_radial_assignment, set_sticky
 
 
 class TypedConstraint(NamedTuple):
@@ -115,12 +116,25 @@ def resolve_typed_constraint(req, text: str, ctx,
     text = text.strip()
     if not text or text.lstrip().startswith("!"):
         return None
+
+    units, per = ctx.typed_units()
+    radial = parse_radial_assignment(req, text, units, per)
+    if radial is not None:
+        _mode, world_r = radial
+        base = _base_point(req, ctx)
+        if base is not None:
+            d = (_aim_direction(base, cursor, cplane=ctx.cplane)
+                 if cursor is not None else None)
+            if d is None:
+                d = tuple(float(c) for c in ctx.cplane.xdir)
+            aimed = tuple(b + world_r * di for b, di in zip(base, d))
+            return TypedConstraint(aimed, aimed, aimed)
+
     if _is_keyword_or_option(req, text):
         return None
 
     ok, val = parse_value(req, text, ctx)
     if not ok and req.number_from is None and not req.allow_number:
-        units, per = ctx.typed_units()
         v = parse_length(text, units)
         base = _base_point(req, ctx)
         if v is not None and base is not None:
@@ -160,12 +174,24 @@ def resolve_typed_constraint(req, text: str, ctx,
     return None
 
 
+def commit_radial_assignment(req, text: str, ctx) -> None:
+    """Persist radial mode if `text` was a 'Diameter=...' or 'Radius=...' input."""
+    if not isinstance(req, PointReq):
+        return
+    units, per = ctx.typed_units()
+    radial = parse_radial_assignment(req, text.strip(), units, per)
+    if radial is not None:
+        set_sticky(getattr(ctx, "current_command", "") or "",
+                   "RadialMode", radial[0])
+
+
 def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 radius_prompt: str = "Radius (click, or type a number)",
                 diameter_prompt: str = "Diameter (click, or type a number)",
                 choices: dict | None = None):
     """Yield radial PointReqs allowing free toggling between Radius and Diameter."""
-    diameter = False
+    cmd_name = getattr(ctx, "current_command", "") or ""
+    diameter = get_sticky(cmd_name, "RadialMode", "Radius") == "Diameter"
     while True:
         if diameter:
             req = PointReq(
@@ -191,8 +217,10 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
         rp = yield req
         if rp == "Diameter":
             diameter = True
+            set_sticky(cmd_name, "RadialMode", "Diameter")
             continue
         if rp == "Radius":
             diameter = False
+            set_sticky(cmd_name, "RadialMode", "Radius")
             continue
         return rp
