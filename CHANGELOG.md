@@ -16,6 +16,11 @@
   number option's chip, such as Fillet's Radius or Curve's Degree, puts
   `Radius=2` in the command line with the number ready to type over.
   Contributed by LCmaster (#194).
+- **A Linux AppImage for 64-bit ARM** (#144, #177):
+  `Serpentine3D-aarch64.AppImage`, for ARM computers running Ubuntu 24.04,
+  Debian 13, Fedora 40 or newer (Qt for Python's ARM build needs glibc
+  2.39), E57 point clouds included. The update check offers the AppImage
+  built for your machine, so neither kind is pointed at the other's.
 
 ### Changed
 
