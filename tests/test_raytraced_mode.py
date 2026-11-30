@@ -389,6 +389,33 @@ def test_before_the_first_frame_the_pane_keeps_its_background(window):
     assert not _is(corner, ORANGE), corner.name()
 
 
+def test_until_the_first_frame_the_pane_still_shows_the_model(window):
+    """Going Raytraced never blanks the view: until the renderer's first
+    frame lands, the pane keeps drawing the model as Shaded did, and the
+    first frame takes over from it."""
+    w, made = window
+    vp = w.viewport
+    w.scene.add(g.make_box((-5, -5, -5), 10, 10, 10), name="box")
+    vp.zoom_extents()
+    shaded_centre, empty_corner = _samples(vp.grabFramebuffer())
+    vp.set_display_mode("raytraced")
+    made[0].blank = True
+    vp._live_latest = None
+    vp._live_uploaded = None
+    vp._live_seen = None
+    centre, corner = _samples(vp.grabFramebuffer())
+    assert _is(centre, (shaded_centre.red(), shaded_centre.green(),
+                        shaded_centre.blue()), slack=10), \
+        f"{centre.name()} is not the shaded box {shaded_centre.name()}"
+    assert not _is(centre, (empty_corner.red(), empty_corner.green(),
+                            empty_corner.blue())), "the box went blank"
+    assert vp.display_mode == "raytraced"
+    made[0].blank = False
+    made[0].frame_id += 1
+    vp._poll_live()
+    assert _is(_samples(vp.grabFramebuffer())[0], ORANGE)
+
+
 def test_a_clear_background_shows_the_panes_own(window):
     """With the backdrop clear, Cycles hands back alpha 0 where nothing
     stands and partial alpha where a shadow falls: the frame goes over the
@@ -396,6 +423,9 @@ def test_a_clear_background_shows_the_panes_own(window):
     premultiplied)."""
     w, made = window
     vp = w.viewport
+    # Before the first frame the pane draws the model as Shaded, grid
+    # included; with no grid and no model that is the bare gradient.
+    vp.grid_visible = False
     vp.set_display_mode("raytraced")
     src = made[0]
     src.blank = True

@@ -1823,14 +1823,19 @@ class Viewport(QOpenGLWidget):
             self._draw_selection_box(w, h)
             return
 
+        # Until the renderer's first frame lands the pane draws the model
+        # as Shaded does, so going Raytraced never blanks the view.
+        shaded_for_now = None
         if self.display_mode == "raytraced":
-            self._paint_raytraced(w, h, view, mvp, parallel)
-            return
+            if self._live_has_frame():
+                self._paint_raytraced(w, h, view, mvp, parallel)
+                return
+            shaded_for_now = "shaded"
 
         if self.grid_visible:
             self._draw_grid(mvp64)
         self._sync_gpu()
-        self._draw_objects(mvp64, view)
+        self._draw_objects(mvp64, view, mode_override=shaded_for_now)
         if parallel:
             GL.glDepthFunc(GL.GL_LEQUAL)
         self._draw_image_planes(mvp)
@@ -1849,6 +1854,17 @@ class Viewport(QOpenGLWidget):
         self._update_gumball_readout()
         self._update_draw_readout()
         self._paint_dots(w, h)
+
+    def _live_has_frame(self) -> bool:
+        """Whether the renderer has handed over a frame to show; asks it
+        first, with the camera and model it should be rendering."""
+        if self._live_latest is None and self._live_source is not None:
+            try:
+                self._sync_live_source()
+                self._poll_live()
+            except Exception as exc:             # noqa: BLE001
+                self._live_broke(exc)
+        return self._live_latest is not None
 
     def _paint_raytraced(self, w, h, view, mvp, parallel):
         """The live render's newest frame across the pane, and over it what
