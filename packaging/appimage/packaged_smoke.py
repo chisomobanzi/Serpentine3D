@@ -52,6 +52,17 @@ points = sum(len(cloud.local) for _name, cloud in stations)
 check("E57 scan imports", points == n,
       f"{len(stations)} station(s), {points} points")
 
+# ...with the Xerces-C the AppImage carries: a pye57 built against the build
+# machine's own would read here and fail on every other computer
+appdir = os.path.realpath(serpentine3d.__file__).split("/opt/")[0]
+with open("/proc/self/maps") as maps:
+    xerces = sorted({line.split()[-1] for line in maps
+                     if "libxerces" in line.rsplit("/", 1)[-1]})
+check("Xerces-C comes from inside the AppImage",
+      xerces and all(p.startswith(appdir + "/") for p in xerces),
+      ", ".join(os.path.relpath(p, appdir) if p.startswith(appdir)
+                else p for p in xerces) or "not loaded")
+
 # the other compiled readers load
 import ezdxf  # noqa: E402,F401
 import mapbox_earcut  # noqa: E402,F401
