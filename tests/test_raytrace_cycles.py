@@ -157,6 +157,7 @@ class NewFakeRenderer(FakeRenderer):
         self.transparent = False
         self.world_color = None
         self.catchers = []                  # mesh indices
+        self.adaptive = None                # None: Cycles' own default, on
 
     def add_material(self, color, metallic=0.0, roughness=0.5,
                      transmission=0.0, ior=1.5, dispersion=0.0, coat=0.0):
@@ -183,6 +184,9 @@ class NewFakeRenderer(FakeRenderer):
     def set_view_transform(self, name):
         assert name in ("standard", "agx")
         self.look = name
+
+    def set_adaptive_sampling(self, on):
+        self.adaptive = bool(on)
 
     # live edits: each would reset the session
     def set_object_transform(self, index, matrix):
@@ -467,6 +471,20 @@ def test_by_default_the_pane_shows_through_and_the_floor_catches(fake):
     # no sky found: an even grey lights it instead of a black world
     assert r.world_color == (cycles.NO_SKY_GREY, 1.0)
     src.close()
+
+
+def test_the_live_view_samples_every_pixel_alike(fake):
+    """Adaptive sampling stops pixels it judges done and redraws less often
+    while it works out which: 10 updates in 4 s on OptiX against 26 with it
+    off. The live view turns it off, as Blender's viewport does; a still
+    keeps Cycles' default."""
+    mod, _ = fake
+    mod.renderer = StillFakeRenderer
+    cycles.CyclesSource(_box_scene(), 320, 180).close()
+    assert mod.renderers[0].adaptive is False
+    cycles.render_still(_box_scene(), width=64, height=48, samples=8,
+                        **STILL)
+    assert mod.renderers[1].adaptive is None
 
 
 def test_the_sky_turns_and_brightens_as_asked(fake, monkeypatch, tmp_path):

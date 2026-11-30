@@ -640,6 +640,12 @@ class CyclesSource:
             r.set_denoise(True, DENOISE_FROM_SAMPLE)
         else:
             r.set_denoise(False, 1)
+        # Adaptive sampling stops pixels it judges done, and redraws less
+        # often while it works out which: 10 updates in 4 s on OptiX at
+        # 1574x816 against 26 with it off, for the same samples. Off for a
+        # live view, as Blender's viewport has it; a still keeps it on.
+        if hasattr(r, "set_adaptive_sampling"):
+            r.set_adaptive_sampling(False)
 
     def _add_material(self, r, material: dict) -> int:
         """``material`` (``cycles_material``'s keys) as a shader in ``r``.
