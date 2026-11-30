@@ -47,8 +47,21 @@ LOOK_ENV = "SERP3D_CYCLES_LOOK"
 BACKDROP_ENV = "SERP3D_CYCLES_BACKDROP"
 SCALE_ENV = "SERP3D_CYCLES_SCALE"
 MESH_ENV = "SERP3D_CYCLES_MESH"
-# With the denoiser on, it waits for this many samples first.
+# With the denoiser on ("on", "yes"...), it waits for this many samples
+# first; a number in SERP3D_CYCLES_DENOISE says from which sample instead.
 DENOISE_FROM_SAMPLE = 64
+
+
+def denoise_from(value: str | None) -> int | None:
+    """The sample the live view starts denoising at, or None for off:
+    "" / "off" / "0" off, a number from that sample, anything else on."""
+    v = (value or "").strip().lower()
+    if v in ("", "off", "no", "false", "0"):
+        return None
+    try:
+        return max(1, int(v))
+    except ValueError:
+        return DENOISE_FROM_SAMPLE
 # Blender's own studio sky, when Blender is installed as a snap. The version
 # is a wildcard so the next snap bump does not lose it. Bundling a sky of our
 # own comes with the downloadable build.
@@ -641,14 +654,16 @@ class CyclesSource:
         return render_size(*self._view)
 
     def _configure(self, r):
-        # The denoiser is off on every device unless asked for. On OptiX a
-        # move costs 430 ms with it against 20 ms without, and even armed
-        # from sample 64 it slows tracing 4x before it starts; on CPU it
-        # starves the tracer (283 ms a frame against 27 ms).
-        if os.environ.get(DENOISE_ENV):
-            r.set_denoise(True, DENOISE_FROM_SAMPLE)
-        else:
+        # The denoiser is off unless asked for: once it starts it runs on
+        # every update, and samples come several times slower (the ring at
+        # 1574x816 on OptiX: 17 in 2 s against 117). From sample 4 a moving
+        # view never reaches it, so moves cost nothing, and a view held
+        # still is clean within about a second.
+        start = denoise_from(os.environ.get(DENOISE_ENV))
+        if start is None:
             r.set_denoise(False, 1)
+        else:
+            r.set_denoise(True, start)
         # Adaptive sampling stops pixels it judges done, and redraws less
         # often while it works out which: 10 updates in 4 s on OptiX at
         # 1574x816 against 26 with it off, for the same samples. Off for a

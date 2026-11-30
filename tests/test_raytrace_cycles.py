@@ -353,9 +353,24 @@ def test_gpu_renders_raw_with_the_sky(fake, monkeypatch, tmp_path):
 
 def test_denoise_on_request_once_samples_pile_up(fake, monkeypatch):
     mod, _ = fake
-    monkeypatch.setenv(cycles.DENOISE_ENV, "1")
+    monkeypatch.setenv(cycles.DENOISE_ENV, "on")
     src = cycles.CyclesSource(_box_scene(), 320, 180)
     assert mod.renderers[0].denoise == (True, 64)
+    src.close()
+
+
+@pytest.mark.parametrize("value, want", [
+    ("4", (True, 4)), (" 16 ", (True, 16)), ("1", (True, 1)),
+    ("off", (False, 1)), ("0", (False, 1)), ("", (False, 1)),
+    ("yes", (True, 64)), ("nonsense", (True, 64))])
+def test_denoise_can_start_at_any_sample(fake, monkeypatch, value, want):
+    """A number says from which sample: 4 denoises a view as soon as it
+    holds still (a moving view never gets that far, so it costs a move
+    nothing), 64 only once it has settled."""
+    mod, _ = fake
+    monkeypatch.setenv(cycles.DENOISE_ENV, value)
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    assert mod.renderers[0].denoise == want
     src.close()
 
 
