@@ -755,6 +755,28 @@ def test_a_rebuild_after_moves_keeps_them(fake, no_meshing):
     src.close()
 
 
+def test_a_resize_after_hiding_keeps_it_hidden(fake, no_meshing):
+    """A resize builds the session again from what it holds, which still
+    has the object hidden live: it must not come back."""
+    mod, clock = fake
+    r, scene, src = _live(fake, (0, 0, 0), (3, 0, 5))
+    second = scene.all()[1]
+    no_meshing()
+    scene.update(second.id, visible=False)
+    src.scene_changed(scene)
+    src.resize(400, 300)
+    _settle(src, clock)
+    again = mod.renderers[1]
+    hidden = [i for kind, i, on in again.live
+              if kind == "visible" and not on]
+    assert len(again.meshes) == 3 and hidden == [1]
+    # and showing it again is still a live edit
+    scene.update(second.id, visible=True)
+    src.scene_changed(scene)
+    assert again.live[-1] == ("visible", 1, True)
+    src.close()
+
+
 def test_the_floor_stays_under_the_lowest_point(fake, no_meshing):
     """Lift the whole model and its floor comes with it; lift one of two
     and the floor stays under the other."""

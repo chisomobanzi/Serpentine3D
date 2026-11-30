@@ -602,10 +602,15 @@ class CyclesSource:
         floor = _dress(r, setup)
         live = all(hasattr(r, name) for name in _LIVE_CALLS)
         self._due = {}                # all in what goes in below
-        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+        # (lo, hi) of what shows, and of everything held, for a floor
+        # under a model hidden whole
+        shown = [np.full(3, np.inf), np.full(3, -np.inf)]
+        held_all = [np.full(3, np.inf), np.full(3, -np.inf)]
         for held in self._held.values():
             held.index = held.shader = None
-            if held.vertices is None:
+            # Hidden live and rebuilt for a resize: a build with live edits
+            # takes it in hidden, so showing it is one call again.
+            if held.vertices is None or not (held.visible or live):
                 continue
             world = _carried(held.vertices, held.tfm)
             moved = world is not held.vertices
@@ -617,8 +622,12 @@ class CyclesSource:
                                     held.triangles, held.shader, smooth=True)
             if live and moved:
                 r.set_object_transform(held.index, held.tfm)
-            lo = np.minimum(lo, world.min(axis=0))
-            hi = np.maximum(hi, world.max(axis=0))
+            if not held.visible:
+                r.set_object_visible(held.index, False)
+            for box in ((shown, held_all) if held.visible else (held_all,)):
+                box[0] = np.minimum(box[0], world.min(axis=0))
+                box[1] = np.maximum(box[1], world.max(axis=0))
+        lo, hi = shown if np.isfinite(shown[0]).all() else held_all
         self._floor = None
         if floor is not None and np.isfinite(lo).all():
             index = _add_floor(r, (lo, hi), catcher=floor == "catcher")
