@@ -107,3 +107,20 @@ def test_tcone_on_right_cplane_extrudes_along_x():
     assert lo[0] == pytest.approx(0.0, abs=1e-3)
     assert hi[0] == pytest.approx(20.0, abs=1e-3)
     assert _bbox_span(scene.all()[0]) == pytest.approx((20.0, 20.0, 20.0), abs=1e-3)
+
+
+def test_cone_and_tcone_have_icons(_qapp):
+    from serpentine3d.ui.icons import command_icon
+
+    for name in ("cone", "tcone"):
+        icon = command_icon(name)
+        assert icon is not None and not icon.isNull(), f"missing icon for {name}"
+
+
+def test_cone_and_tcone_in_toolbar_groups():
+    import inspect
+    from serpentine3d.app import MainWindow
+
+    src = inspect.getsource(MainWindow._build_toolbar)
+    assert '("Cone", "cone")' in src
+    assert '("TCone", "tcone")' in src

@@ -160,6 +160,19 @@ def _cylinder(p):
     p.drawArc(QRectF(6, 15, 10, 4), 180 * 16, 180 * 16)
 
 
+def _cone(p):
+    p.drawLine(11, 3, 5, 17)
+    p.drawLine(11, 3, 17, 17)
+    p.drawArc(QRectF(5, 15, 12, 4), 180 * 16, 180 * 16)
+
+
+def _tcone(p):
+    p.drawEllipse(QRectF(8, 3, 6, 3))
+    p.drawLine(8, 4.5, 5, 17)
+    p.drawLine(14, 4.5, 17, 17)
+    p.drawArc(QRectF(5, 15, 12, 4), 180 * 16, 180 * 16)
+
+
 def _torus(p):
     p.drawEllipse(QRectF(3, 6, 16, 10))
     p.drawEllipse(QRectF(8, 9.2, 6, 3.6))
@@ -379,7 +392,8 @@ _DRAWERS = {
     "line": _line, "polyline": _polyline, "curve": _curve, "circle": _circle,
     "arc": _arc, "rectangle": _rect, "polygon": _polygon, "text": _text, "extrude": _extrude, "revolve": _revolve,
     "loft": _loft, "planarsrf": _planar, "sweep1": _sweep1, "sweep2": _sweep2,
-    "box": _box, "sphere": _sphere, "cylinder": _cylinder, "torus": _torus,
+    "box": _box, "sphere": _sphere, "cylinder": _cylinder,
+    "cone": _cone, "tcone": _tcone, "torus": _torus,
     "move": _move, "copy": _copy, "rotate": _rotate, "scale": _scale,
     "mirror": _mirror, "booleanunion": _union,
     "booleandifference": _difference, "booleanintersection": _intersection,
