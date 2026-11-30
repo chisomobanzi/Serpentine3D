@@ -5221,9 +5221,16 @@ def make_cylinder(base: Point, radius: float, height: float,
 
 def make_cone(base: Point, radius1: float, radius2: float, height: float,
               axis: Point = (0, 0, 1)) -> TopoDS_Shape:
+    """Create a cone or frustum; falls back to a cylinder when radii match."""
+    r1, r2, h = float(radius1), float(radius2), abs(float(height))
+    if r1 < 0 or r2 < 0 or max(r1, r2) < 1e-9 or h < 1e-9:
+        raise GeometryError(
+            "Cone needs non-negative radii (at least one > 0) and non-zero height"
+        )
+    if abs(r1 - r2) < 1e-9:
+        return make_cylinder(base, r1, h, axis)
     ax = gp_Ax2(_pnt(base), _dir(axis))
-    return BRepPrimAPI_MakeCone(ax, float(radius1), float(radius2),
-                                abs(float(height))).Shape()
+    return BRepPrimAPI_MakeCone(ax, r1, r2, h).Shape()
 
 
 def make_torus(center: Point, major_radius: float, minor_radius: float,
