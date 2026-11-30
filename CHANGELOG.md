@@ -18,6 +18,10 @@
 - Raytraced mode opens on the meshes the viewport already drew, and
   `SERP3D_CYCLES_MESH=fine` meshes curved surfaces finer for a final render,
   so their silhouettes show no facets.
+- Raytraced mode follows a gumball drag, a move, rotate or scale, a new
+  material and hiding or showing as they happen, instead of waiting for the
+  edit to stop and starting the render again, and an orbit keeps showing
+  frames.
 
 ### Changed
 

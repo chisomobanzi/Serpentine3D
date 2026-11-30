@@ -5,11 +5,15 @@ interactive session) lives outside the wheel, under ``cycles_dir()``. It
 renders on its own threads; ``frame()`` here only copies out the newest
 image, so the viewport can poll it every paint.
 
-The binding can neither resize a session nor take a mesh back out, so a
-resize or a model edit throws the session away and builds a new one. Both
-wait until things have been quiet for ``REBUILD_QUIET_S`` and happen on the
-next ``frame()`` poll: a window drag or a gumball drag rebuilds once, when
-it stops, and the last image stands in until the new session draws.
+A move, a material and hiding or showing an object go to the live session
+at once, as the binding's live edits (``_LIVE_CALLS``): a gumball drag moves
+the triangles the session holds rather than meshing every step. The binding
+can neither resize a session nor take a mesh back out, so a resize or any
+other model edit throws the session away and builds a new one, as does a
+build without live edits. That waits until things have been quiet for
+``REBUILD_QUIET_S`` and happens on the next ``frame()`` poll: a window drag
+rebuilds once, when it stops, and the last image stands in until the new
+session draws.
 
 Serpentine is Z-up like Cycles' world, so eye, target and up go straight
 through. Nothing is imported from the build until a source is opened, so
@@ -22,6 +26,7 @@ import math
 import os
 import sys
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import numpy as np
@@ -29,6 +34,7 @@ import numpy as np
 from ..core import geometry
 from ..core.materials import cycles_material
 from ..core.tessellate import default_deflection, tessellate
+from ..utils.math3d import translation
 
 DEVICE_ENV = "SERP3D_CYCLES_DEVICE"
 HDRI_ENV = "SERP3D_CYCLES_HDRI"
@@ -76,6 +82,16 @@ FINE_ANGLE = 0.12
 # curve, a point or a picture has none for Cycles.
 _FINE_KINDS = ("solid", "surface", "compound")
 
+# What a session needs to follow an edit without being built again. Each
+# restarts the render, and each is cheap enough to call every frame.
+_LIVE_CALLS = ("set_object_transform", "set_material", "set_object_visible")
+# How many shapes an object remembers besides its base, each with the
+# transform that makes it from base: the one a drag began on and the last
+# few it passed through, so an undo or a redo finds where it was.
+_KEEP_SHAPES = 3
+_IDENTITY = np.eye(4)
+_IDENTITY.setflags(write=False)
+
 # How long resizes and edits must stop before the session is rebuilt.
 REBUILD_QUIET_S = 0.15
 # Viewports wider than this render at half size on each axis and the
@@ -86,6 +102,8 @@ HALF_SIZE_ABOVE = 1280
 
 # What add_material took before dispersion and coat came in.
 _OLD_MATERIAL_KEYS = ("color", "metallic", "roughness", "transmission", "ior")
+# set_material's arguments after the shader's index, in order.
+_MATERIAL_ORDER = (*_OLD_MATERIAL_KEYS, "dispersion", "coat")
 
 # best first; CPU when neither is there
 _PREFERRED = ("OPTIX", "CUDA")
@@ -233,6 +251,75 @@ def _triangles_of(obj, quality: str):
             np.ascontiguousarray(mesh.triangles, np.int32))
 
 
+def _carried(vertices, tfm) -> np.ndarray:
+    """``vertices`` where the 4x4 ``tfm`` takes them, as the binding takes
+    them; the very array when it leaves them be."""
+    if tfm is _IDENTITY or np.array_equal(tfm, _IDENTITY):
+        return vertices
+    out = np.asarray(vertices, np.float64) @ tfm[:3, :3].T + tfm[:3, 3]
+    return np.ascontiguousarray(out, np.float32)
+
+
+class _Held:
+    """One object as a session holds it: ``base``, the shape whose
+    triangles went in, ``tfm``, the transform it stands at (world from
+    base; sent, or waiting to be), and ``current``, the shape that transform
+    stands for; its material; whether it is shown; and its object and
+    shader in the session (None until it is built, and for one with no
+    faces)."""
+
+    def __init__(self, base, quality: str, vertices, triangles):
+        self.base = self.current = base
+        self.quality = quality
+        self.vertices, self.triangles = vertices, triangles
+        self.tfm = _IDENTITY
+        self.material = None
+        self.visible = True
+        self.index = self.shader = None
+        self._seen = OrderedDict()        # id(shape) -> (shape, tfm)
+        self._low = None                  # (tfm, lowest z) last worked out
+
+    def _tfm_of(self, shape):
+        if shape is self.base:
+            return _IDENTITY
+        got = self._seen.get(id(shape))
+        if got is None or got[0] is not shape:
+            return None
+        self._seen.move_to_end(id(shape))
+        return got[1]
+
+    def placing(self, obj):
+        """The transform that makes ``obj``'s shape from base, or None when
+        it is not base carried: reshaped, or moved from a shape not known
+        here. A move says what it moved from (``SceneObject._moved``); a
+        drag says it from the shape it began on, every step."""
+        tfm = self._tfm_of(obj.shape)
+        if tfm is None and obj._moved is not None:
+            start, matrix = obj._moved
+            before = self._tfm_of(start)
+            if before is not None:
+                tfm = np.asarray(matrix, float) @ before
+        return tfm
+
+    def move_to(self, shape, tfm):
+        self.current, self.tfm = shape, tfm
+        if shape is not self.base:
+            self._seen[id(shape)] = (shape, tfm)
+            self._seen.move_to_end(id(shape))
+            while len(self._seen) > _KEEP_SHAPES:
+                self._seen.popitem(last=False)
+
+    def lowest(self) -> float | None:
+        """The lowest point of what it holds, where it stands now."""
+        if self.vertices is None:
+            return None
+        if self._low is None or self._low[0] is not self.tfm:
+            z = (np.asarray(self.vertices, np.float64) @ self.tfm[2, :3]
+                 + self.tfm[2, 3])
+            self._low = (self.tfm, float(z.min()))
+        return self._low[1]
+
+
 def _dress(r, setup: Setup) -> str | None:
     """Light and finish session ``r`` as ``setup`` says. Returns the floor
     it wants: "floor", "catcher" (one that keeps only its shadows) or None.
@@ -292,13 +379,17 @@ class CyclesSource:
         self._view = (width, height)  # the pane, in logical pixels
         self._size = render_size(width, height)
         self._camera = None           # (eye, target, up, fov_deg) as given
+        # What waits for the session to be ready for a reset (see _flush):
+        # the camera, and live edits as (call, index) -> latest value.
+        self._camera_due = False
+        self._due = {}
         # MESHES; None reads SERP3D_CYCLES_MESH whenever it collects
         self._mesh = mesh if mesh in MESHES else None
+        self._held = {}               # obj id -> _Held, in drawing order
         # id(shape) -> (shape, quality, vertices, triangles): per shape, so
         # an object keeps its triangles whatever else changes around it
         self._meshes = {}
-        self._parts = []              # (material kwargs, vertices, triangles)
-        self._bounds = None
+        self._floor = None            # (index, z built at, z now)
         self._renderer = None
         self._built_size = None
         self._started = False
@@ -318,14 +409,16 @@ class CyclesSource:
         if self._closed:
             return
         self._camera = (eye, target, up, fov_deg)
-        self._send_camera()
+        self._camera_due = True
+        self._flush()
 
     def scene_changed(self, scene) -> None:
         if self._closed:
             return
         self._scene = scene
-        self._dirty_scene = True
-        self._mark_dirty()
+        if not self._follow(scene):
+            self._dirty_scene = True
+            self._mark_dirty()
 
     def resize(self, width: int, height: int) -> None:
         if self._closed:
@@ -345,6 +438,8 @@ class CyclesSource:
                 self._collect()
             self._build()
         got = self._renderer.frame()
+        # handing out an image is what readies the session for what waits
+        self._flush()
         if got is None:
             # a fresh session has not drawn yet: keep showing the old image
             return self._last
@@ -367,32 +462,128 @@ class CyclesSource:
         self._dirty = True
         self._dirty_at = _clock()
 
+    def _follow(self, scene) -> bool:
+        """Bring the live session round to ``scene`` with live edits, when
+        every change is one: an object it holds moved (its shape is one it
+        knows, carried), given another material, or hidden or shown again.
+        False, with nothing sent, when only a rebuild will do: an object
+        added, removed or reshaped, or a build without live edits."""
+        r = self._renderer
+        if r is None or not all(hasattr(r, name) for name in _LIVE_CALLS):
+            return False
+        shown = {o.id: o for o in scene.visible_objects()
+                 if o.shape is not None}
+        if any(oid not in self._held for oid in shown):
+            return False                  # added, or shown the first time
+        edits = []
+        for oid, held in self._held.items():
+            obj = shown.get(oid)
+            if obj is None:
+                if scene.get(oid) is None:
+                    return False          # removed
+                if held.visible:
+                    edits.append((held, "visible", False))
+                continue
+            if not held.visible:
+                edits.append((held, "visible", True))
+            if obj.shape is not held.current:
+                tfm = held.placing(obj)
+                if tfm is None:
+                    return False          # reshaped
+                edits.append((held, "move", (obj.shape, tfm)))
+            material = cycles_material(obj.material,
+                                       scene.render_color_of(obj))
+            if material != held.material:
+                edits.append((held, "material", material))
+        for held, kind, value in edits:
+            if kind == "visible":
+                held.visible = value
+                if held.index is not None:
+                    self._due[("set_object_visible", held.index)] = value
+            elif kind == "move":
+                shape, tfm = value
+                if held.index is not None and not np.array_equal(tfm,
+                                                                 held.tfm):
+                    self._due[("set_object_transform", held.index)] = tfm
+                held.move_to(shape, tfm)
+            else:
+                held.material = value
+                if held.shader is not None:
+                    self._due[("set_material", held.shader)] = value
+        if any(kind != "material" for _held, kind, _value in edits):
+            self._settle_floor()
+        self._flush()
+        return True
+
+    def _settle_floor(self):
+        """Keep the floor under the lowest point of what shows, as the
+        session was built with it, after moves and hiding."""
+        if self._floor is None:
+            return
+        index, built, now = self._floor
+        lows = [h.lowest() for h in self._held.values()
+                if h.visible and h.vertices is not None]
+        z = min(lows) if lows else now
+        if z != now:
+            if index is not None:
+                self._due[("set_object_transform", index)] = translation(
+                    (0, 0, z - built))
+            self._floor = (index, built, z)
+
+    def _flush(self):
+        """Send what waits, the camera and live edits, once the session can
+        take a reset: when it has handed out an image since the last one
+        (Cycles' own Session::ready_to_reset, the rule Blender keeps). Each
+        restarts the render and throws away the sample in flight, so sent on
+        every mouse move a session never finished one: a 2.6 s orbit showed
+        no frame at all. What waits goes as its latest value. A build that
+        cannot say is sent everything at once, as before."""
+        r = self._renderer
+        if r is None or not (self._camera_due or self._due):
+            return
+        ready = getattr(r, "ready_to_reset", None)
+        if self._started and ready is not None and not ready():
+            return
+        due, self._due = self._due, {}
+        for (call, index), value in due.items():
+            if call == "set_material":
+                r.set_material(index, *(value[k] for k in _MATERIAL_ORDER))
+            else:
+                getattr(r, call)(index, value)
+        if self._camera_due:
+            self._send_camera()
+
     def _collect(self):
-        """The triangles of what shows, reusing meshes whose shape is
-        unchanged (an edit replaces an object's shape rather than changing
-        it)."""
+        """What shows, as the session will hold it. An object held before
+        keeps its triangles when its shape is that one carried (a move, an
+        undo of one); anything else is meshed, once per shape (an edit
+        replaces an object's shape rather than changing it)."""
         quality = self._mesh or _env_choice(MESH_ENV, MESHES)
-        meshes, parts = {}, []
-        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
         scene = self._scene
+        held, meshes = {}, {}
         for obj in scene.visible_objects():
             shape = obj.shape
             if shape is None:
                 continue
-            held = self._meshes.get(id(shape))
-            if held is not None and held[0] is shape and held[1] == quality:
-                v, t = held[2], held[3]
+            h = self._held.get(obj.id)
+            tfm = (h.placing(obj) if h is not None and h.quality == quality
+                   else None)
+            if tfm is not None:
+                h.move_to(shape, tfm)
             else:
-                v, t = _triangles_of(obj, quality)
-            meshes[id(shape)] = (shape, quality, v, t)
-            if v is None:
-                continue
-            parts.append((cycles_material(obj.material,
-                                          scene.render_color_of(obj)), v, t))
-            lo = np.minimum(lo, v.min(axis=0))
-            hi = np.maximum(hi, v.max(axis=0))
-        self._meshes, self._parts = meshes, parts
-        self._bounds = (lo, hi) if parts else None
+                known = meshes.get(id(shape)) or self._meshes.get(id(shape))
+                if (known is not None and known[0] is shape
+                        and known[1] == quality):
+                    v, t = known[2], known[3]
+                else:
+                    v, t = _triangles_of(obj, quality)
+                h = _Held(shape, quality, v, t)
+            h.material = cycles_material(obj.material,
+                                         scene.render_color_of(obj))
+            h.visible = True
+            held[obj.id] = h
+            meshes[id(h.base)] = (h.base, quality, h.vertices, h.triangles)
+        self._held, self._meshes = held, meshes
 
     def _build(self):
         """A new session at the current size holding the collected scene.
@@ -416,10 +607,29 @@ class CyclesSource:
         else:
             r.set_denoise(False, 1)
         floor = _dress(r, setup)
-        for material, v, t in self._parts:
-            r.add_mesh(v, t, self._add_material(r, material), smooth=True)
-        if self._bounds is not None and floor is not None:
-            _add_floor(r, self._bounds, catcher=floor == "catcher")
+        live = all(hasattr(r, name) for name in _LIVE_CALLS)
+        self._due = {}                # all in what goes in below
+        lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+        for held in self._held.values():
+            held.index = held.shader = None
+            if held.vertices is None:
+                continue
+            world = _carried(held.vertices, held.tfm)
+            moved = world is not held.vertices
+            held.shader = self._add_material(r, held.material)
+            # A build with live edits holds the triangles where they were
+            # meshed and is told where they went, so the next move is one
+            # call; one without has them put there.
+            held.index = r.add_mesh(held.vertices if live else world,
+                                    held.triangles, held.shader, smooth=True)
+            if live and moved:
+                r.set_object_transform(held.index, held.tfm)
+            lo = np.minimum(lo, world.min(axis=0))
+            hi = np.maximum(hi, world.max(axis=0))
+        self._floor = None
+        if floor is not None and np.isfinite(lo).all():
+            index = _add_floor(r, (lo, hi), catcher=floor == "catcher")
+            self._floor = (index, float(lo[2]), float(lo[2]))
         self._renderer = r
         self._built_size = (w, h)
         self._started = False
@@ -441,6 +651,7 @@ class CyclesSource:
         session started before then would render from the world origin."""
         if self._camera is None or self._renderer is None:
             return
+        self._camera_due = False
         eye, target, up, fov_deg = self._camera
         w, h = self._built_size
         self._renderer.set_camera(

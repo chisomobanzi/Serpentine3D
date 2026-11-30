@@ -32,7 +32,7 @@ from ..utils.glsetup import set_default_gl_format  # noqa: F401
 from . import section_caps as _caps
 from ..utils.math3d import (ANCHOR_NEAR, normalize,
                             ray_line_parameter, ray_plane, ray_plane_any,
-                            ray_triangle_hits)
+                            ray_triangle_hits, translation)
 from . import gpu_share, theme
 from .camera import (
     STANDARD_VIEWS,
@@ -6714,9 +6714,11 @@ class Viewport(QOpenGLWidget):
                + self.cplane.ydir * direction[1]
                + self.cplane.normal * direction[2]) * step
         self.window_checkpoint("nudge")
+        moved = translation(vec)
         for oid in ids:
             obj = self.scene.get(oid)
-            self.scene.replace_shape(oid, g.translate(obj.shape, tuple(vec)))
+            self.scene.replace_shape(oid, g.translate(obj.shape, tuple(vec)),
+                                     moved=(obj.shape, moved))
         self.update()
         return True
 

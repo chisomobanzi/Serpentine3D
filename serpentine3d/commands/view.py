@@ -692,9 +692,12 @@ def cmd_units(ctx):
                                  else None)
     ctx.scene.units = choice
     if rescale == "Yes":
+        from ..utils.math3d import scaling
+        matrix = scaling((0, 0, 0), factor)
         for o in ctx.scene.all():
             ctx.scene.replace_shape(
-                o.id, g.scale(o.shape, (0, 0, 0), factor))
+                o.id, g.scale(o.shape, (0, 0, 0), factor),
+                moved=(o.shape, matrix))
     for lay in ctx.scene.layouts:
         lay.convert_units(factor, rescaled=rescale == "Yes")
     ctx.scene.notify()

@@ -91,6 +91,13 @@ class SceneObject:
     # core/user_text.py, and never edit it in place
     user_text: dict | None = None
     _mesh: DisplayMesh | None = field(default=None, repr=False, compare=False)
+    # (base, matrix) when the shape is `base` carried by the 4x4 `matrix`, as
+    # Scene.replace_shape was told, so a renderer holding base's triangles
+    # can move them instead of meshing the shape again. Not an init field,
+    # so whatever else makes the object again (update, clone, undo) leaves
+    # it None.
+    _moved: tuple | None = field(default=None, init=False, repr=False,
+                                 compare=False)
     _bounds: tuple | None = field(default=None, repr=False, compare=False)
     # The scene holding this object, so a bare `.shape` read on something
     # deferred can go through `Scene.realise` and get the whole job — an
@@ -422,11 +429,18 @@ class Scene:
             self._order.remove(obj_id)
             self.notify("objects")
 
-    def replace_shape(self, obj_id: str, shape) -> SceneObject:
-        """Swap an object's geometry (transform, boolean result, ...)."""
+    def replace_shape(self, obj_id: str, shape, *,
+                      moved: tuple | None = None) -> SceneObject:
+        """Swap an object's geometry (transform, boolean result, ...).
+
+        ``moved=(base, matrix)`` says ``shape`` is ``base`` carried by the 4x4
+        ``matrix`` (world from base), when a transform made it: the object
+        keeps it as ``_moved`` for whoever holds base's mesh."""
         old = self.objects[obj_id]
         new = replace(old, _shape=shape, kind=geometry.shape_kind(shape),
                       _mesh=None)
+        if moved is not None:
+            new._moved = moved
         self.objects[obj_id] = new
         self._regenerate_dependents(obj_id)
         self.notify("objects")

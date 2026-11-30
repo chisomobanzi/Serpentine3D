@@ -184,6 +184,44 @@ class NewFakeRenderer(FakeRenderer):
         assert name in ("standard", "agx")
         self.look = name
 
+    # live edits: each would reset the session
+    def set_object_transform(self, index, matrix):
+        m = np.array(matrix, float)
+        assert m.shape == (4, 4) and 0 <= index < len(self.meshes)
+        self.live.append(("transform", index, m))
+
+    def set_material(self, index, color, metallic, roughness, transmission,
+                     ior, dispersion, coat):
+        assert 0 <= index < len(self.materials)
+        self.live.append(("material", index, (tuple(color), metallic,
+                                              roughness, transmission, ior,
+                                              dispersion, coat)))
+
+    def set_object_visible(self, index, on):
+        assert 0 <= index < len(self.meshes)
+        self.live.append(("visible", index, bool(on)))
+
+    @property
+    def live(self):
+        return self.__dict__.setdefault("_live", [])
+
+
+class ReadyFakeRenderer(NewFakeRenderer):
+    """One that says whether a reset now would throw away a sample it has
+    not shown yet (Cycles' Session::ready_to_reset)."""
+
+    def __init__(self, device, width, height):
+        super().__init__(device, width, height)
+        self.ready = True
+        self.cameras = []
+
+    def ready_to_reset(self):
+        return self.ready
+
+    def set_camera(self, eye, target, up, fov_deg):
+        super().set_camera(eye, target, up, fov_deg)
+        self.cameras.append(self.camera)
+
 
 class FakeModule:
     def __init__(self, listing=("CPU: fake",), renderer=FakeRenderer):
@@ -446,6 +484,317 @@ def test_a_rebuild_reads_the_settings_again(fake, monkeypatch):
     assert len(mod.renderers) == 2
     r = mod.renderers[1]
     assert r.look == "standard" and r.size == (640, 360)
+    src.close()
+
+
+# -- following edits live ----------------------------------------------------
+
+def _live(fake, *corners):
+    """A started source over boxes on the new binding, with tessellation
+    refused from here on: nothing a move does may mesh again."""
+    mod, clock = fake
+    mod.renderer = NewFakeRenderer
+    scene = _box_scene(*corners)
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    return mod.renderers[0], scene, src
+
+
+@pytest.fixture
+def no_meshing(monkeypatch):
+    from serpentine3d.core import scene as scene_mod
+
+    def refuse(*a, **k):
+        raise AssertionError("meshed again")
+    def arm():
+        monkeypatch.setattr(cycles, "tessellate", refuse)
+        monkeypatch.setattr(scene_mod, "tessellate", refuse)
+    return arm
+
+
+def _settle(src, clock):
+    """Wait out the quiet a rebuild waits for, and poll."""
+    clock.t += cycles.REBUILD_QUIET_S
+    src.frame()
+
+
+def _move(scene, obj_id, matrix, base=None):
+    from serpentine3d.utils import math3d  # noqa: F401
+    obj = scene.get(obj_id)
+    base = obj.shape if base is None else base
+    return scene.replace_shape(obj_id, g.apply_matrix(base, matrix),
+                               moved=(base, matrix))
+
+
+def _transforms(r, index=0):
+    return [m for kind, i, m in r.live if kind == "transform" and i == index]
+
+
+def test_a_move_sends_one_transform_and_no_rebuild(fake, no_meshing):
+    from serpentine3d.utils.math3d import translation
+    mod, clock = fake
+    r, scene, src = _live(fake, (0, 0, 0), (3, 0, 0))
+    box = scene.all()[0]
+    no_meshing()
+    _move(scene, box.id, translation((2, 1, 0)))
+    src.scene_changed(scene)
+    assert [(k, i) for k, i, _m in r.live] == [("transform", 0)]
+    assert np.allclose(_transforms(r)[0], translation((2, 1, 0)))
+    _settle(src, clock)
+    assert len(mod.renderers) == 1, "rebuilt for a move"
+    src.close()
+
+
+def test_every_step_of_a_drag_is_from_where_it_began(fake, no_meshing):
+    """The gumball sends each step as the whole drag so far, applied to
+    the shape the drag began on."""
+    from serpentine3d.utils.math3d import rotation, translation
+    mod, clock = fake
+    r, scene, src = _live(fake)
+    box = scene.all()[0]
+    start = box.shape
+    no_meshing()
+    for x in (0.5, 1.0, 1.5):
+        _move(scene, box.id, translation((x, 0, 0)), base=start)
+        src.scene_changed(scene)
+    assert [m[0, 3] for m in _transforms(r)] == [0.5, 1.0, 1.5]
+    # a second drag goes on from where the first left it
+    after = scene.get(box.id).shape
+    turn = rotation((0, 0, 0), (0, 0, 1), 90)
+    _move(scene, box.id, turn, base=after)
+    src.scene_changed(scene)
+    assert np.allclose(_transforms(r)[-1], turn @ translation((1.5, 0, 0)))
+    _settle(src, clock)
+    assert len(mod.renderers) == 1
+    src.close()
+
+
+def test_an_undo_finds_the_shape_it_had(fake, no_meshing):
+    from serpentine3d.core.history import History
+    from serpentine3d.utils.math3d import translation
+    mod, clock = fake
+    r, scene, src = _live(fake)
+    history = History(scene)
+    box = scene.all()[0]
+    no_meshing()
+    history.checkpoint("move")
+    _move(scene, box.id, translation((4, 0, 0)))
+    src.scene_changed(scene)
+    history.undo()                          # the shape it began with
+    src.scene_changed(scene)
+    history.redo()                          # and the one it was moved to
+    src.scene_changed(scene)
+    moves = _transforms(r)
+    assert len(moves) == 3
+    assert np.allclose(moves[1], np.eye(4))
+    assert np.allclose(moves[2], translation((4, 0, 0)))
+    _settle(src, clock)
+    assert len(mod.renderers) == 1
+    src.close()
+
+
+def test_a_material_change_sends_the_material_alone(fake, no_meshing):
+    from serpentine3d.core.materials import PRESETS, cycles_material
+    mod, clock = fake
+    r, scene, src = _live(fake, (0, 0, 0), (3, 0, 0))
+    second = scene.all()[1]
+    no_meshing()
+    scene.update(second.id, material=dict(PRESETS["Gold"]))
+    src.scene_changed(scene)
+    gold = cycles_material(PRESETS["Gold"], PRESETS["Gold"]["color"])
+    assert r.live == [("material", 1, tuple(gold.values()))]
+    scene.update(second.id, material=dict(PRESETS["Gold"]))   # the same
+    src.scene_changed(scene)
+    assert len(r.live) == 1
+    _settle(src, clock)
+    assert len(mod.renderers) == 1
+    src.close()
+
+
+def test_hiding_and_showing_send_visibility(fake, no_meshing):
+    mod, clock = fake
+    r, scene, src = _live(fake, (0, 0, 0), (3, 0, 0))
+    second = scene.all()[1]
+    no_meshing()
+    scene.update(second.id, visible=False)
+    src.scene_changed(scene)
+    scene.update(second.id, visible=True)
+    src.scene_changed(scene)
+    assert r.live == [("visible", 1, False), ("visible", 1, True)]
+    _settle(src, clock)
+    assert len(mod.renderers) == 1
+    src.close()
+
+
+@pytest.mark.parametrize("edit", ["reshape", "fillet", "add", "remove",
+                                  "show a hidden one"])
+def test_anything_else_rebuilds_once_it_settles(fake, edit):
+    mod, clock = fake
+    mod.renderer = NewFakeRenderer
+    scene = _box_scene((0, 0, 0), (3, 0, 0))
+    first, second = scene.all()
+    if edit == "show a hidden one":
+        scene.update(second.id, visible=False)
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    if edit == "reshape":
+        scene.replace_shape(first.id, g.make_box((0, 0, 0), 2, 1, 1))
+    elif edit == "fillet":
+        scene.replace_shape(first.id, g.fillet_edges(first.shape, 0.2))
+    elif edit == "add":
+        scene.add(g.make_box((6, 0, 0), 1, 1, 1))
+    elif edit == "remove":
+        scene.remove(second.id)
+    else:
+        scene.update(second.id, visible=True)
+    src.scene_changed(scene)
+    assert mod.renderers[0].live == []
+    assert len(mod.renderers) == 1, "rebuilt before it settled"
+    _settle(src, clock)
+    assert len(mod.renderers) == 2
+    src.close()
+
+
+def test_an_older_build_rebuilds_but_meshes_nothing_again(fake, no_meshing):
+    """Without live edits a move still rebuilds the session, from the
+    triangles it held, carried to where the object went."""
+    from serpentine3d.utils.math3d import translation
+    mod, clock = fake
+    scene = _box_scene()
+    box = scene.all()[0]
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    before = mod.renderers[0].meshes[0][0].copy()
+    no_meshing()
+    _move(scene, box.id, translation((0, 5, 0)))
+    src.scene_changed(scene)
+    assert len(mod.renderers) == 1
+    _settle(src, clock)
+    assert len(mod.renderers) == 2
+    moved = mod.renderers[1].meshes[0][0]
+    assert np.allclose(moved, before + (0, 5, 0), atol=1e-5)
+    src.close()
+
+
+def test_a_rebuild_after_moves_keeps_them(fake, no_meshing):
+    """A resize builds the session again: the moved object goes in as
+    the triangles it had and the transform it was last sent."""
+    from serpentine3d.utils.math3d import translation
+    mod, clock = fake
+    r, scene, src = _live(fake)
+    box = scene.all()[0]
+    no_meshing()
+    _move(scene, box.id, translation((0, 0, 2)))
+    src.scene_changed(scene)
+    src.resize(400, 300)
+    _settle(src, clock)
+    assert len(mod.renderers) == 2
+    again = mod.renderers[1]
+    assert np.allclose(again.meshes[0][0], r.meshes[0][0])
+    assert np.allclose(_transforms(again)[0], translation((0, 0, 2)))
+    src.close()
+
+
+def test_the_floor_stays_under_the_lowest_point(fake, no_meshing):
+    """Lift the whole model and its floor comes with it; lift one of two
+    and the floor stays under the other."""
+    from serpentine3d.utils.math3d import translation
+    mod, clock = fake
+    r, scene, src = _live(fake, (0, 0, 0), (3, 0, 0))
+    first, second = scene.all()
+    floor = len(r.meshes) - 1
+    no_meshing()
+    _move(scene, first.id, translation((0, 0, 2)))
+    src.scene_changed(scene)
+    assert _transforms(r, floor) == []
+    _move(scene, second.id, translation((0, 0, 1)))
+    src.scene_changed(scene)
+    assert np.allclose(_transforms(r, floor)[-1], translation((0, 0, 1)))
+    _move(scene, second.id, translation((0, 0, -4)))
+    src.scene_changed(scene)
+    assert np.allclose(_transforms(r, floor)[-1], translation((0, 0, -3)))
+    _settle(src, clock)
+    assert len(mod.renderers) == 1
+    src.close()
+
+
+# -- resets wait for the session ----------------------------------------------
+
+def test_a_camera_waits_until_the_session_has_shown_something(fake):
+    """Every orbit step resets the session, and a reset throws away the
+    sample in flight: at 60 a second a 2.6 s orbit showed no frame at all.
+    A new camera waits until the session has handed out an image since the
+    last reset, and only the latest one goes."""
+    mod, _ = fake
+    mod.renderer = ReadyFakeRenderer
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r = mod.renderers[0]
+    r.ready = False
+    src.set_camera(*CAM)              # the first starts it, ready or not
+    assert r.started and len(r.cameras) == 1
+    second = ((6.0, -5.0, 4.0), *CAM[1:])
+    third = ((7.0, -5.0, 4.0), *CAM[1:])
+    src.set_camera(*second)
+    src.set_camera(*third)
+    src.frame()
+    assert len(r.cameras) == 1, "reset a render that had shown nothing"
+    r.ready = True
+    r.render()
+    src.frame()
+    assert len(r.cameras) == 2 and r.cameras[-1][0] == third[0]
+    src.frame()
+    assert len(r.cameras) == 2
+    src.close()
+
+
+def test_a_drag_sends_its_latest_step_when_the_session_is_ready(fake,
+                                                                no_meshing):
+    from serpentine3d.utils.math3d import translation
+    mod, _ = fake
+    mod.renderer = ReadyFakeRenderer
+    scene = _box_scene((0, 0, 0), (3, 0, 0))
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    r = mod.renderers[0]
+    box = scene.all()[1]
+    start = box.shape
+    no_meshing()
+    r.ready = False
+    for x in (1.0, 2.0, 3.0):
+        _move(scene, box.id, translation((x, 0, 0)), base=start)
+        src.scene_changed(scene)
+    scene.update(box.id, visible=False)
+    src.scene_changed(scene)
+    scene.update(box.id, visible=True)
+    src.scene_changed(scene)
+    assert r.live == []
+    r.ready = True
+    src.frame()
+    assert [(kind, i) for kind, i, _v in r.live] == [("transform", 1),
+                                                    ("visible", 1)]
+    assert r.live[0][2][0, 3] == 3.0 and r.live[1][2] is True
+    src.close()
+
+
+def test_a_rebuild_takes_in_what_was_waiting(fake, no_meshing):
+    from serpentine3d.utils.math3d import translation
+    mod, clock = fake
+    mod.renderer = ReadyFakeRenderer
+    scene = _box_scene()
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    first = mod.renderers[0]
+    box = scene.all()[0]
+    no_meshing()
+    first.ready = False
+    _move(scene, box.id, translation((0, 2, 0)))
+    src.scene_changed(scene)
+    src.resize(400, 300)
+    _settle(src, clock)
+    assert first.live == [] and first.closed
+    again = mod.renderers[1]
+    assert np.allclose(_transforms(again)[0], translation((0, 2, 0)))
+    assert len(_transforms(again)) == 1
     src.close()
 
 
@@ -792,4 +1141,62 @@ def test_cycles_renders_a_box_live(monkeypatch):
               f"{settled} samples 1 s later")
     finally:
         src.close()
+        src.close()
+
+
+def test_cycles_follows_a_move_without_a_rebuild(monkeypatch):
+    """On a build with live edits, a gumball step reaches the frame in one
+    call: no rebuild, no meshing, a fresh full-size frame soon after."""
+    why = raytrace.why_unavailable()
+    if why is not None:
+        pytest.skip(why)
+    if cycles.choose_hdri() is None:
+        pytest.skip("no HDRI to light the scene (set SERP3D_CYCLES_HDRI)")
+    monkeypatch.setenv(cycles.DEVICE_ENV,
+                       os.environ.get(cycles.DEVICE_ENV) or "CPU")
+    for name in SETUP_ENVS[1:]:
+        monkeypatch.delenv(getattr(cycles, name), raising=False)
+    from serpentine3d.ui.camera import Camera
+    from serpentine3d.utils.math3d import translation
+
+    scene = _box_scene((0, 0, 0), (2, 0, 0))
+    w, h = 320, 180
+    cam = Camera()
+    cam.set_standard_view("perspective")
+    cam.zoom_extents(scene.bbox(), aspect=w / h)
+    src = raytrace.open_source(scene, w, h)
+    try:
+        if not all(hasattr(src._renderer, n) for n in cycles._LIVE_CALLS):
+            pytest.skip("this Cycles build has no live edits "
+                        "(set_object_transform); a move rebuilds")
+        src.set_camera(tuple(map(float, cam.position)),
+                       tuple(map(float, cam.target)), (0.0, 0.0, 1.0),
+                       float(cam.fov))
+        before = _wait(src, 0, 20.0, shape=(h, w, 4))
+        assert before is not None, "no full-size frame in 20 s"
+        time.sleep(0.3)
+        settled = src.frame()
+        session = src._renderer
+        box = scene.all()[0]
+        base = box.shape
+        step = translation((0, 0, 1.5))
+        scene.replace_shape(box.id, g.apply_matrix(base, step),
+                            moved=(base, step))
+        t0 = time.perf_counter()
+        src.scene_changed(scene)
+        f = _wait(src, settled[0], 5.0, shape=(h, w, 4))
+        t_moved = time.perf_counter() - t0
+        assert f is not None, "no frame after the move"
+        assert src._renderer is session, "rebuilt for a move"
+        time.sleep(cycles.REBUILD_QUIET_S * 2)
+        src.frame()
+        assert src._renderer is session, "rebuilt after the move settled"
+        # the box went up: the picture changed
+        changed = np.abs(f[2][..., :3].astype(int)
+                         - settled[2][..., :3].astype(int)).max()
+        assert changed > 30
+        print(f"\nCYCLES {src.device} {w}x{h}: a move reached a full-size "
+              f"frame in {1000 * t_moved:.0f} ms, no rebuild")
+        assert t_moved < 2.0
+    finally:
         src.close()

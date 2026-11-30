@@ -2,6 +2,7 @@
 
 from ..core import geometry as g
 from ..core.tessellate import copies_of
+from ..utils import math3d
 from .base import (
     IntReq, NumberReq, OptionReq, PointReq, SelectReq, command,
 )
@@ -109,7 +110,7 @@ def _point_map(fn):
     return lambda p: g.transform_points([tuple(p)], fn)[0]
 
 
-def _do(ctx, held, objs, fn, verb, tail="", action=None):
+def _do(ctx, held, objs, fn, verb, tail="", action=None, matrix=None):
     """Apply `fn` to what is held, or to the objects, and say what happened.
 
     `fn` transforms a shape, which is all a whole object or a control point
@@ -117,13 +118,16 @@ def _do(ctx, held, objs, fn, verb, tail="", action=None):
     those need to know which transform this is: `action` says, as
     ("move", delta), ("rotate", point, axis, degrees) or ("scale", factor).
     Without one they are left alone and said so, which beats transforming
-    the whole solid behind your back.
+    the whole solid behind your back. `matrix`, the 4x4 `fn` is, goes with
+    each object's new shape (Scene.replace_shape's `moved`).
     """
     if held:
         _do_to_parts(ctx, held, fn, verb, tail, action)
         return
     for o in objs:
-        ctx.scene.replace_shape(o.id, fn(o.shape))
+        base = o.shape
+        ctx.scene.replace_shape(o.id, fn(base), moved=None if matrix is None
+                                else (base, matrix))
     ctx.select_result(objs)
     ctx.echo(f"{verb} {len(objs)} object(s){tail}.")
 
@@ -316,7 +320,7 @@ def cmd_move(ctx):
     p2 = yield target
     offset = _offset(p2)
     _do(ctx, held, objs, lambda s: g.translate(s, offset), "Moved",
-        action=("move", offset))
+        action=("move", offset), matrix=math3d.translation(offset))
 
 
 def _copy_on_paper(ctx, lv):
@@ -453,7 +457,8 @@ def cmd_rotate(ctx):
     else:
         _do(ctx, held, objs, lambda s: g.rotate(s, center, axis, angle),
             "Rotated", f" by {angle:g} degrees",
-            action=("rotate", center, axis, angle))
+            action=("rotate", center, axis, angle),
+            matrix=math3d.rotation(center, axis, angle))
 
 
 def _scale_on_paper(ctx, lv, one_way: bool):
@@ -559,7 +564,8 @@ def cmd_scale(ctx):
         ctx.echo("Zero scale factor — cancelled.")
         return
     _do(ctx, held, objs, lambda s: g.scale(s, center, factor),
-        "Scaled", f" by {factor:g}", action=("scale", factor))
+        "Scaled", f" by {factor:g}", action=("scale", factor),
+        matrix=math3d.scaling(center, factor))
 
 
 @command("scalenu")
@@ -610,7 +616,8 @@ def cmd_scale_nu(ctx):
         ctx.echo("Zero scale factor — cancelled.")
         return
     _do(ctx, held, objs, lambda s: _apply(s, factors), "Scaled",
-        " by " + " × ".join(f"{f:g}" for f in factors))
+        " by " + " × ".join(f"{f:g}" for f in factors),
+        matrix=math3d.scaling(center, factors))
 
 
 def _mirror_on_paper(ctx, lv):
@@ -709,7 +716,9 @@ def cmd_mirror(ctx):
         if keep == "Yes":
             ctx.scene.add_from(mirrored, o)
         else:
-            ctx.scene.replace_shape(o.id, mirrored)
+            ctx.scene.replace_shape(
+                o.id, mirrored,
+                moved=(o.shape, math3d.reflection(p1, normal)))
     ctx.select_result(objs)
     ctx.echo(f"Mirrored {len(objs)} object(s).")
 
@@ -939,7 +948,7 @@ def _place(ctx, objs, matrix, copy: bool):
         if copy:
             made.append(ctx.scene.add_from(shape, o))
         else:
-            ctx.scene.replace_shape(o.id, shape)
+            ctx.scene.replace_shape(o.id, shape, moved=(o.shape, matrix))
             made.append(o)
     return made
 
@@ -1084,7 +1093,9 @@ def cmd_rotate3d(ctx):
         if copy:
             ctx.scene.add_from(rotated, o)
         else:
-            ctx.scene.replace_shape(o.id, rotated)
+            ctx.scene.replace_shape(
+                o.id, rotated, moved=(o.shape, math3d.rotation(p1, axis,
+                                                               angle)))
     verb = "Rotated a copy of" if copy else "Rotated"
     ctx.echo(f"{verb} {len(objs)} object(s) {angle:g} degrees "
              "around the picked axis.")
@@ -1170,7 +1181,8 @@ def cmd_scale1d(ctx):
     def _stretch(axis, factor):
         _do(ctx, held, objs,
             lambda s: g.scale_along_axis(s, base, axis, factor),
-            "Scaled", f" by {factor:g} along the axis")
+            "Scaled", f" by {factor:g} along the axis",
+            matrix=math3d.axis_scaling(base, axis, factor))
 
     ref = yield PointReq("Scale factor, or first reference point",
                          rubber_from=base, allow_number=True)
@@ -1258,4 +1270,6 @@ def cmd_scale2d(ctx):
         ctx.echo("Zero scale factor — cancelled.")
         return
     _do(ctx, held, objs, lambda s: _apply(s, factor), "Scaled",
-        f" by {factor:g} in the CPlane")
+        f" by {factor:g} in the CPlane",
+        matrix=math3d.axis_scaling(base, normal, 1.0 / factor)
+        @ math3d.scaling(base, factor))
