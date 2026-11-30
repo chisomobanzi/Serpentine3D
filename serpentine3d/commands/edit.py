@@ -855,6 +855,11 @@ def cmd_hide(ctx):
 
 @command("show", aliases=("unhide",))
 def cmd_show(ctx):
+    """Show every hidden object. What was selected stays selected: hiding
+    something to get at what was behind it, picking that, then showing the
+    rest again is how you find one curve in a big model, and the pick is
+    the point of it."""
+    ctx.keep_selection()
     n = ctx.scene.update_many([o.id for o in ctx.scene.all() if not o.visible],
                               visible=True)
     ctx.echo(f"Showed {n} object(s).")
@@ -930,7 +935,9 @@ def cmd_hideindetail(ctx):
 
 @command("showindetail")
 def cmd_showindetail(ctx):
-    """Show everything the detail you are inside has hidden."""
+    """Show everything the detail you are inside has hidden. What was
+    selected stays selected, as `show` leaves it."""
+    ctx.keep_selection()
     detail = _detail_here(ctx)
     if detail is None:
         return

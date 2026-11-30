@@ -117,7 +117,10 @@ def cmd_lockother(ctx):
 def cmd_unlockall(ctx):
     """Unlock every locked object, and every locked item on every sheet,
     whichever space it is run from. A detail's view lock is not one of
-    them: that is `detaillock`'s."""
+    them: that is `detaillock`'s. What was selected stays selected, as
+    `show` leaves it: locking what was in the way, picking what was behind
+    it, then unlocking the rest is the same move."""
+    ctx.keep_selection()
     scene = ctx.scene
     held = [item for lay in scene.layouts
             for _kind, item in _sheet_items(lay) if item.item_locked]
