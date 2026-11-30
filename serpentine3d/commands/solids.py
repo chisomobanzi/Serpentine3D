@@ -253,6 +253,59 @@ def cmd_cone(ctx):
     ctx.echo(f"Created {obj.name}.")
 
 
+@command("tcone", aliases=("truncatedcone",))
+def cmd_tcone(ctx):
+    """Truncated cone from base center, base radius, height, and top radius."""
+    base = yield PointReq("Center of base")
+    cp = ctx.cplane
+    up = tuple(float(a) for a in cp.normal)
+    u0, v0, w0 = cp.from_world(base)
+
+    def _base_circle_to(p):
+        r = _dist(base, p)
+        return g.make_circle(base, r, up) if r > 1e-9 else None
+
+    rp1 = yield from pick_radius(
+        ctx, base, tuple(cp.xdir), _base_circle_to,
+        radius_prompt="Base radius (click, or type a number)",
+        diameter_prompt="Base diameter (click, or type a number)")
+    r1 = _dist(base, rp1)
+    if r1 < 1e-9:
+        ctx.echo("Zero base radius — no truncated cone created.")
+        return
+
+    def _height_preview(p):
+        h = cp.from_world(p)[2] - w0
+        if abs(h) < 1e-9:
+            return None
+        b = base if h > 0 else cp.to_world(u0, v0, w0 + h)
+        return g.make_cylinder(b, r1, abs(h), up)
+
+    hp = yield PointReq("Height (click, or type a number)",
+                        axis_lock=(base, up), number_from=(base, up),
+                        preview_fn=_height_preview)
+    h = cp.from_world(hp)[2] - w0
+    if abs(h) < 1e-9:
+        ctx.echo("Zero height — no truncated cone created.")
+        return
+
+    top = cp.to_world(u0, v0, w0 + h)
+    cone_axis = up if h > 0 else tuple(-a for a in up)
+
+    def _tcone_to(p):
+        r2 = _dist(top, p)
+        return g.make_cone(base, r1, r2, abs(h), cone_axis)
+
+    rp2 = yield from pick_radius(
+        ctx, top, tuple(cp.xdir), _tcone_to,
+        radius_prompt="Top radius (click, or type a number)",
+        diameter_prompt="Top diameter (click, or type a number)")
+    r2 = _dist(top, rp2)
+    shape = _tcone_to(rp2)
+    obj = ctx.scene.add(shape)
+    ctx.echo(f"Created {obj.name} (r1={r1:g}, r2={r2:g}, h={abs(h):g}).")
+
+
 @command("torus")
 def cmd_torus(ctx):
     center = yield PointReq("Center of torus")
