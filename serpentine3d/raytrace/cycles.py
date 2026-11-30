@@ -130,6 +130,20 @@ def usable_up(eye, target, up):
     return tuple(float(c) for c in fixed / np.linalg.norm(fixed))
 
 
+def _triangles_of(obj, shape):
+    """``shape``'s vertices and triangles as the binding takes them, or
+    (None, None) for one with no faces. The mesh the viewport drew it with,
+    when it has one: tessellating again would build normals, edges and
+    isocurves nobody here reads (1.3 s entering the mode on a ring)."""
+    mesh = obj._mesh if obj.mesh_ready else None
+    if mesh is None:
+        mesh = tessellate(shape)
+    if not mesh.has_faces:
+        return None, None
+    return (np.ascontiguousarray(mesh.vertices, np.float32),
+            np.ascontiguousarray(mesh.triangles, np.int32))
+
+
 class CyclesSource:
     """A live Cycles render of ``scene`` for one viewport (FrameSource)."""
 
@@ -212,8 +226,9 @@ class CyclesSource:
         self._dirty_at = _clock()
 
     def _collect(self):
-        """Tessellate what shows, reusing meshes whose shape is unchanged
-        (an edit replaces an object's shape rather than changing it)."""
+        """The triangles of what shows, reusing meshes whose shape is
+        unchanged (an edit replaces an object's shape rather than changing
+        it)."""
         meshes, parts = {}, []
         lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
         scene = self._scene
@@ -225,12 +240,7 @@ class CyclesSource:
             if held is not None and held[0] is shape:
                 v, t = held[1], held[2]
             else:
-                mesh = tessellate(shape)
-                if mesh.has_faces:
-                    v = np.ascontiguousarray(mesh.vertices, np.float32)
-                    t = np.ascontiguousarray(mesh.triangles, np.int32)
-                else:
-                    v = t = None
+                v, t = _triangles_of(obj, shape)
             meshes[obj.id] = (shape, v, t)
             if v is None:
                 continue

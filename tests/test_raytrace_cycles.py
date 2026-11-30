@@ -384,6 +384,29 @@ def test_an_unchanged_object_is_not_tessellated_again(fake, monkeypatch):
     src.close()
 
 
+def test_meshes_the_viewport_made_are_used_as_they_are(fake, monkeypatch):
+    """Entering raytraced mode froze the app for 1.3 s on a ring: every
+    object was tessellated again, normals, edges and isocurves included,
+    when the viewport had meshed each one to draw it already."""
+    mod, _ = fake
+    # one far from home, whose mesh keeps its points as offsets
+    scene = _box_scene((0, 0, 0), (2.0e6, 0, 0))
+    for obj in scene.all():
+        assert obj.mesh.has_faces                  # what drawing it did
+    assert scene.all()[1].mesh.far
+
+    def refuse(shape):
+        raise AssertionError("tessellated an object that had a mesh")
+    monkeypatch.setattr(cycles, "tessellate", refuse)
+    src = cycles.CyclesSource(scene, 320, 180)
+    meshes = mod.renderers[0].meshes
+    assert len(meshes) == 3                        # two boxes and the floor
+    for obj, (v, t, _material, _smooth) in zip(scene.all(), meshes):
+        assert np.allclose(v, obj.mesh.vertices, rtol=0, atol=0.25)
+        assert np.array_equal(t, obj.mesh.triangles)
+    src.close()
+
+
 def test_a_tall_pane_gets_its_fov_widened(fake):
     mod, _ = fake
     src = cycles.CyclesSource(_box_scene(), 180, 360)
