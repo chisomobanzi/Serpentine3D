@@ -10,6 +10,14 @@
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
 
+### Fixed
+
+- **Show leaves what was selected selected** (#199). Hiding something to
+  get at what is behind it, picking that, then running `show` is how you
+  find one curve in a big model, but `show` let go of the pick, as every
+  command that changes the model does when it ends. It now hands back what
+  was selected when it ran. Contributed by SlapBackers (#200).
+
 ## 0.13.2 (2026-11-30)
 
 ### Added

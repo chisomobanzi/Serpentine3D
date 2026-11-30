@@ -855,8 +855,14 @@ def cmd_hide(ctx):
 
 @command("show", aliases=("unhide",))
 def cmd_show(ctx):
+    """Show every hidden object. What was selected stays selected: hiding
+    something to get at what was behind it, picking that, then showing the
+    rest again is how you find one curve in a big model, and the pick is
+    the point of it."""
+    held = list(ctx.selection.ids)
     n = ctx.scene.update_many([o.id for o in ctx.scene.all() if not o.visible],
                               visible=True)
+    ctx.select_result(held)
     ctx.echo(f"Showed {n} object(s).")
     yield from ()
 
