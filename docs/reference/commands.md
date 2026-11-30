@@ -286,6 +286,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `cone` | Cone |
 | `cylinder` (`cyl`) | Cylinder |
 | `sphere` (`sph`) | Sphere from center and radius; 2Point spans a diameter instead. |
+| `tcone` (`truncatedcone`) | Truncated cone from base center, base radius, height, and top radius. |
 | `torus` | Torus |
 
 ## Surfaces

@@ -231,7 +231,7 @@ RHINO_COMMAND_MAP = {
     "extrudecrv": "extrude", "extrudesrf": "extrude", "extrude": "extrude",
     "revolve": "revolve", "loft": "loft", "sweep1": "sweep1",
     "sweep2": "sweep2", "planarsrf": "planarsrf", "box": "box",
-    "sphere": "sphere", "cylinder": "cylinder", "cone": "cone",
+    "sphere": "sphere", "cylinder": "cylinder", "cone": "cone", "tcone": "tcone",
     "torus": "torus", "move": "move", "copy": "copy", "rotate": "rotate",
     "rotate3d": "rotate", "scale": "scale", "scalenu": "scalenu",
     "mirror": "mirror", "arraypolar": "arraypolar", "array": "array",
