@@ -859,10 +859,9 @@ def cmd_show(ctx):
     something to get at what was behind it, picking that, then showing the
     rest again is how you find one curve in a big model, and the pick is
     the point of it."""
-    held = list(ctx.selection.ids)
+    ctx.keep_selection()
     n = ctx.scene.update_many([o.id for o in ctx.scene.all() if not o.visible],
                               visible=True)
-    ctx.select_result(held)
     ctx.echo(f"Showed {n} object(s).")
     yield from ()
 
@@ -936,7 +935,9 @@ def cmd_hideindetail(ctx):
 
 @command("showindetail")
 def cmd_showindetail(ctx):
-    """Show everything the detail you are inside has hidden."""
+    """Show everything the detail you are inside has hidden. What was
+    selected stays selected, as `show` leaves it."""
+    ctx.keep_selection()
     detail = _detail_here(ctx)
     if detail is None:
         return

@@ -457,6 +457,19 @@ class CommandContext:
         """
         self.result_ids = [o if isinstance(o, str) else o.id for o in objs]
 
+    def keep_selection(self):
+        """Leave what is selected now selected when this command ends, held
+        faces, edges and points as well as whole objects.
+
+        For a command that changes the model without asking what to change
+        it on, such as `show`: the pick was never its to spend, and is
+        often why it was run (hide what is in the way, pick what was behind
+        it, bring the rest back).
+        """
+        self.result_ids = list(self.selection.ids)
+        self.result_subobjects = list(
+            getattr(self.selection, "subobjects", []))
+
     def flash(self, objs):
         """Light what this command made for a moment, so a success that
         changes nothing you can see is still seen. Nothing without a window."""
