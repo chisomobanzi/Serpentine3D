@@ -175,7 +175,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `insertknot` (`insertcontrolpoint`) | Add a control point to a curve without moving the curve. |
 | `join` (`j`) | Join |
 | `layer` | Layer |
-| `material` (`mat`) | Assign a look (metallic/roughness/opacity) for rendered display |
+| `material` (`mat`) | Give objects a look: a preset such as Gold or Diamond, or your own. |
 | `offset` | Offset |
 | `plugins` | List loaded plugins and where they came from. |
 | `rebuild` | Rebuild |

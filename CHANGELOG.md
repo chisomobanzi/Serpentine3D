@@ -6,6 +6,10 @@
 
 - Raytraced display mode: a live path-traced view of the model, powered by
   Blender's Cycles (needs the Cycles add-on).
+- Material presets for jewellery and product shots: Gold, Rose gold, White
+  gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
+  Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
+  glass and gems as clear stones that bend the light.
 
 ### Changed
 

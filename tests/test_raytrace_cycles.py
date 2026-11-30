@@ -145,16 +145,27 @@ class FakeRenderer:
         self.closed = True
 
 
+class NewFakeRenderer(FakeRenderer):
+    """The binding as it grew: materials with dispersion and a coat."""
+
+    def add_material(self, color, metallic=0.0, roughness=0.5,
+                     transmission=0.0, ior=1.5, dispersion=0.0, coat=0.0):
+        self.materials.append((tuple(color), metallic, roughness,
+                               transmission, ior, dispersion, coat))
+        return len(self.materials) - 1
+
+
 class FakeModule:
-    def __init__(self, listing=("CPU: fake",)):
+    def __init__(self, listing=("CPU: fake",), renderer=FakeRenderer):
         self.listing = list(listing)
         self.renderers = []
+        self.renderer = renderer
 
     def devices(self):
         return self.listing
 
     def Renderer(self, device, width, height):
-        r = FakeRenderer(device, width, height)
+        r = self.renderer(device, width, height)
         self.renderers.append(r)
         return r
 
@@ -250,6 +261,35 @@ def test_material_colour_and_glass(fake):
     assert mats[0] == ((0.9, 0.1, 0.1), 1.0, 0.2, 0.0, 1.5)
     # see-through renders as glass, never metal
     assert mats[1][1] == 0.0 and mats[1][3] == 1.0
+    src.close()
+
+
+def test_a_preset_reaches_a_build_that_takes_every_key(fake):
+    from serpentine3d.core.materials import PRESETS
+    mod, _ = fake
+    mod.renderer = NewFakeRenderer
+    scene = _box_scene((0, 0, 0), (3, 0, 0))
+    a, b = scene.all()
+    scene.update(a.id, material=dict(PRESETS["Diamond"]))
+    scene.update(b.id, material=dict(PRESETS["Ceramic"]))
+    src = cycles.CyclesSource(scene, 320, 180)
+    diamond, ceramic = mod.renderers[0].materials[:2]
+    assert diamond == ((1.0, 1.0, 1.0), 0.0, 0.0, 1.0, 2.42,
+                       PRESETS["Diamond"]["dispersion"], 0.0)
+    assert ceramic[6] == PRESETS["Ceramic"]["coat"]
+    src.close()
+
+
+def test_an_older_build_gets_the_keys_it_knows(fake):
+    """One from before dispersion and coat still renders the preset, as
+    glass bending light by the gem's own index."""
+    from serpentine3d.core.materials import PRESETS
+    mod, _ = fake
+    scene = _box_scene()
+    scene.update(scene.all()[0].id, material=dict(PRESETS["Sapphire"]))
+    src = cycles.CyclesSource(scene, 320, 180)
+    assert mod.renderers[0].materials[0] == (
+        PRESETS["Sapphire"]["color"], 0.0, 0.0, 1.0, 1.77)
     src.close()
 
 

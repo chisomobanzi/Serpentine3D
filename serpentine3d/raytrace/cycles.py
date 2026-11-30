@@ -25,6 +25,7 @@ import time
 
 import numpy as np
 
+from ..core.materials import cycles_material
 from ..core.tessellate import tessellate
 
 DEVICE_ENV = "SERP3D_CYCLES_DEVICE"
@@ -45,6 +46,9 @@ REBUILD_QUIET_S = 0.15
 # costs more than resolution in a live path-traced view, so the samples go
 # further at half size.
 HALF_SIZE_ABOVE = 1280
+
+# What add_material took before dispersion and coat came in.
+_OLD_MATERIAL_KEYS = ("color", "metallic", "roughness", "transmission", "ior")
 
 # best first; CPU when neither is there
 _PREFERRED = ("OPTIX", "CUDA")
@@ -149,6 +153,7 @@ class CyclesSource:
         self._dirty_scene = False
         self._dirty_at = 0.0
         self._closed = False
+        self._old_materials = False   # the build lacks dispersion and coat
         self._collect()
         self._build()
 
@@ -229,14 +234,8 @@ class CyclesSource:
             meshes[obj.id] = (shape, v, t)
             if v is None:
                 continue
-            m = obj.material or {}
-            glass = float(m.get("opacity", 1.0)) < 0.999
-            parts.append(({
-                "color": tuple(float(c) for c in scene.render_color_of(obj)),
-                "metallic": 0.0 if glass else float(m.get("metallic", 0.0)),
-                "roughness": float(m.get("roughness", 0.5)),
-                "transmission": 1.0 if glass else 0.0,
-                "ior": 1.5}, v, t))
+            parts.append((cycles_material(obj.material,
+                                          scene.render_color_of(obj)), v, t))
             lo = np.minimum(lo, v.min(axis=0))
             hi = np.maximum(hi, v.max(axis=0))
         self._meshes, self._parts = meshes, parts
@@ -264,7 +263,7 @@ class CyclesSource:
         if self._hdri:
             r.set_environment(self._hdri, 1.0)
         for material, v, t in self._parts:
-            r.add_mesh(v, t, r.add_material(**material), smooth=True)
+            r.add_mesh(v, t, self._add_material(r, material), smooth=True)
         if self._bounds is not None:
             # a floor under the model to land its shadows on
             lo, hi = self._bounds
@@ -281,6 +280,17 @@ class CyclesSource:
         self._built_size = (w, h)
         self._started = False
         self._send_camera()
+
+    def _add_material(self, r, material: dict) -> int:
+        """``material`` (``cycles_material``'s keys) as a shader in ``r``.
+        A build from before dispersion and coat takes only the first five
+        keys; it is asked once, and the answer kept."""
+        if not self._old_materials:
+            try:
+                return r.add_material(**material)
+            except TypeError:
+                self._old_materials = True
+        return r.add_material(**{k: material[k] for k in _OLD_MATERIAL_KEYS})
 
     def _send_camera(self):
         """The camera to the live session, starting it on the first one: a
