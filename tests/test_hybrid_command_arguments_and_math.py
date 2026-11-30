@@ -152,7 +152,8 @@ def test_radial_parameter_equals_value_works_in_one_step():
     assert _obj_size(scene.all()[-1]) == pytest.approx((20.0, 20.0, 10.0), abs=1e-2)
 
 
-def test_radial_parameter_equals_value_locks_live_preview_and_click(tmp_path, monkeypatch):
+def test_radial_parameter_equals_value_locks_live_preview_and_click(
+        tmp_path, monkeypatch):
     monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "settings.json"))
     monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
     from serpentine3d.app import MainWindow
@@ -216,10 +217,9 @@ def test_prefix_parameter_assignments_on_fillet_curve_and_extrude():
     assert _obj_size(scene.all()[-1])[2] == pytest.approx(10.0, abs=1e-3)
 
 
-def test_session_sticky_options_persist_across_runs_until_reset():
+def test_session_sticky_options_persist_across_runs_of_one_session():
     import serpentine3d.commands  # noqa: F401
     from serpentine3d.commands.base import CommandProcessor
-    from serpentine3d.commands.session_options import reset_session_options
     from serpentine3d.core import geometry as g
     scene = Scene()
     ctx = CommandContext(scene, SelectionManager(scene), History(scene))
@@ -249,17 +249,23 @@ def test_session_sticky_options_persist_across_runs_until_reset():
     assert dict(proc.option_chips())["BothSides"] == "Yes"
     proc.cancel()
 
-    # Reset restores factory defaults
-    reset_session_options()
+    # Another session (window or Document) opens on the factory defaults
+    other = CommandProcessor(
+        CommandContext(scene, SelectionManager(scene), History(scene)))
+    other.run("circle")
+    other.provide_text("0,0,0")
+    assert "Radius" in other.prompt_text()
+    other.cancel()
     proc.run("circle")
     proc.provide_text("0,0,0")
-    assert "Radius" in proc.prompt_text()
+    assert "Diameter" in proc.prompt_text()
     proc.cancel()
 
 
 # ===================================== Part 3: Click-to-Edit Numeric Option Chips
 
-def test_clicking_numeric_option_chip_prefills_and_toggle_chip_cycles(tmp_path, monkeypatch):
+def test_clicking_numeric_option_chip_prefills_and_toggle_chip_cycles(
+        tmp_path, monkeypatch):
     monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "settings.json"))
     monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
     from serpentine3d.app import MainWindow
@@ -267,7 +273,8 @@ def test_clicking_numeric_option_chip_prefills_and_toggle_chip_cycles(tmp_path, 
     w = MainWindow()
     w.resize(1200, 800)
     try:
-        # Fillet: numeric chip pre-fills "Radius=0" with "0" selected; toggle chip cycles
+        # Fillet: numeric chip pre-fills "Radius=0" with "0" selected;
+        # toggle chip cycles
         w.run_command("fillet")
         w.command_line.optionClicked.emit("Radius")
         assert w.command_line.input.text() == "Radius=0"
@@ -303,3 +310,79 @@ def test_clicking_numeric_option_chip_prefills_and_toggle_chip_cycles(tmp_path, 
         w.processor.cancel()
         w.mark_saved()
         w.close()
+
+
+# ================================================ Part 4: Where they stop
+
+def test_a_radius_shortcut_is_not_a_point_where_diameter_means_something_else():
+    """Ellipse's first prompt offers Diameter (draw from an axis), and asks
+    for a center: `d=20` there is not a center 10 along the X axis."""
+    from serpentine3d.scripting import Document
+
+    doc = Document()
+    for typed in ("d=20", "r=5", "Diameter=20"):
+        doc._proc.run("ellipse")
+        doc._proc.provide_text(typed)
+        assert doc._proc.prompt_text().startswith("Center of ellipse"), typed
+        assert doc._ctx.last_point is None, typed
+        doc._proc.cancel()
+
+
+def test_a_script_is_not_steered_by_options_chosen_in_another_document():
+    """Options stick for the session of one window or Document: a script in
+    a new Document asks for radius 10 and gets radius 10, whatever another
+    one chose before it."""
+    from serpentine3d.scripting import Document
+
+    first = Document()
+    first.run("circle", ["0,0,0", "Diameter", "20"])
+    first.run("circle", ["0,0,0", "10"])
+    assert _obj_size(first.scene.all()[-1])[0] == pytest.approx(10.0)
+
+    second = Document()
+    second.run("circle", ["0,0,0", "10"])
+    assert _obj_size(second.scene.all()[-1])[0] == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize("command", ["move", "copy"])
+def test_vertical_opens_on_no_however_the_last_run_ended(command):
+    import serpentine3d.commands  # noqa: F401
+    from serpentine3d.commands.base import CommandProcessor
+    from serpentine3d.core import geometry as g
+    scene = Scene()
+    ctx = CommandContext(scene, SelectionManager(scene), History(scene))
+    proc = CommandProcessor(ctx)
+    box = scene.add(g.make_box((0, 0, 0), 10, 10, 10))
+    proc.run(command)
+    proc.provide([box])
+    proc.set_option("Vertical")
+    assert dict(proc.option_chips())["Vertical"] == "Yes"
+    proc.cancel()
+    proc.run(command)
+    proc.provide([box])
+    assert dict(proc.option_chips())["Vertical"] == "No"
+    proc.cancel()
+
+
+@pytest.mark.parametrize("text", ["1+" * 5000 + "1", "-" * 20000 + "1"],
+                         ids=["5000 additions", "20000 minus signs"])
+def test_an_expression_too_deep_to_read_is_refused_not_raised(text):
+    from serpentine3d.utils.math_expr import eval_number_expr
+
+    assert eval_number_expr(text) is None
+    assert parse_length(text, "mm") is None
+
+
+def test_a_curve_degree_below_one_is_refused_from_the_chip_as_at_its_prompt():
+    import serpentine3d.commands  # noqa: F401
+    from serpentine3d.commands.base import CommandProcessor
+    scene = Scene()
+    ctx = CommandContext(scene, SelectionManager(scene), History(scene))
+    proc = CommandProcessor(ctx)
+    said = []
+    ctx.add_echo_listener(said.append)
+    proc.run("curve")
+    proc.provide_text("Degree=0")
+    assert dict(proc.option_chips())["Degree"] == "3"
+    assert any("at least 1" in line for line in said), said
+    proc.cancel()

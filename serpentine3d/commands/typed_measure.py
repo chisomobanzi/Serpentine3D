@@ -175,13 +175,13 @@ def resolve_typed_constraint(req, text: str, ctx,
 
 
 def commit_radial_assignment(req, text: str, ctx) -> None:
-    """Persist radial mode if `text` was a 'Diameter=...' or 'Radius=...' input."""
+    """Remember Diameter or Radius when `text` was 'd=...' or 'r=...'."""
     if not isinstance(req, PointReq):
         return
     units, per = ctx.typed_units()
     radial = parse_radial_assignment(req, text.strip(), units, per)
     if radial is not None:
-        set_sticky(getattr(ctx, "current_command", "") or "",
+        set_sticky(ctx, getattr(ctx, "current_command", ""),
                    "RadialMode", radial[0])
 
 
@@ -189,9 +189,10 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 radius_prompt: str = "Radius (click, or type a number)",
                 diameter_prompt: str = "Diameter (click, or type a number)",
                 choices: dict | None = None):
-    """Yield radial PointReqs allowing free toggling between Radius and Diameter."""
-    cmd_name = getattr(ctx, "current_command", "") or ""
-    diameter = get_sticky(cmd_name, "RadialMode", "Radius") == "Diameter"
+    """Ask for a radius, switching freely between Radius and Diameter, and
+    opening on whichever this command was last left on."""
+    cmd_name = getattr(ctx, "current_command", "")
+    diameter = get_sticky(ctx, cmd_name, "RadialMode", "Radius") == "Diameter"
     while True:
         if diameter:
             req = PointReq(
@@ -199,6 +200,7 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 number_from=lambda v, c=center, d=axis_dir: tuple(
                     ci + (v / 2.0) * di for ci, di in zip(c, d)),
                 number_any_way=True,
+                radial=True,
                 rubber_from=center,
                 preview_fn=preview_fn,
                 extra_options=("Radius",),
@@ -209,6 +211,7 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 radius_prompt,
                 number_from=(center, axis_dir),
                 number_any_way=True,
+                radial=True,
                 rubber_from=center,
                 preview_fn=preview_fn,
                 extra_options=("Diameter",),
@@ -217,10 +220,10 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
         rp = yield req
         if rp == "Diameter":
             diameter = True
-            set_sticky(cmd_name, "RadialMode", "Diameter")
+            set_sticky(ctx, cmd_name, "RadialMode", "Diameter")
             continue
         if rp == "Radius":
             diameter = False
-            set_sticky(cmd_name, "RadialMode", "Radius")
+            set_sticky(ctx, cmd_name, "RadialMode", "Radius")
             continue
         return rp

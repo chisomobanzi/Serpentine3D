@@ -6,6 +6,7 @@ import ast
 import math
 import operator
 import re
+import warnings
 from fractions import Fraction
 
 _BIN_OPS = {
@@ -73,7 +74,6 @@ def _eval_ast(node: ast.AST) -> float:
 
 def eval_number_expr(text: str) -> float | None:
     """Safely evaluate a numeric expression (+, -, *, /, (), pi, sqrt)."""
-    import warnings
     text = str(text).strip()
     if not text:
         return None
@@ -82,7 +82,10 @@ def eval_number_expr(text: str) -> float | None:
             warnings.simplefilter("ignore", SyntaxWarning)
             tree = ast.parse(text, mode="eval")
         val = float(_eval_ast(tree))
-    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError):
+    except (SyntaxError, ValueError, ZeroDivisionError, OverflowError,
+            # too deep for the parser or the walk: a pasted wall of
+            # terms is not a number, and must not take the prompt down
+            RecursionError, MemoryError):
         return None
     if not math.isfinite(val):
         return None

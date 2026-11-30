@@ -1,55 +1,59 @@
-"""Session-sticky command options and radial parameter=value parsing."""
+"""Session-sticky command options and radial parameter=value parsing.
+
+A command's options open on the values they had when it last ran, for as
+long as the window, or the scripting Document, runs. They are kept on the
+command context, never in the module: one Document's choices are not
+another's, so a script asking for radius 10 gets radius 10 whatever was
+clicked in another window or run in another Document before it.
+"""
 
 from __future__ import annotations
 
 import re
 
+from ..utils.math_expr import eval_number_expr
 from ..utils.units import parse_length
 
-_SESSION_OPTIONS: dict[str, dict[str, str]] = {}
-# One-shot per-invocation flags (like Move/Copy Vertical) always open on
-# their safe default rather than sticking across commands.
-_EPHEMERAL_OPTIONS = {("move", "Vertical"), ("copy", "Vertical")}
+
+def _store(ctx) -> dict | None:
+    return getattr(ctx, "sticky_options", None)
 
 
-def get_sticky(command_name: str, option_name: str, default: str) -> str:
-    """Return the last-used option value for `command_name` in this session."""
-    if not command_name:
+def get_sticky(ctx, command_name: str, option_name: str,
+               default: str) -> str:
+    """The value `option_name` had when `command_name` last ran here."""
+    store = _store(ctx)
+    if store is None or not command_name:
         return default
-    return _SESSION_OPTIONS.get(command_name.lower(), {}).get(
-        option_name, default)
+    return store.get(command_name.lower(), {}).get(option_name, default)
 
 
-def set_sticky(command_name: str, option_name: str, value: str) -> None:
-    """Remember an option value for `command_name` for the rest of the session."""
-    if not command_name or (command_name.lower(), option_name) in _EPHEMERAL_OPTIONS:
+def set_sticky(ctx, command_name: str, option_name: str, value: str) -> None:
+    """Remember an option's value for `command_name`'s next run here."""
+    store = _store(ctx)
+    if store is None or not command_name:
         return
-    _SESSION_OPTIONS.setdefault(command_name.lower(), {})[option_name] = str(
-        value)
+    store.setdefault(command_name.lower(), {})[option_name] = str(value)
 
 
-def command_defaults(command_name: str) -> dict[str, str]:
-    """Copy of sticky options recorded for `command_name`."""
-    if not command_name:
+def command_defaults(ctx, command_name: str) -> dict[str, str]:
+    """A copy of the options `command_name` opens on here."""
+    store = _store(ctx)
+    if store is None or not command_name:
         return {}
-    return dict(_SESSION_OPTIONS.get(command_name.lower(), {}))
-
-
-def reset_session_options() -> None:
-    """Clear all session-sticky command options (used between tests)."""
-    _SESSION_OPTIONS.clear()
+    return dict(store.get(command_name.lower(), {}))
 
 
 def parse_radial_assignment(req, text: str, units: str = "mm",
                             per: float = 1.0) -> tuple[str, float] | None:
-    """Parse 'Diameter=20', 'd=20', 'Radius=15', or 'r=2cm+5mm' on radial PointReqs.
+    """Read 'Diameter=20', 'd=20', 'Radius=15' or 'r=2cm+5mm' typed at a
+    radius prompt, as (mode, world radius); None for anything else.
 
-    Returns (mode, world_radius) where mode is 'Diameter' or 'Radius', or None.
+    Only a prompt that asks for a radius takes them: another prompt can
+    offer Diameter as something else (Ellipse's center, to draw from an
+    axis) and asks for a point there.
     """
-    extras = getattr(req, "extra_options", ()) or ()
-    if not ("Diameter" in extras or "Radius" in extras):
-        return None
-    if "=" not in text:
+    if not getattr(req, "radial", False) or "=" not in text:
         return None
     lhs, _, rhs = text.partition("=")
     key = lhs.strip().removeprefix("_").lower()
@@ -63,27 +67,23 @@ def parse_radial_assignment(req, text: str, units: str = "mm",
     val = parse_length(rhs.strip(), units)
     if val is None or val <= 0:
         return None
-    # Strip trailing non-numeric safety handled by parse_length; convert to radius
     radius = (val * per / 2.0) if mode == "Diameter" else (val * per)
     return mode, radius
 
 
-def format_number_option(value: str, units: str, *, integer: bool = False) -> str | None:
-    """Normalize a numeric or length option string for display on an option chip."""
-    from ..utils.math_expr import eval_number_expr
-
+def format_number_option(value: str, units: str, *,
+                         integer: bool = False) -> str | None:
+    """Normalize a numeric or length option string for its chip."""
     raw = value.strip()
+    num = eval_number_expr(raw)
     if integer:
-        num = eval_number_expr(raw)
         if num is None or abs(num - round(num)) > 1e-9:
             return None
         return str(int(round(num)))
-
-    num = eval_number_expr(raw)
     if num is not None:
         return f"{num:g}"
     length = parse_length(raw, units)
     if length is None:
         return None
-    # Keep explicit unit expressions readable or normalize to clean float
+    # an expression shows as what it comes to; a plain length as typed
     return f"{length:g}" if re.search(r"[+\-*/()]", raw) else raw

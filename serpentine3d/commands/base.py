@@ -20,7 +20,10 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from ..core import geometry
+from ..utils.math_expr import eval_number_expr
 from ..utils.units import TO_MM, paper_units
+from .session_options import (command_defaults, format_number_option,
+                              parse_radial_assignment, set_sticky)
 
 Point = tuple[float, float, float]
 
@@ -56,7 +59,10 @@ class PointReq(Req):
                                           # rubber_from whichever way (a
                                           # radius): the cursor aims it
     allow_number: bool = False            # bare number returns the float
-    option_changed: object = None         # update constraints before notifying
+    radial: bool = False                  # asks for a radius: 'd=20' and
+                                          # 'r=15' answer it (pick_radius)
+    option_changed: object = None         # update constraints before notifying;
+                                          # returning False refuses the value
     # This prompt is one of a run of points, which Ctrl+Z walks back one at a
     # time rather than ending the command. The command offers the UNDO_POINT
     # keyword whenever it has a point to give up, and takes it off its list.
@@ -277,6 +283,10 @@ class CommandDef:
     # the default is the safe one — a command that never said is not let
     # loose on paper it cannot mean anything about.
     space: str = "model"
+    # Options that open on their first value every run instead of the one
+    # they were last left on: a one-off switch, such as Move's Vertical,
+    # that would surprise anyone who set it once and forgot.
+    per_run_options: tuple = ()
 
 
 _REGISTRY: dict[str, CommandDef] = {}
@@ -285,11 +295,12 @@ _ALIASES: dict[str, str] = {}
 
 def command(name: str, aliases: tuple = (), label: str = "",
             mutates: bool = True, space: str = "model",
-            repeatable: bool = True):
+            repeatable: bool = True, per_run_options: tuple = ()):
     def wrap(fn):
         cd = CommandDef(name=name.lower(), fn=fn, aliases=aliases,
                         label=label or name.capitalize(), mutates=mutates,
-                        space=space, repeatable=repeatable)
+                        space=space, repeatable=repeatable,
+                        per_run_options=per_run_options)
         _REGISTRY[cd.name] = cd
         for a in aliases:
             _ALIASES[a.lower()] = cd.name
@@ -335,6 +346,9 @@ class CommandContext:
         self.viewport = viewport
         self.window = window
         self.current_command: str = ""
+        # command name -> option -> value it was last left on, for as long
+        # as this window or Document runs (commands/session_options.py)
+        self.sticky_options: dict[str, dict[str, str]] = {}
         self.last_point: Point | None = None
         self._echo_fns: list = []
         self.result_ids: list[str] = []
@@ -651,7 +665,6 @@ def parse_point(text: str, last_point: Point | None = None,
 
     # polar: distance<angle_degrees (CPlane XY, from last point)
     if "<" in text:
-        from ..utils.math_expr import eval_number_expr
         dist_s, _, ang_s = text.partition("<")
         dist = parse_length(dist_s, units)
         ang_deg = eval_number_expr(ang_s)
@@ -704,11 +717,10 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
         # On bare paper a typed point is the sheet's, in the units it is
         # read in; it has no construction plane to be measured on.
         units, per = ctx.typed_units()
-        from .session_options import parse_radial_assignment, set_sticky
         radial = parse_radial_assignment(req, text, units, per)
         if radial is not None:
             mode, world_r = radial
-            set_sticky(getattr(ctx, "current_command", "") or "",
+            set_sticky(ctx, getattr(ctx, "current_command", ""),
                        "RadialMode", mode)
             if isinstance(req.number_from, tuple):
                 base, direction = req.number_from
@@ -767,7 +779,6 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     if isinstance(req, NumberReq):
         if not text and req.default is not None:
             return True, req.default
-        from ..utils.math_expr import eval_number_expr
         v = eval_number_expr(text)
         if v is None:
             return False, "Expected a number"
@@ -777,7 +788,6 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     if isinstance(req, IntReq):
         if not text and req.default is not None:
             return True, req.default
-        from ..utils.math_expr import eval_number_expr
         val = eval_number_expr(text)
         if val is None or abs(val - round(val)) > 1e-9:
             return False, "Expected an integer"
@@ -884,6 +894,8 @@ class CommandProcessor:
         # nobody's answer to anything — out of the recording
         self.journal = None
         self._journal_priming = False
+        # a macro's own option words are for that run only (see set_option)
+        self._applying_macro_args = False
 
     # -- observers --
     def add_listener(self, fn):
@@ -949,8 +961,7 @@ class CommandProcessor:
         self.ctx.result_ids = []
         self.ctx.result_subobjects = []
         self._select_buffer = []
-        from .session_options import command_defaults
-        self.command_options = command_defaults(cd.name)
+        self.command_options = command_defaults(self.ctx, cd.name)
         self.ctx.options = self.command_options
         self._journal_priming = True
         self._advance(None)
@@ -1240,7 +1251,6 @@ class CommandProcessor:
 
     def set_option(self, name: str, value: str | None = None):
         """Set (or cycle) a persistent option of the running command."""
-        from .session_options import format_number_option, set_sticky
         req = self.request
         if req is None or not getattr(req, "choices", None):
             return False
@@ -1278,13 +1288,20 @@ class CommandProcessor:
             if not matches:
                 return False
             value = matches[0]
+        was = self.command_options.get(opt_name)
         self.command_options[opt_name] = value
-        if (self.active is not None
-                and not getattr(self, "_applying_macro_args", False)):
-            set_sticky(self.active.name, opt_name, value)
         changed = getattr(req, "option_changed", None)
-        if changed is not None:
-            changed()
+        if changed is not None and changed() is False:
+            # the command refused it (and said why): as it was
+            if was is None:
+                self.command_options.pop(opt_name, None)
+            else:
+                self.command_options[opt_name] = was
+            self._notify()
+            return False
+        if (self.active is not None and not self._applying_macro_args
+                and opt_name not in self.active.per_run_options):
+            set_sticky(self.ctx, self.active.name, opt_name, value)
         if self.journal is not None:
             self.journal.option(opt_name, value)
         self.ctx.echo(f"{opt_name}={value}")
