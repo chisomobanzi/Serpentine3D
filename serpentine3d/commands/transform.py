@@ -278,7 +278,8 @@ def _move_on_paper(ctx, lv):
     ctx.echo(f"Moved {moved} {what}(s) by {dx:g}, {dy:g} mm on the sheet.")
 
 
-@command("move", aliases=("m",), space="any")
+@command("move", aliases=("m",), space="any",
+         per_run_options=("Vertical",))
 def cmd_move(ctx):
     lv = ctx.sheet_view()
     if lv is not None:
@@ -344,7 +345,8 @@ def _copy_on_paper(ctx, lv):
     ctx.echo(f"Copied {items} sheet item(s) {count} time(s).")
 
 
-@command("copy", aliases=("co", "cp"), space="any")
+@command("copy", aliases=("co", "cp"), space="any",
+         per_run_options=("Vertical",))
 def cmd_copy(ctx):
     lv = ctx.sheet_view()
     if lv is not None:

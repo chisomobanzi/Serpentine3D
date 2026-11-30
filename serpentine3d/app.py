@@ -1273,6 +1273,10 @@ class MainWindow(QMainWindow):
         self.command_line.submit_input()
 
     def _on_option_chip(self, name: str):
+        if self.processor.is_value_option(name):
+            current = dict(self.processor.option_chips()).get(name, "")
+            self.command_line.prefill_option(name, current)
+            return
         self.processor.set_option(name)
         self._live_preview(self.command_line.input.text(), use_cursor=True)
         self.command_line.focus()
@@ -1831,7 +1835,9 @@ class MainWindow(QMainWindow):
             self._last_cursor_world = point
             tc = self._typed_constraint(cursor=point)
             if tc is not None:
-                self.command_line.take_input()
+                from .commands.typed_measure import commit_radial_assignment
+                text = self.command_line.take_input().strip()
+                commit_radial_assignment(self.processor.request, text, self.ctx)
                 if isinstance(tc.commit_value, tuple):
                     self.ctx.last_point = tc.commit_value
                 self.processor.provide(tc.commit_value)

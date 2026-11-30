@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- **Sums and mixed units wherever a number is typed.** A length, point,
+  angle or count takes `+ - * /`, brackets, `pi` and `sqrt()`, and a length
+  mixes units: `25/2`, `2cm+5mm`, `3'6"+2"`, `10+5,20/2`, `20/2<90/2`.
+- **Options typed as `name=value`, and remembered.** At a prompt with
+  options, `r=4/2`, `t=No` or `BothSides=Yes` sets one in a step, names and
+  values shortened as far as they stay clear, and at a radius prompt `d=20`
+  or `r=2cm+5mm` answers it. An option opens on the value it was last left
+  on, Diameter or Radius included, for as long as the window (or a script's
+  Document) runs; Move and Copy's Vertical still opens on No. Clicking a
+  number option's chip, such as Fillet's Radius or Curve's Degree, puts
+  `Radius=2` in the command line with the number ready to type over.
+  Contributed by LCmaster (#194).
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
