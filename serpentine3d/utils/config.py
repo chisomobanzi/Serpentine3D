@@ -36,6 +36,8 @@ DEFAULT_SHORTCUTS = {
     "Ctrl+C": "clipboardcopy",
     "Ctrl+V": "clipboardpaste",
     "Delete": "delete",
+    # the key marked delete on a Mac keyboard, and Rhino's habit everywhere
+    "Backspace": "delete",
     "Ctrl+A": "selall",
     "F10": "pointson",
     "F11": "pointsoff",
@@ -67,7 +69,7 @@ DEFAULT_SHORTCUTS = {
     "End": "redoview",
     "Ctrl+Shift+E": "zoomextents",
 }
-SHORTCUT_DEFAULTS_VERSION = 1
+SHORTCUT_DEFAULTS_VERSION = 2
 
 DEFAULTS = {
     "mouse": {
