@@ -15,6 +15,9 @@
   variables choose the sky, its strength and turn, the look, the backdrop
   and the render size (`SERP3D_CYCLES_HDRI`, `..._HDRI_STRENGTH`,
   `..._HDRI_ROTATION`, `..._LOOK`, `..._BACKDROP`, `..._SCALE`).
+- Raytraced mode opens on the meshes the viewport already drew, and
+  `SERP3D_CYCLES_MESH=fine` meshes curved surfaces finer for a final render,
+  so their silhouettes show no facets.
 
 ### Changed
 

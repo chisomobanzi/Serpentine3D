@@ -209,7 +209,7 @@ class Clock:
 
 
 SETUP_ENVS = ("HDRI_ENV", "HDRI_STRENGTH_ENV", "HDRI_ROTATION_ENV",
-              "LOOK_ENV", "BACKDROP_ENV", "SCALE_ENV")
+              "LOOK_ENV", "BACKDROP_ENV", "SCALE_ENV", "MESH_ENV")
 
 
 @pytest.fixture
@@ -522,10 +522,13 @@ def test_frame_ids_keep_growing_across_a_rebuild(fake):
 
 
 def test_an_unchanged_object_is_not_tessellated_again(fake, monkeypatch):
+    """An object meshed for Cycles keeps the mesh, as one meshed to be
+    drawn does: the pane finds it there when it leaves the mode."""
+    from serpentine3d.core import scene as scene_mod
     _, clock = fake
     calls = []
-    real = cycles.tessellate
-    monkeypatch.setattr(cycles, "tessellate",
+    real = scene_mod.tessellate
+    monkeypatch.setattr(scene_mod, "tessellate",
                         lambda shape: calls.append(shape) or real(shape))
     scene = _box_scene()
     src = cycles.CyclesSource(scene, 320, 180)
@@ -560,6 +563,109 @@ def test_meshes_the_viewport_made_are_used_as_they_are(fake, monkeypatch):
     for obj, (v, t, _material, _smooth) in zip(scene.all(), meshes):
         assert np.allclose(v, obj.mesh.vertices, rtol=0, atol=0.25)
         assert np.array_equal(t, obj.mesh.triangles)
+    src.close()
+
+
+# -- render meshes ------------------------------------------------------------
+
+def test_tessellate_can_turn_less_between_facets():
+    from serpentine3d.core.tessellate import FACE_ANGLE, tessellate
+    ball = g.make_sphere((0, 0, 0), 5)
+    coarse = len(tessellate(g.copy_shape(ball)).triangles)
+    same = len(tessellate(g.copy_shape(ball), angular=FACE_ANGLE).triangles)
+    fine = len(tessellate(g.copy_shape(ball), angular=0.12).triangles)
+    assert same == coarse and fine > 2 * coarse
+
+
+def _ball_scene():
+    scene = Scene()
+    scene.add(g.make_sphere((0, 0, 3), 3), name="Ball")
+    return scene
+
+
+def test_display_meshes_are_the_ones_the_pane_drew(fake, monkeypatch):
+    mod, _ = fake
+    scene = _ball_scene()
+    ball = scene.all()[0]
+    drawn = ball.mesh
+
+    def refuse(*a, **k):
+        raise AssertionError("meshed again")
+    monkeypatch.setattr(cycles, "tessellate", refuse)
+    src = cycles.CyclesSource(scene, 320, 180)
+    v, t = mod.renderers[0].meshes[0][:2]
+    assert np.array_equal(t, drawn.triangles)
+    assert ball._mesh is drawn
+    src.close()
+
+
+def _nodes(shape):
+    """How many mesh nodes OCCT keeps on the shape's faces."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+    return sum(BRep_Tool.Triangulation_s(f, TopLoc_Location()).NbNodes()
+               for f in g.faces_of(shape))
+
+
+def test_fine_meshes_a_copy_finer_and_keeps_it(fake, monkeypatch):
+    """Curved silhouettes show facets at the display mesh's 0.35 rad. Fine
+    meshes a copy, so the drawing's own shape keeps the mesh it was drawn
+    with, and only once per shape, so a rebuild meshes nothing again."""
+    from serpentine3d.core.tessellate import default_deflection
+    mod, clock = fake
+    scene = _ball_scene()
+    ball = scene.all()[0]
+    drawn = ball.mesh
+    kept = _nodes(ball.shape)
+    calls = []
+    real = cycles.tessellate
+
+    def spy(shape, deflection=None, angular=None):
+        calls.append((shape, deflection, angular))
+        return real(shape, deflection=deflection, angular=angular)
+    monkeypatch.setattr(cycles, "tessellate", spy)
+    monkeypatch.setenv(cycles.MESH_ENV, "fine")
+    src = cycles.CyclesSource(scene, 320, 180)
+    src.set_camera(*CAM)
+    assert len(calls) == 1
+    shape, deflection, angular = calls[0]
+    assert shape is not ball.shape, "meshed the drawing's own shape"
+    assert deflection == pytest.approx(default_deflection(ball.shape) / 4)
+    assert angular == pytest.approx(cycles.FINE_ANGLE)
+    assert cycles.FINE_ANGLE == pytest.approx(0.12)
+    sent = mod.renderers[0].meshes[0][1]
+    assert len(sent) > 2 * len(drawn.triangles)
+    assert ball._mesh is drawn and _nodes(ball.shape) == kept
+    src.resize(400, 300)
+    clock.t += cycles.REBUILD_QUIET_S
+    src.frame()
+    assert len(mod.renderers) == 2 and len(calls) == 1
+    src.close()
+
+
+def test_the_mesh_asked_for_wins_over_the_environment(fake, monkeypatch):
+    mod, _ = fake
+    monkeypatch.setenv(cycles.MESH_ENV, "fine")
+    scene = _ball_scene()
+    drawn = scene.all()[0].mesh
+    src = cycles.CyclesSource(scene, 320, 180, mesh="display")
+    assert np.array_equal(mod.renderers[0].meshes[0][1], drawn.triangles)
+    src.close()
+    src = cycles.CyclesSource(scene, 320, 180, mesh="fine")
+    assert len(mod.renderers[1].meshes[0][1]) > len(drawn.triangles)
+    src.close()
+
+
+def test_a_mesh_object_is_sent_as_it_is_even_when_fine(fake, monkeypatch):
+    from serpentine3d.core.mesh import MeshShape
+    mod, _ = fake
+    monkeypatch.setenv(cycles.MESH_ENV, "fine")
+    scene = Scene()
+    tri = MeshShape(np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], float),
+                    np.array([[0, 1, 2]]))
+    scene.add(tri, name="Scan")
+    src = cycles.CyclesSource(scene, 320, 180)
+    assert len(mod.renderers[0].meshes[0][1]) == 1
     src.close()
 
 

@@ -26,8 +26,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..core import geometry
 from ..core.materials import cycles_material
-from ..core.tessellate import tessellate
+from ..core.tessellate import default_deflection, tessellate
 
 DEVICE_ENV = "SERP3D_CYCLES_DEVICE"
 HDRI_ENV = "SERP3D_CYCLES_HDRI"
@@ -39,6 +40,7 @@ HDRI_ROTATION_ENV = "SERP3D_CYCLES_HDRI_ROTATION"
 LOOK_ENV = "SERP3D_CYCLES_LOOK"
 BACKDROP_ENV = "SERP3D_CYCLES_BACKDROP"
 SCALE_ENV = "SERP3D_CYCLES_SCALE"
+MESH_ENV = "SERP3D_CYCLES_MESH"
 # With the denoiser on, it waits for this many samples first.
 DENOISE_FROM_SAMPLE = 64
 # Blender's own studio sky, when Blender is installed as a snap. The version
@@ -59,6 +61,20 @@ LOOKS = ("agx", "standard")
 # the shadows falling on it. "floor": a visible floor under the sky.
 # "none": nothing at all, not even shadows.
 BACKDROPS = ("catcher", "floor", "none")
+
+# The triangles Cycles is given, the first the default. "display": the
+# mesh the viewport draws, which is there already, so the mode opens at
+# once. "fine": the shape meshed again, on a copy, for a final render, where
+# a curved silhouette shows the display mesh's facets.
+MESHES = ("display", "fine")
+# A fine mesh strays this fraction of the display mesh's distance from the
+# surface, and turns at most this many radians between facets (the display
+# mesh's FACE_ANGLE is 0.35).
+FINE_DEFLECTION = 0.25
+FINE_ANGLE = 0.12
+# Kinds with faces to mesh finer: a mesh object is its own triangles, and a
+# curve, a point or a picture has none for Cycles.
+_FINE_KINDS = ("solid", "surface", "compound")
 
 # How long resizes and edits must stop before the session is rebuilt.
 REBUILD_QUIET_S = 0.15
@@ -192,14 +208,25 @@ def usable_up(eye, target, up):
     return tuple(float(c) for c in fixed / np.linalg.norm(fixed))
 
 
-def _triangles_of(obj, shape):
-    """``shape``'s vertices and triangles as the binding takes them, or
-    (None, None) for one with no faces. The mesh the viewport drew it with,
-    when it has one: tessellating again would build normals, edges and
-    isocurves nobody here reads (1.3 s entering the mode on a ring)."""
-    mesh = obj._mesh if obj.mesh_ready else None
-    if mesh is None:
-        mesh = tessellate(shape)
+def _triangles_of(obj, quality: str):
+    """``obj``'s vertices and triangles as the binding takes them, or
+    (None, None) for one with no faces, meshed as ``quality`` (MESHES) asks.
+
+    "display" is the mesh the viewport draws ``obj`` with, kept on the
+    object: one it made already costs nothing (meshing every object again
+    froze the app for 1.3 s entering the mode on a ring), and one made here
+    is there for the pane when it leaves the mode. "fine" meshes a copy,
+    since BRepMesh keeps what it makes on the shape it is given and the
+    drawing's own shape keeps the mesh it is drawn with.
+    """
+    if quality == "fine" and obj.kind in _FINE_KINDS:
+        shape = obj.shape
+        mesh = tessellate(geometry.copy_shape(shape),
+                          deflection=default_deflection(shape)
+                          * FINE_DEFLECTION,
+                          angular=FINE_ANGLE)
+    else:
+        mesh = obj.mesh
     if not mesh.has_faces:
         return None, None
     return (np.ascontiguousarray(mesh.vertices, np.float32),
@@ -256,7 +283,8 @@ def _add_floor(r, bounds, catcher: bool):
 class CyclesSource:
     """A live Cycles render of ``scene`` for one viewport (FrameSource)."""
 
-    def __init__(self, scene, width: int, height: int):
+    def __init__(self, scene, width: int, height: int, *,
+                 mesh: str | None = None):
         from . import cycles_dir
         self._sc = _load_module(cycles_dir())
         self.device = choose_device(self._sc.devices())
@@ -264,7 +292,11 @@ class CyclesSource:
         self._view = (width, height)  # the pane, in logical pixels
         self._size = render_size(width, height)
         self._camera = None           # (eye, target, up, fov_deg) as given
-        self._meshes = {}             # obj id -> (shape, vertices, triangles)
+        # MESHES; None reads SERP3D_CYCLES_MESH whenever it collects
+        self._mesh = mesh if mesh in MESHES else None
+        # id(shape) -> (shape, quality, vertices, triangles): per shape, so
+        # an object keeps its triangles whatever else changes around it
+        self._meshes = {}
         self._parts = []              # (material kwargs, vertices, triangles)
         self._bounds = None
         self._renderer = None
@@ -339,6 +371,7 @@ class CyclesSource:
         """The triangles of what shows, reusing meshes whose shape is
         unchanged (an edit replaces an object's shape rather than changing
         it)."""
+        quality = self._mesh or _env_choice(MESH_ENV, MESHES)
         meshes, parts = {}, []
         lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
         scene = self._scene
@@ -346,12 +379,12 @@ class CyclesSource:
             shape = obj.shape
             if shape is None:
                 continue
-            held = self._meshes.get(obj.id)
-            if held is not None and held[0] is shape:
-                v, t = held[1], held[2]
+            held = self._meshes.get(id(shape))
+            if held is not None and held[0] is shape and held[1] == quality:
+                v, t = held[2], held[3]
             else:
-                v, t = _triangles_of(obj, shape)
-            meshes[obj.id] = (shape, v, t)
+                v, t = _triangles_of(obj, quality)
+            meshes[id(shape)] = (shape, quality, v, t)
             if v is None:
                 continue
             parts.append((cycles_material(obj.material,
