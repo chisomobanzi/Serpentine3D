@@ -42,6 +42,8 @@ class FakeSource:
         self.blank = False          # True: nothing rendered yet
         self.color = ORANGE
         self.bottom = None          # a colour for the lower half, if any
+        self.alpha = 255            # straight, as Cycles hands it back
+        self.bottom_alpha = None    # the lower half's, if not the same
         self.size = (64, 48)        # Cycles starts small and grows
         self._frame = None
 
@@ -57,14 +59,17 @@ class FakeSource:
     def frame(self):
         if self.blank:
             return None
-        key = (self.frame_id, self.color, self.bottom, self.size)
+        key = (self.frame_id, self.color, self.bottom, self.size,
+               self.alpha, self.bottom_alpha)
         if self._frame is None or self._frame[0] != key:
             w, h = self.size
             rgba = np.empty((h, w, 4), np.uint8)
             rgba[..., :3] = self.color
+            rgba[..., 3] = self.alpha
             if self.bottom is not None:
                 rgba[h // 2:, :, :3] = self.bottom     # top row first
-            rgba[..., 3] = 255
+            if self.bottom_alpha is not None:
+                rgba[h // 2:, :, 3] = self.bottom_alpha
             self._frame = (key, rgba)
         return self.frame_id, 16, self._frame[1]
 
@@ -382,6 +387,42 @@ def test_before_the_first_frame_the_pane_keeps_its_background(window):
     centre, corner = _samples(vp.grabFramebuffer())
     assert not _is(centre, ORANGE), centre.name()
     assert not _is(corner, ORANGE), corner.name()
+
+
+def test_a_clear_background_shows_the_panes_own(window):
+    """With the backdrop clear, Cycles hands back alpha 0 where nothing
+    stands and partial alpha where a shadow falls: the frame goes over the
+    pane's gradient, the colour taken as it is (straight, not
+    premultiplied)."""
+    w, made = window
+    vp = w.viewport
+    vp.set_display_mode("raytraced")
+    src = made[0]
+    src.blank = True
+    vp._live_latest = vp._live_uploaded = vp._live_seen = None
+    before = vp.grabFramebuffer()
+    x = before.width() // 2
+    top_y, bottom_y = before.height() // 8, before.height() * 7 // 8
+    ground = before.pixelColor(x, bottom_y)
+    src.blank = False
+    src.bottom, src.bottom_alpha = BLUE, 0       # nothing stands below
+    src.frame_id += 1
+    image = vp.grabFramebuffer()
+    assert _is(image.pixelColor(x, top_y), ORANGE), \
+        image.pixelColor(x, top_y).name()
+    below = image.pixelColor(x, bottom_y)
+    assert _is(below, (ground.red(), ground.green(), ground.blue()), 2), \
+        (below.name(), ground.name())
+    assert below.alpha() == 255, "the pane itself must stay opaque"
+    # half covered: half the frame's colour, half the background's
+    src.bottom_alpha = 128
+    src.frame_id += 1
+    below = vp.grabFramebuffer().pixelColor(x, bottom_y)
+    half = [round(f * 128 / 255 + b * 127 / 255)
+            for f, b in zip(BLUE, (ground.red(), ground.green(),
+                                   ground.blue()))]
+    assert _is(below, half, 3), (below.name(), half)
+    assert below.alpha() == 255
 
 
 def test_only_a_new_frame_id_is_uploaded(window):

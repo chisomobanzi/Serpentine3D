@@ -1887,6 +1887,13 @@ class Viewport(QOpenGLWidget):
             self._live_uploaded = frame_id
         # Depth stays as cleared, so what is drawn over it all shows.
         GL.glDisable(GL.GL_DEPTH_TEST)
+        # A clear backdrop comes back as alpha 0, and a caught shadow as
+        # partial alpha, straight rather than premultiplied: the colour
+        # goes over the gradient by its alpha, and the pane's own alpha is
+        # left at 1, or the window would show through where shadows fall.
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA,
+                               GL.GL_ZERO, GL.GL_ONE)
         self._use(self._live_prog)
         GL.glActiveTexture(GL.GL_TEXTURE0)
         GL.glBindTexture(GL.GL_TEXTURE_2D, self._live_tex)
@@ -1894,6 +1901,7 @@ class Viewport(QOpenGLWidget):
         GL.glBindVertexArray(self._bg_vao)
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
     def _upload_live_frame(self, rgba):

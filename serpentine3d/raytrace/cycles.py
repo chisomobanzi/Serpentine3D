@@ -22,6 +22,7 @@ import math
 import os
 import sys
 import time
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -31,6 +32,13 @@ from ..core.tessellate import tessellate
 DEVICE_ENV = "SERP3D_CYCLES_DEVICE"
 HDRI_ENV = "SERP3D_CYCLES_HDRI"
 DENOISE_ENV = "SERP3D_CYCLES_DENOISE"
+# How a session looks, read each time one is built (see Setup), so a capture
+# script or a user can choose without a settings page.
+HDRI_STRENGTH_ENV = "SERP3D_CYCLES_HDRI_STRENGTH"
+HDRI_ROTATION_ENV = "SERP3D_CYCLES_HDRI_ROTATION"
+LOOK_ENV = "SERP3D_CYCLES_LOOK"
+BACKDROP_ENV = "SERP3D_CYCLES_BACKDROP"
+SCALE_ENV = "SERP3D_CYCLES_SCALE"
 # With the denoiser on, it waits for this many samples first.
 DENOISE_FROM_SAMPLE = 64
 # Blender's own studio sky, when Blender is installed as a snap. The version
@@ -38,13 +46,26 @@ DENOISE_FROM_SAMPLE = 64
 # own comes with the downloadable build.
 HDRI_GLOB = ("/snap/blender/current/*/datafiles/studiolights/world/"
              "courtyard.exr")
+# The light when no sky is found, on a build that can light with a plain
+# colour: an even overcast grey rather than a black frame.
+NO_SKY_GREY = (0.6, 0.6, 0.6)
+
+# Cycles' view transforms, the first the default. AgX rolls bright
+# highlights off towards white the way film does, where Standard clips them
+# flat: gold and gems are all highlight.
+LOOKS = ("agx", "standard")
+# What stands behind the model, the first the default. "catcher": nothing,
+# so the pane's own background shows through, with a floor that keeps only
+# the shadows falling on it. "floor": a visible floor under the sky.
+# "none": nothing at all, not even shadows.
+BACKDROPS = ("catcher", "floor", "none")
 
 # How long resizes and edits must stop before the session is rebuilt.
 REBUILD_QUIET_S = 0.15
 # Viewports wider than this render at half size on each axis and the
 # viewport scales the frame up: a 1920x1080 pane renders 960x540. Noise
 # costs more than resolution in a live path-traced view, so the samples go
-# further at half size.
+# further at half size. SERP3D_CYCLES_SCALE overrides it.
 HALF_SIZE_ABOVE = 1280
 
 # What add_material took before dispersion and coat came in.
@@ -95,11 +116,52 @@ def choose_hdri() -> str | None:
     return found[0] if found else None
 
 
+def _env_float(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if math.isfinite(value) else default
+
+
+def _env_choice(name: str, options: tuple) -> str:
+    """One of ``options`` named by the variable, or else the first."""
+    value = (os.environ.get(name) or "").strip().lower()
+    return value if value in options else options[0]
+
+
+@dataclass(frozen=True)
+class Setup:
+    """How a session is lit and finished, from the environment: the sky
+    (SERP3D_CYCLES_HDRI), how bright (..._HDRI_STRENGTH) and turned how far
+    about Z in degrees (..._HDRI_ROTATION), the look (..._LOOK, LOOKS) and
+    what stands behind the model (..._BACKDROP, BACKDROPS)."""
+    hdri: str | None = None
+    strength: float = 1.0
+    rotation: float = 0.0
+    look: str = LOOKS[0]
+    backdrop: str = BACKDROPS[0]
+
+
+def choose_setup() -> Setup:
+    return Setup(hdri=choose_hdri(),
+                 strength=max(0.0, _env_float(HDRI_STRENGTH_ENV, 1.0)),
+                 rotation=_env_float(HDRI_ROTATION_ENV, 0.0),
+                 look=_env_choice(LOOK_ENV, LOOKS),
+                 backdrop=_env_choice(BACKDROP_ENV, BACKDROPS))
+
+
 def render_size(width: int, height: int) -> tuple[int, int]:
-    """The size to render a ``width`` x ``height`` viewport at (see
-    HALF_SIZE_ABOVE)."""
+    """The size to render a ``width`` x ``height`` viewport at, in the
+    logical pixels the viewport measures in. SERP3D_CYCLES_SCALE, a number,
+    multiplies it: 1 renders at the pane's own size, 2 at the device pixels
+    of a 2x screen. Unset or "auto", a pane wider than HALF_SIZE_ABOVE
+    renders at half size."""
     w, h = int(width), int(height)
-    if w > HALF_SIZE_ABOVE:
+    scale = _env_float(SCALE_ENV, 0.0)
+    if scale > 0.0:
+        w, h = round(w * scale), round(h * scale)
+    elif w > HALF_SIZE_ABOVE:
         w, h = w // 2, h // 2
     return max(1, w), max(1, h)
 
@@ -144,6 +206,53 @@ def _triangles_of(obj, shape):
             np.ascontiguousarray(mesh.triangles, np.int32))
 
 
+def _dress(r, setup: Setup) -> str | None:
+    """Light and finish session ``r`` as ``setup`` says. Returns the floor
+    it wants: "floor", "catcher" (one that keeps only its shadows) or None.
+
+    A build from before the look and backdrop settings gets what it can
+    show: its own look, the sky lit without turning, and a visible floor
+    where a shadow catcher was asked for, since it has no transparent
+    background for one to stand on.
+    """
+    if setup.hdri:
+        try:
+            r.set_environment(setup.hdri, setup.strength, setup.rotation)
+        except TypeError:
+            r.set_environment(setup.hdri, setup.strength)
+    elif hasattr(r, "set_environment_color"):
+        # no sky anywhere: an overcast grey lights it rather than nothing
+        r.set_environment_color(NO_SKY_GREY, setup.strength)
+    if hasattr(r, "set_view_transform"):
+        r.set_view_transform(setup.look)
+    clear = (setup.backdrop != "floor"
+             and hasattr(r, "set_transparent_background"))
+    if clear:
+        # The pane's own background shows through, so the model sits in
+        # the view as it does in every other mode.
+        r.set_transparent_background(True)
+    if setup.backdrop == "none":
+        return None
+    return "catcher" if setup.backdrop == "catcher" and clear else "floor"
+
+
+def _add_floor(r, bounds, catcher: bool):
+    """A floor under the model to land its shadows on: under its lowest
+    point, reaching far enough round it to fill the frame."""
+    lo, hi = bounds
+    size = float((hi - lo).max()) * 25.0 or 1.0
+    cx, cy = (lo[:2] + hi[:2]) / 2
+    z = float(lo[2])
+    shader = r.add_material(color=(0.8, 0.8, 0.78), roughness=0.6)
+    quad = [[cx - size, cy - size, z], [cx + size, cy - size, z],
+            [cx + size, cy + size, z], [cx - size, cy + size, z]]
+    args = (np.array(quad, np.float32),
+            np.array([[0, 1, 2], [0, 2, 3]], np.int32), shader)
+    if catcher:
+        return r.add_mesh(*args, smooth=False, shadow_catcher=True)
+    return r.add_mesh(*args, smooth=False)
+
+
 class CyclesSource:
     """A live Cycles render of ``scene`` for one viewport (FrameSource)."""
 
@@ -151,8 +260,8 @@ class CyclesSource:
         from . import cycles_dir
         self._sc = _load_module(cycles_dir())
         self.device = choose_device(self._sc.devices())
-        self._hdri = choose_hdri()
         self._scene = scene
+        self._view = (width, height)  # the pane, in logical pixels
         self._size = render_size(width, height)
         self._camera = None           # (eye, target, up, fov_deg) as given
         self._meshes = {}             # obj id -> (shape, vertices, triangles)
@@ -189,6 +298,7 @@ class CyclesSource:
     def resize(self, width: int, height: int) -> None:
         if self._closed:
             return
+        self._view = (width, height)
         self._size = render_size(width, height)
         if self._size != self._built_size:
             self._mark_dirty()
@@ -260,7 +370,9 @@ class CyclesSource:
         # frame ids carry on from the last one handed out
         if self._last is not None:
             self._base = self._last[0]
-        w, h = self._size
+        # the settings as they are now: a rebuild picks up a change
+        setup = choose_setup()
+        self._size = w, h = render_size(*self._view)
         r = self._sc.Renderer(self.device, w, h)
         # Off on every device unless asked for. On OptiX a move costs 430 ms
         # with the denoiser against 20 ms without, and even armed from
@@ -270,22 +382,11 @@ class CyclesSource:
             r.set_denoise(True, DENOISE_FROM_SAMPLE)
         else:
             r.set_denoise(False, 1)
-        if self._hdri:
-            r.set_environment(self._hdri, 1.0)
+        floor = _dress(r, setup)
         for material, v, t in self._parts:
             r.add_mesh(v, t, self._add_material(r, material), smooth=True)
-        if self._bounds is not None:
-            # a floor under the model to land its shadows on
-            lo, hi = self._bounds
-            size = float((hi - lo).max()) * 25.0 or 1.0
-            cx, cy = (lo[:2] + hi[:2]) / 2
-            z = float(lo[2])
-            floor = r.add_material(color=(0.8, 0.8, 0.78), roughness=0.6)
-            quad = [[cx - size, cy - size, z], [cx + size, cy - size, z],
-                    [cx + size, cy + size, z], [cx - size, cy + size, z]]
-            r.add_mesh(np.array(quad, np.float32),
-                       np.array([[0, 1, 2], [0, 2, 3]], np.int32), floor,
-                       smooth=False)
+        if self._bounds is not None and floor is not None:
+            _add_floor(r, self._bounds, catcher=floor == "catcher")
         self._renderer = r
         self._built_size = (w, h)
         self._started = False

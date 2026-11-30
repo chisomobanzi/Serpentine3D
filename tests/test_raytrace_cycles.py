@@ -41,7 +41,8 @@ def test_device_override_from_the_environment(monkeypatch):
     assert cycles.choose_device(listing) == "CPU"
 
 
-def test_render_size_halves_a_big_viewport():
+def test_render_size_halves_a_big_viewport(monkeypatch):
+    monkeypatch.delenv(cycles.SCALE_ENV, raising=False)
     assert cycles.render_size(1280, 720) == (1280, 720)
     assert cycles.render_size(800, 1200) == (800, 1200)
     assert cycles.render_size(1281, 720) == (640, 360)
@@ -146,13 +147,42 @@ class FakeRenderer:
 
 
 class NewFakeRenderer(FakeRenderer):
-    """The binding as it grew: materials with dispersion and a coat."""
+    """The binding as it grew: materials with dispersion and a coat, a sky
+    that turns, a plain-colour world, a look, a transparent background,
+    and a floor that only catches shadows."""
+
+    def __init__(self, device, width, height):
+        super().__init__(device, width, height)
+        self.look = "standard"
+        self.transparent = False
+        self.world_color = None
+        self.catchers = []                  # mesh indices
 
     def add_material(self, color, metallic=0.0, roughness=0.5,
                      transmission=0.0, ior=1.5, dispersion=0.0, coat=0.0):
         self.materials.append((tuple(color), metallic, roughness,
                                transmission, ior, dispersion, coat))
         return len(self.materials) - 1
+
+    def add_mesh(self, vertices, triangles, material, smooth=True,
+                 shadow_catcher=False):
+        super().add_mesh(vertices, triangles, material, smooth)
+        if shadow_catcher:
+            self.catchers.append(len(self.meshes) - 1)
+        return len(self.meshes) - 1
+
+    def set_environment(self, path, strength=1.0, rotation_deg=0.0):
+        self.environment = (path, strength, rotation_deg)
+
+    def set_environment_color(self, color, strength=1.0):
+        self.world_color = (tuple(color), strength)
+
+    def set_transparent_background(self, on):
+        self.transparent = bool(on)
+
+    def set_view_transform(self, name):
+        assert name in ("standard", "agx")
+        self.look = name
 
 
 class FakeModule:
@@ -178,6 +208,10 @@ class Clock:
         return self.t
 
 
+SETUP_ENVS = ("HDRI_ENV", "HDRI_STRENGTH_ENV", "HDRI_ROTATION_ENV",
+              "LOOK_ENV", "BACKDROP_ENV", "SCALE_ENV")
+
+
 @pytest.fixture
 def fake(monkeypatch, tmp_path):
     mod = FakeModule()
@@ -185,8 +219,9 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setattr(cycles, "_load_module", lambda prefix: mod)
     monkeypatch.setattr(cycles, "_clock", clock)
     monkeypatch.delenv(cycles.DEVICE_ENV, raising=False)
-    monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
     monkeypatch.delenv(cycles.DENOISE_ENV, raising=False)
+    for name in SETUP_ENVS:
+        monkeypatch.delenv(getattr(cycles, name), raising=False)
     monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "*.exr"))
     return mod, clock
 
@@ -290,6 +325,127 @@ def test_an_older_build_gets_the_keys_it_knows(fake):
     src = cycles.CyclesSource(scene, 320, 180)
     assert mod.renderers[0].materials[0] == (
         PRESETS["Sapphire"]["color"], 0.0, 0.0, 1.0, 1.77)
+    src.close()
+
+
+# -- how a session looks ------------------------------------------------------
+
+def test_the_setup_defaults(fake):
+    setup = cycles.choose_setup()
+    assert setup == cycles.Setup(hdri=None, strength=1.0, rotation=0.0,
+                                 look="agx", backdrop="catcher")
+
+
+def test_the_setup_comes_from_the_environment(fake, monkeypatch, tmp_path):
+    sky = tmp_path / "studio.exr"
+    sky.write_bytes(b"")
+    monkeypatch.setenv(cycles.HDRI_ENV, str(sky))
+    monkeypatch.setenv(cycles.HDRI_STRENGTH_ENV, "2.5")
+    monkeypatch.setenv(cycles.HDRI_ROTATION_ENV, "-90")
+    monkeypatch.setenv(cycles.LOOK_ENV, "Standard")
+    monkeypatch.setenv(cycles.BACKDROP_ENV, "floor")
+    assert cycles.choose_setup() == cycles.Setup(
+        hdri=str(sky), strength=2.5, rotation=-90.0, look="standard",
+        backdrop="floor")
+
+
+def test_a_setting_it_cannot_read_keeps_its_default(fake, monkeypatch):
+    monkeypatch.setenv(cycles.HDRI_STRENGTH_ENV, "bright")
+    monkeypatch.setenv(cycles.HDRI_ROTATION_ENV, "nan")
+    monkeypatch.setenv(cycles.LOOK_ENV, "filmic")
+    monkeypatch.setenv(cycles.BACKDROP_ENV, "studio")
+    assert cycles.choose_setup() == cycles.Setup()
+    monkeypatch.setenv(cycles.HDRI_STRENGTH_ENV, "-3")    # no negative light
+    assert cycles.choose_setup().strength == 0.0
+
+
+def test_scale_sets_the_render_size_against_the_pane(fake, monkeypatch):
+    for value in ("", "auto", "zero", "0", "-2"):
+        monkeypatch.setenv(cycles.SCALE_ENV, value)
+        assert cycles.render_size(1920, 1080) == (960, 540), value
+        assert cycles.render_size(800, 600) == (800, 600), value
+    monkeypatch.setenv(cycles.SCALE_ENV, "1")
+    assert cycles.render_size(1920, 1080) == (1920, 1080)
+    monkeypatch.setenv(cycles.SCALE_ENV, "2")       # a 2x screen's pixels
+    assert cycles.render_size(1920, 1080) == (3840, 2160)
+    monkeypatch.setenv(cycles.SCALE_ENV, "0.5")
+    assert cycles.render_size(800, 600) == (400, 300)
+    monkeypatch.setenv(cycles.SCALE_ENV, "0.001")
+    assert cycles.render_size(300, 200) == (1, 1)
+
+
+def test_by_default_the_pane_shows_through_and_the_floor_catches(fake):
+    """A new build renders the background clear, so the model sits in the
+    pane's own gradient as in every other mode, with its shadow on a floor
+    that shows nothing else."""
+    mod, _ = fake
+    mod.renderer = NewFakeRenderer
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r = mod.renderers[0]
+    assert r.transparent and r.look == "agx"
+    assert len(r.meshes) == 2 and r.catchers == [1]
+    # no sky found: an even grey lights it instead of a black world
+    assert r.world_color == (cycles.NO_SKY_GREY, 1.0)
+    src.close()
+
+
+def test_the_sky_turns_and_brightens_as_asked(fake, monkeypatch, tmp_path):
+    mod, _ = fake
+    mod.renderer = NewFakeRenderer
+    sky = tmp_path / "studio.exr"
+    sky.write_bytes(b"")
+    monkeypatch.setenv(cycles.HDRI_ENV, str(sky))
+    monkeypatch.setenv(cycles.HDRI_STRENGTH_ENV, "0.5")
+    monkeypatch.setenv(cycles.HDRI_ROTATION_ENV, "45")
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r = mod.renderers[0]
+    assert r.environment == (str(sky), 0.5, 45.0)
+    assert r.world_color is None
+    src.close()
+
+
+def test_a_floor_backdrop_is_seen_and_none_has_no_floor(fake, monkeypatch):
+    mod, _ = fake
+    mod.renderer = NewFakeRenderer
+    monkeypatch.setenv(cycles.BACKDROP_ENV, "floor")
+    cycles.CyclesSource(_box_scene(), 320, 180).close()
+    r = mod.renderers[-1]
+    assert not r.transparent
+    assert len(r.meshes) == 2 and r.catchers == []
+    monkeypatch.setenv(cycles.BACKDROP_ENV, "none")
+    cycles.CyclesSource(_box_scene(), 320, 180).close()
+    r = mod.renderers[-1]
+    assert r.transparent and len(r.meshes) == 1
+
+
+def test_an_older_build_keeps_its_sky_and_a_floor_you_can_see(fake,
+                                                              monkeypatch,
+                                                              tmp_path):
+    """It has no clear background for a catcher to stand on."""
+    mod, _ = fake
+    sky = tmp_path / "studio.exr"
+    sky.write_bytes(b"")
+    monkeypatch.setenv(cycles.HDRI_ENV, str(sky))
+    monkeypatch.setenv(cycles.HDRI_ROTATION_ENV, "30")
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r = mod.renderers[0]
+    assert r.environment == str(sky) and len(r.meshes) == 2
+    src.close()
+
+
+def test_a_rebuild_reads_the_settings_again(fake, monkeypatch):
+    mod, clock = fake
+    mod.renderer = NewFakeRenderer
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    src.set_camera(*CAM)
+    monkeypatch.setenv(cycles.LOOK_ENV, "standard")
+    monkeypatch.setenv(cycles.SCALE_ENV, "2")
+    src.resize(320, 180)            # the same pane, twice the pixels now
+    clock.t += cycles.REBUILD_QUIET_S
+    src.frame()
+    assert len(mod.renderers) == 2
+    r = mod.renderers[1]
+    assert r.look == "standard" and r.size == (640, 360)
     src.close()
 
 
