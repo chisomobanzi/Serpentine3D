@@ -377,7 +377,7 @@ class CyclesSource:
         self.device = choose_device(self._sc.devices())
         self._scene = scene
         self._view = (width, height)  # the pane, in logical pixels
-        self._size = render_size(width, height)
+        self._size = self._render_size()
         self._camera = None           # (eye, target, up, fov_deg) as given
         # What waits for the session to be ready for a reset (see _flush):
         # the camera, and live edits as (call, index) -> latest value.
@@ -424,7 +424,7 @@ class CyclesSource:
         if self._closed:
             return
         self._view = (width, height)
-        self._size = render_size(width, height)
+        self._size = self._render_size()
         if self._size != self._built_size:
             self._mark_dirty()
 
@@ -596,16 +596,9 @@ class CyclesSource:
             self._base = self._last[0]
         # the settings as they are now: a rebuild picks up a change
         setup = choose_setup()
-        self._size = w, h = render_size(*self._view)
+        self._size = w, h = self._render_size()
         r = self._sc.Renderer(self.device, w, h)
-        # Off on every device unless asked for. On OptiX a move costs 430 ms
-        # with the denoiser against 20 ms without, and even armed from
-        # sample 64 it slows tracing 4x before it starts; on CPU it starves
-        # the tracer (283 ms a frame against 27 ms).
-        if os.environ.get(DENOISE_ENV):
-            r.set_denoise(True, DENOISE_FROM_SAMPLE)
-        else:
-            r.set_denoise(False, 1)
+        self._configure(r)
         floor = _dress(r, setup)
         live = all(hasattr(r, name) for name in _LIVE_CALLS)
         self._due = {}                # all in what goes in below
@@ -635,6 +628,19 @@ class CyclesSource:
         self._started = False
         self._send_camera()
 
+    def _render_size(self) -> tuple[int, int]:
+        return render_size(*self._view)
+
+    def _configure(self, r):
+        # The denoiser is off on every device unless asked for. On OptiX a
+        # move costs 430 ms with it against 20 ms without, and even armed
+        # from sample 64 it slows tracing 4x before it starts; on CPU it
+        # starves the tracer (283 ms a frame against 27 ms).
+        if os.environ.get(DENOISE_ENV):
+            r.set_denoise(True, DENOISE_FROM_SAMPLE)
+        else:
+            r.set_denoise(False, 1)
+
     def _add_material(self, r, material: dict) -> int:
         """``material`` (``cycles_material``'s keys) as a shader in ``r``.
         A build from before dispersion and coat takes only the first five
@@ -661,3 +667,72 @@ class CyclesSource:
         if not self._started:
             self._renderer.start()
             self._started = True
+
+
+class _Still(CyclesSource):
+    """A session for one finished image: the size asked for, as many
+    samples as asked, and the denoiser once, on the last of them."""
+
+    def __init__(self, scene, width: int, height: int, *, samples: int,
+                 denoise: bool, mesh: str | None = None):
+        self.samples = max(1, int(samples))
+        self._denoise = bool(denoise)
+        super().__init__(scene, width, height, mesh=mesh)
+
+    def _render_size(self) -> tuple[int, int]:
+        w, h = self._view
+        return max(1, int(w)), max(1, int(h))
+
+    def _configure(self, r):
+        if hasattr(r, "set_samples"):
+            r.set_samples(self.samples)
+        if self._denoise:
+            r.set_denoise(True, self.samples)
+        else:
+            r.set_denoise(False, 1)
+
+
+def render_still(scene, eye, target, up, fov_deg, width: int, height: int,
+                 samples: int = 256, denoise: bool = True,
+                 timeout: float | None = None, *, mesh: str | None = None,
+                 progress=None) -> np.ndarray:
+    """``scene`` rendered from this camera to ``(height, width, 4)`` uint8,
+    sRGB with straight alpha, lit and finished like the live view (see
+    Setup). Waits for the last of ``samples``, and for the denoiser after it
+    when ``denoise``; ``progress(done, samples)`` hears how far it has got
+    while it waits. TimeoutError after ``timeout`` seconds, and whatever
+    Cycles reports going wrong, with the session closed either way.
+    """
+    still = _Still(scene, width, height, samples=samples, denoise=denoise,
+                   mesh=mesh)
+    try:
+        n, (w, h) = still.samples, still._size
+        still.set_camera(eye, target, up, fov_deg)       # starts it
+        r = still._renderer
+        end = None if timeout is None else time.monotonic() + float(timeout)
+        finished = getattr(r, "is_finished", None)
+        while True:
+            if finished is not None:
+                if finished():                  # raises on a Cycles error
+                    break
+                done = int(r.samples())
+            else:
+                # The first binding renders on to its own limit and cannot
+                # say when it is done: take the first full frame this deep.
+                got = r.frame()
+                done = int(got[1]) if got is not None else 0
+                if done >= n and got[3].shape[:2] == (h, w):
+                    break
+            if progress is not None:
+                progress(min(done, n), n)
+            if end is not None and time.monotonic() > end:
+                raise TimeoutError(f"{done} of {n} samples in {timeout:g} s")
+            time.sleep(0.02)
+        got = r.frame()
+        if got is None:
+            raise RuntimeError("Cycles finished without an image")
+        if progress is not None:
+            progress(n, n)
+        return np.ascontiguousarray(got[3], np.uint8)
+    finally:
+        still.close()

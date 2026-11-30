@@ -649,6 +649,28 @@ class SerpApi:
             out["projected"] = [[float(p[0]), float(p[1])] for p in scr]
         return out
 
+    def render(self, path: str, width: int = 1920, height: int = 1080,
+               samples: int = 256, camera=None,
+               timeout: float | None = None) -> dict:
+        """Render the model with Cycles to a PNG at `path`.
+
+        `camera` None renders the active view; a standard view's name
+        ("perspective", "top", ...) frames the whole model from there; and
+        {"eye": [x, y, z], "target": [x, y, z], "up": ..., "fov": degrees}
+        places it. Perspective whatever the view, lit and finished as
+        raytraced mode is. `timeout` None waits
+        SERP3D_CYCLES_RENDER_TIMEOUT seconds (600)."""
+        from .raytrace import still
+        self._land_view_flights()
+        vp = self.viewport
+        try:
+            view = still.view_for(self.scene, width, height, camera,
+                                  vp.camera if vp is not None else None)
+            return still.render_to_file(self.scene, path, width, height,
+                                        view, samples, timeout=timeout)
+        except Exception as exc:
+            raise ApiError(f"Render failed: {exc}") from exc
+
     def undo(self) -> dict:
         label = self.history.undo()
         return {"undone": label}

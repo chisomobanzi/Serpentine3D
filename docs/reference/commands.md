@@ -100,8 +100,9 @@ Commands that need a file open a filtered chooser by default. Append
 | `printcheck` (`printinfo`) | Check selected objects for 3D-print readiness: watertight, manifold, |
 | `radius` | Radius of curvature of a curve at a picked point. |
 | `raytraced` (`raytrace`) | A live path-traced view of the model, rendered by Cycles. |
+| `render` | Render the active view with Cycles and save it as a PNG. |
 | `redoview` | Go forward again through the views `undoview` stepped back through. |
-| `rendered` (`render`) | Environment-lit display with materials and a ground shadow. |
+| `rendered` | Environment-lit display with materials and a ground shadow. |
 | `right` | Right |
 | `selclippingplane` | Select every clipping plane object. |
 | `shaded` (`sh`) | Shaded |

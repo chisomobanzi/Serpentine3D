@@ -22,6 +22,11 @@
   material and hiding or showing as they happen, instead of waiting for the
   edit to stop and starting the render again, and an orbit keeps showing
   frames.
+- `render` saves a finished Cycles image of the active view as a PNG: the
+  pane's size or a multiple of it, as many samples as you ask, denoised once
+  at the end. Scripts and the bridge render through `SerpApi.render` and,
+  headless, `Document.render`. `render` used to be another name for
+  `rendered`, the display mode.
 
 ### Changed
 

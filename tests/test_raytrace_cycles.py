@@ -223,6 +223,48 @@ class ReadyFakeRenderer(NewFakeRenderer):
         self.cameras.append(self.camera)
 
 
+class StillFakeRenderer(NewFakeRenderer):
+    """One that renders a still: takes a number of samples, says how many
+    are in, and finishes on its own a few polls after it starts."""
+    polls_to_finish = 3
+
+    def __init__(self, device, width, height):
+        super().__init__(device, width, height)
+        self.samples_set = None
+        self.polls = 0
+
+    def set_samples(self, n):
+        self.samples_set = n
+
+    def samples(self):
+        return min(self.polls * 10, self.samples_set or 0)
+
+    def is_finished(self):
+        assert self.started, "waited on a render that never started"
+        self.polls += 1
+        self.rendered = self.polls
+        return self.polls >= self.polls_to_finish
+
+
+class SlowStillFakeRenderer(StillFakeRenderer):
+    polls_to_finish = 10 ** 9
+
+
+class BrokenStillFakeRenderer(StillFakeRenderer):
+    def is_finished(self):
+        raise RuntimeError("Cycles: out of device memory")
+
+
+class OldAutoFakeRenderer(FakeRenderer):
+    """The first binding: no sample count to set or ask, and a frame that
+    says how many samples it holds (four more each time it is asked)."""
+
+    def frame(self):
+        if self.started:
+            self.rendered += 1
+        return super().frame()
+
+
 class FakeModule:
     def __init__(self, listing=("CPU: fake",), renderer=FakeRenderer):
         self.listing = list(listing)
@@ -1200,3 +1242,113 @@ def test_cycles_follows_a_move_without_a_rebuild(monkeypatch):
         assert t_moved < 2.0
     finally:
         src.close()
+
+
+# -- finished stills --------------------------------------------------------
+
+STILL = dict(eye=CAM[0], target=CAM[1], up=CAM[2], fov_deg=CAM[3])
+
+
+def test_a_still_is_the_size_asked_its_samples_deep_and_denoised_once(
+        fake, monkeypatch):
+    mod, _ = fake
+    mod.renderer = StillFakeRenderer
+    monkeypatch.setenv(cycles.SCALE_ENV, "0.5")    # the live view's alone
+    seen = []
+    rgba = cycles.render_still(_box_scene(), width=1920, height=1080,
+                               samples=128, progress=lambda *a: seen.append(a),
+                               **STILL)
+    r = mod.renderers[0]
+    assert r.size == (1920, 1080)
+    assert r.samples_set == 128 and r.denoise == (True, 128)
+    assert r.camera[:3] == CAM[:3] and r.closed
+    assert rgba.shape == (1080, 1920, 4) and rgba.dtype == np.uint8
+    assert (rgba == r.polls).all(), "not the last frame"
+    assert seen and all(total == 128 for _done, total in seen)
+
+
+def test_a_still_can_skip_the_denoiser_and_mesh_fine(fake, monkeypatch):
+    mod, _ = fake
+    mod.renderer = StillFakeRenderer
+    scene = _ball_scene()
+    drawn = scene.all()[0].mesh
+    cycles.render_still(scene, width=64, height=48, samples=8, denoise=False,
+                        mesh="fine", **STILL)
+    r = mod.renderers[0]
+    assert r.denoise == (False, 1)
+    assert len(r.meshes[0][1]) > len(drawn.triangles)
+
+
+def test_a_still_that_takes_too_long_stops(fake):
+    mod, _ = fake
+    mod.renderer = SlowStillFakeRenderer
+    with pytest.raises(TimeoutError):
+        cycles.render_still(_box_scene(), width=64, height=48, samples=8,
+                            timeout=0.05, **STILL)
+    assert mod.renderers[0].closed
+
+
+def test_a_cycles_error_while_rendering_a_still_is_raised(fake):
+    mod, _ = fake
+    mod.renderer = BrokenStillFakeRenderer
+    with pytest.raises(RuntimeError, match="out of device memory"):
+        cycles.render_still(_box_scene(), width=64, height=48, samples=8,
+                            **STILL)
+    assert mod.renderers[0].closed
+
+
+def test_an_older_build_is_watched_until_its_samples_are_in(fake):
+    mod, _ = fake
+    mod.renderer = OldAutoFakeRenderer
+    rgba = cycles.render_still(_box_scene(), width=64, height=48, samples=16,
+                               **STILL)
+    assert rgba.shape == (48, 64, 4)
+    assert int(rgba[0, 0, 0]) * 4 >= 16          # the frame says 4 per pass
+    assert mod.renderers[0].closed
+
+
+def test_render_image_says_why_there_is_none(monkeypatch):
+    monkeypatch.setattr(raytrace, "why_unavailable",
+                        lambda: "No Cycles build here.")
+    with pytest.raises(RuntimeError, match="No Cycles build here."):
+        raytrace.render_image(_box_scene(), *CAM, 64, 48)
+
+
+def test_render_image_hands_back_the_still(fake, monkeypatch):
+    mod, _ = fake
+    mod.renderer = StillFakeRenderer
+    monkeypatch.setattr(raytrace, "why_unavailable", lambda: None)
+    rgba = raytrace.render_image(_box_scene(), *CAM, 80, 60, samples=32,
+                                 denoise=False, timeout=5.0)
+    assert rgba.shape == (60, 80, 4)
+    assert mod.renderers[0].samples_set == 32
+
+
+def test_cycles_renders_a_still(monkeypatch):
+    why = raytrace.why_unavailable()
+    if why is not None:
+        pytest.skip(why)
+    if cycles.choose_hdri() is None:
+        pytest.skip("no HDRI to light the scene (set SERP3D_CYCLES_HDRI)")
+    monkeypatch.setenv(cycles.DEVICE_ENV,
+                       os.environ.get(cycles.DEVICE_ENV) or "CPU")
+    for name in SETUP_ENVS[1:]:
+        monkeypatch.delenv(getattr(cycles, name), raising=False)
+    from serpentine3d.ui.camera import Camera
+
+    scene = _box_scene()
+    w, h = 160, 90
+    cam = Camera()
+    cam.set_standard_view("perspective")
+    cam.zoom_extents(scene.bbox(), aspect=w / h)
+    t0 = time.perf_counter()
+    rgba = raytrace.render_image(
+        scene, tuple(map(float, cam.position)), tuple(map(float, cam.target)),
+        (0.0, 0.0, 1.0), float(cam.fov), w, h, samples=16, timeout=60.0)
+    took = time.perf_counter() - t0
+    assert rgba.shape == (h, w, 4) and rgba.dtype == np.uint8
+    alpha = rgba[..., 3]
+    # the box covers the middle; the clear backdrop the corners
+    assert alpha[h // 2, w // 2] == 255 and alpha[1, 1] < 255
+    assert rgba[h // 2, w // 2, :3].astype(int).sum() > 30
+    print(f"\nCYCLES still {w}x{h}, 16 samples, denoised: {took:.2f} s")

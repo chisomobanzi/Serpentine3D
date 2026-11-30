@@ -3,7 +3,8 @@
 from ..core import clipping as _clipping
 from ..core import geometry as g
 from .base import (
-    FileReq, OptionReq, PointReq, SelectReq, TextReq, command, frame_sides,
+    FileReq, IntReq, NumberReq, OptionReq, PointReq, SelectReq, TextReq,
+    command, frame_sides,
 )
 
 
@@ -526,7 +527,7 @@ def cmd_surfaceedges(ctx):
     ctx.echo(f"Surface edges {'on' if vp.shows_edges() else 'off'}.")
 
 
-@command("rendered", aliases=("render",), mutates=False)
+@command("rendered", mutates=False)
 def cmd_rendered(ctx):
     """Environment-lit display with materials and a ground shadow."""
     _vp(ctx).set_display_mode("rendered")
@@ -543,6 +544,72 @@ def cmd_raytraced(ctx):
     else:
         ctx.echo(vp.live_refusal)
     yield from ()
+
+
+@command("render", mutates=False)
+def cmd_render(ctx):
+    """Render the active view with Cycles and save it as a PNG.
+
+    The view's own camera, at the pane's size or a multiple of it, as many
+    samples as asked and denoised once at the end, lit and finished as
+    raytraced mode is (the SERP3D_CYCLES_* settings). It gives up after
+    SERP3D_CYCLES_RENDER_TIMEOUT seconds (600)."""
+    import os
+
+    from .. import raytrace
+    from ..raytrace import still
+    vp = _vp(ctx)
+    why = raytrace.why_unavailable()
+    if why is not None or vp is None:
+        ctx.echo(why or "Render needs a view to render.")
+        return
+    samples = yield IntReq("Samples", default=256, minimum=1)
+    scale = yield NumberReq("Size, as a multiple of the view's",
+                            default=1.0, minimum=0.05)
+    path = yield FileReq(
+        "Save the render as",
+        default=still.default_path(getattr(ctx, "current_path", None)),
+        save=True, title="Save render", filters="PNG images (*.png)")
+    width = max(1, round(vp.width() * float(scale)))
+    height = max(1, round(vp.height() * float(scale)))
+    # A raytraced pane's own session would share the device with the
+    # render: it stops for it, and starts again after.
+    live = vp.display_mode == "raytraced"
+    if live:
+        vp.close_live_source()
+    try:
+        done = still.render_to_file(
+            ctx.scene, os.path.expanduser(path), width, height,
+            still.view_of(vp.camera), samples,
+            progress=_render_progress(ctx))
+    except TimeoutError as exc:
+        ctx.echo(f"Render stopped: only {exc}.")
+        return
+    except Exception as exc:                    # noqa: BLE001
+        ctx.echo(f"Render failed: {exc}")
+        return
+    finally:
+        if live and vp.display_mode == "raytraced":
+            vp.set_display_mode("raytraced")
+    ctx.echo(f"Rendered {width}x{height}, {done['samples']} samples, in "
+             f"{done['seconds']:.1f} s: {done['path']}")
+
+
+def _render_progress(ctx):
+    """How far a render has got, on the status bar, with the window kept
+    painting (but deaf to clicks and keys) while the command waits."""
+    from PySide6.QtCore import QEventLoop
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    bar = getattr(ctx.window, "statusBar", None)
+
+    def progress(done, total):
+        if bar is not None:
+            bar().showMessage(f"Rendering: {done} of {total} samples")
+        if app is not None:
+            app.processEvents(
+                QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+    return progress
 
 
 @command("technical", aliases=("tech",), mutates=False)
