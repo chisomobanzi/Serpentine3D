@@ -109,7 +109,7 @@ def _point_map(fn):
     return lambda p: g.transform_points([tuple(p)], fn)[0]
 
 
-def _do(ctx, held, objs, fn, verb, tail="", action=None):
+def _do(ctx, held, objs, fn, verb, tail="", action=None, *, copy: bool = False):
     """Apply `fn` to what is held, or to the objects, and say what happened.
 
     `fn` transforms a shape, which is all a whole object or a control point
@@ -117,15 +117,38 @@ def _do(ctx, held, objs, fn, verb, tail="", action=None):
     those need to know which transform this is: `action` says, as
     ("move", delta), ("rotate", point, axis, degrees) or ("scale", factor).
     Without one they are left alone and said so, which beats transforming
-    the whole solid behind your back.
+    the whole solid behind your back. When `copy` is True on whole objects,
+    transformed copies are added alongside the originals and selected.
     """
     if held:
         _do_to_parts(ctx, held, fn, verb, tail, action)
+        return
+    if copy:
+        made = [ctx.scene.add_from(fn(o.shape), o) for o in objs]
+        ctx.select_result(made)
+        ctx.echo(f"{verb} a copy of {len(made)} object(s){tail}.")
         return
     for o in objs:
         ctx.scene.replace_shape(o.id, fn(o.shape))
     ctx.select_result(objs)
     ctx.echo(f"{verb} {len(objs)} object(s){tail}.")
+
+
+def _apply_paper_matrix(ctx, lv, picks, matrix, size: float = 1.0,
+                        *, copy: bool = False) -> int:
+    """Apply a 3x3 paper transform matrix to picked sheet items."""
+    from ..core.layout import copy_sheet_item, transform_sheet_item
+    lay = lv.layout
+    done = 0
+    for kind, obj in picks:
+        if copy:
+            obj = copy_sheet_item(lay, kind, obj)
+            if obj is None:
+                continue
+        transform_sheet_item(kind, obj, matrix, size, ctx.scene)
+        done += 1
+    ctx.scene.notify("layouts")
+    return done
 
 
 def _do_to_parts(ctx, held, fn, verb, tail, action):
@@ -391,13 +414,15 @@ def cmd_copy(ctx):
     ctx.echo(f"Copied {len(objs)} object(s) {count} time(s).")
 
 
-@command("rotate", aliases=("ro",), space="any")
+@command("rotate", aliases=("ro",), space="any",
+         per_run_options=("Copy",))
 def cmd_rotate(ctx):
     """Rotate around the CPlane normal: type an angle, or pick a
     reference direction and drag it to its new heading (live preview)."""
     import math
 
     import numpy as np
+    copy_choices = {"Copy": ["No", "Yes"]}
     lv = ctx.sheet_view()
     if lv is not None:
         # everything picked turns (#36); paper geometry and pictures are
@@ -410,11 +435,13 @@ def cmd_rotate(ctx):
         objs = [obj for kind, obj in picks if kind == "object"]
         held = []
     else:
-        held, objs = yield from _what_to_transform(ctx, "Select objects to rotate")
-    center = yield PointReq("Center of rotation")
+        held, objs = yield from _what_to_transform(
+            ctx, "Select objects to rotate", choices=copy_choices)
+    center = yield PointReq("Center of rotation", choices=copy_choices)
     axis = (0.0, 0.0, 1.0) if lv is not None else tuple(ctx.cplane.normal)
     ref = yield PointReq("Angle in degrees, or first reference point",
-                         rubber_from=center, allow_number=True)
+                         rubber_from=center, allow_number=True,
+                         choices=copy_choices)
     if isinstance(ref, float):
         angle = ref
     else:
@@ -437,10 +464,10 @@ def cmd_rotate(ctx):
 
         p2 = yield PointReq("Angle, or second reference point",
                             rubber_from=center, allow_number=True,
-                            preview_fn=_preview)
+                            choices=copy_choices, preview_fn=_preview)
         angle = p2 if isinstance(p2, float) else _angle(p2)
+    copy = ctx.opt("Copy", "No") == "Yes"
     if lv is not None:
-        from ..core.layout import transform_sheet_item
         a = math.radians(angle)
         turn = np.array([[math.cos(a), -math.sin(a)],
                          [math.sin(a), math.cos(a)]])
@@ -448,14 +475,13 @@ def cmd_rotate(ctx):
         matrix = np.eye(3)
         matrix[:2, :2] = turn
         matrix[:2, 2] = pivot - turn @ pivot
-        for kind, obj in picks:
-            transform_sheet_item(kind, obj, matrix, 1.0, ctx.scene)
-        ctx.scene.notify("layouts")
-        ctx.echo(f"Rotated {len(picks)} sheet item(s) by {angle:g} degrees.")
+        done = _apply_paper_matrix(ctx, lv, picks, matrix, 1.0, copy=copy)
+        verb = "Rotated a copy of" if copy else "Rotated"
+        ctx.echo(f"{verb} {done} sheet item(s) by {angle:g} degrees.")
     else:
         _do(ctx, held, objs, lambda s: g.rotate(s, center, axis, angle),
             "Rotated", f" by {angle:g} degrees",
-            action=("rotate", center, axis, angle))
+            action=("rotate", center, axis, angle), copy=copy)
 
 
 def _scale_on_paper(ctx, lv, one_way: bool):
@@ -470,15 +496,16 @@ def _scale_on_paper(ctx, lv, one_way: bool):
     import math
 
     import numpy as np
-    from ..core.layout import transform_sheet_item
+    copy_choices = {"Copy": ["No", "Yes"]}
     picks = list(lv.selected)
     if not picks:
         ctx.echo("Nothing picked on the sheet: click geometry, a detail "
                  "frame or an annotation first.")
         return
-    base = yield PointReq("Base point")
+    base = yield PointReq("Base point", choices=copy_choices)
     ref = yield PointReq("Scale factor, or first reference point",
-                         rubber_from=base, allow_number=True)
+                         rubber_from=base, allow_number=True,
+                         choices=copy_choices)
     bx, by = float(base[0]), float(base[1])
     if isinstance(ref, float):
         factor = ref
@@ -491,7 +518,8 @@ def _scale_on_paper(ctx, lv, one_way: bool):
             ctx.echo("Reference point is on the base point — cancelled.")
             return
         p2 = yield PointReq("Second reference point (or type factor)",
-                            rubber_from=base, allow_number=True)
+                            rubber_from=base, allow_number=True,
+                            choices=copy_choices)
         if isinstance(p2, float):
             factor = p2
         elif one_way:
@@ -514,14 +542,15 @@ def _scale_on_paper(ctx, lv, one_way: bool):
     matrix = np.eye(3)
     matrix[:2, :2] = linear
     matrix[:2, 2] = np.array([bx, by]) - linear @ np.array([bx, by])
-    for kind, obj in picks:
-        transform_sheet_item(kind, obj, matrix, size, ctx.scene)
-    ctx.scene.notify("layouts")
+    copy = ctx.opt("Copy", "No") == "Yes"
+    done = _apply_paper_matrix(ctx, lv, picks, matrix, size, copy=copy)
     how = " along one direction" if one_way else ""
-    ctx.echo(f"Scaled {len(picks)} sheet item(s) by {factor:g}{how}.")
+    verb = "Scaled a copy of" if copy else "Scaled"
+    ctx.echo(f"{verb} {done} sheet item(s) by {factor:g}{how}.")
 
 
-@command("scale", aliases=("sc",), space="any")
+@command("scale", aliases=("sc",), space="any",
+         per_run_options=("Copy",))
 def cmd_scale(ctx):
     """Scale about a base point: type a factor, or grab a reference
     point and drag it to its new position (live preview)."""
@@ -530,10 +559,13 @@ def cmd_scale(ctx):
     if lv is not None:
         yield from _scale_on_paper(ctx, lv, one_way=False)
         return
-    held, objs = yield from _what_to_transform(ctx, "Select objects to scale")
-    center = yield PointReq("Base point")
+    copy_choices = {"Copy": ["No", "Yes"]}
+    held, objs = yield from _what_to_transform(
+        ctx, "Select objects to scale", choices=copy_choices)
+    center = yield PointReq("Base point", choices=copy_choices)
     ref = yield PointReq("Scale factor, or first reference point",
-                         rubber_from=center, allow_number=True)
+                         rubber_from=center, allow_number=True,
+                         choices=copy_choices)
     if isinstance(ref, float):
         factor = ref
     else:
@@ -555,23 +587,25 @@ def cmd_scale(ctx):
 
         p2 = yield PointReq("Second reference point (drag to scale)",
                             rubber_from=center, allow_number=True,
-                            preview_fn=_preview)
+                            choices=copy_choices, preview_fn=_preview)
         factor = _factor(p2)
     if abs(factor) < 1e-9:
         ctx.echo("Zero scale factor — cancelled.")
         return
     _do(ctx, held, objs, lambda s: g.scale(s, center, factor),
-        "Scaled", f" by {factor:g}", action=("scale", factor))
+        "Scaled", f" by {factor:g}", action=("scale", factor),
+        copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
-@command("scalenu")
+@command("scalenu", per_run_options=("Copy",))
 def cmd_scale_nu(ctx):
     """Scale by a different amount along each axis: type the three
     factors, or grab a reference point and drag it to where it should end
     up (live preview either way)."""
+    copy_choices = {"Copy": ["No", "Yes"]}
     held, objs = yield from _what_to_transform(
-        ctx, "Select objects to scale (non-uniform)")
-    center = yield PointReq("Base point")
+        ctx, "Select objects to scale (non-uniform)", choices=copy_choices)
+    center = yield PointReq("Base point", choices=copy_choices)
 
     def _apply(s, factors):
         return g.scale(s, center, 1.0, factors=factors)
@@ -583,12 +617,13 @@ def cmd_scale_nu(ctx):
 
     ref = yield PointReq("X factor, or first reference point",
                          rubber_from=center, allow_number=True,
+                         choices=copy_choices,
                          preview_fn=lambda v: _preview((v, 1.0, 1.0)))
     if isinstance(ref, float):
         sx = ref
-        sy = yield NumberReq("Y factor", default=1.0,
+        sy = yield NumberReq("Y factor", default=1.0, choices=copy_choices,
                              preview_fn=lambda v: _preview((sx, v, 1.0)))
-        sz = yield NumberReq("Z factor", default=1.0,
+        sz = yield NumberReq("Z factor", default=1.0, choices=copy_choices,
                              preview_fn=lambda v: _preview((sx, sy, v)))
         factors = (sx, sy, sz)
     else:
@@ -605,14 +640,15 @@ def cmd_scale_nu(ctx):
                          for b, d, c in zip(center, span, p))
 
         p2 = yield PointReq("Second reference point (drag to scale)",
-                            rubber_from=center,
+                            rubber_from=center, choices=copy_choices,
                             preview_fn=lambda p: _preview(_factors(p)))
         factors = _factors(p2)
     if not all(abs(f) > 1e-9 for f in factors):
         ctx.echo("Zero scale factor — cancelled.")
         return
     _do(ctx, held, objs, lambda s: _apply(s, factors), "Scaled",
-        " by " + " × ".join(f"{f:g}" for f in factors))
+        " by " + " × ".join(f"{f:g}" for f in factors),
+        copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
 def _mirror_on_paper(ctx, lv):
@@ -624,13 +660,13 @@ def _mirror_on_paper(ctx, lv):
     import math
 
     import numpy as np
-    from ..core.layout import copy_sheet_item, transform_sheet_item
+    mirror_choices = {"Copy": ["Yes", "No"]}
     picks = list(lv.selected)
     if not picks:
         ctx.echo("Nothing picked on the sheet: click geometry, a detail "
                  "frame or an annotation first.")
         return
-    p1 = yield PointReq("Start of mirror line")
+    p1 = yield PointReq("Start of mirror line", choices=mirror_choices)
     a = np.array([float(p1[0]), float(p1[1])])
 
     def _reflection(p):
@@ -650,35 +686,33 @@ def _mirror_on_paper(ctx, lv):
         return None if matrix is None else _sheet_ghost(ctx, picks, matrix)
 
     p2 = yield PointReq("End of mirror line", rubber_from=p1,
-                        preview_fn=_preview)
+                        choices=mirror_choices, preview_fn=_preview)
     matrix = _reflection(p2)
     if matrix is None:
         ctx.echo("The mirror line has no length — cancelled.")
         return
-    keep = yield OptionReq("Keep original?", options=["Yes", "No"],
-                           default="Yes",
-                           preview_fn=lambda _keep: _preview(p2))
-    lay = lv.layout
-    done = 0
-    for kind, obj in picks:
-        if keep == "Yes":
-            obj = copy_sheet_item(lay, kind, obj)
-            if obj is None:
-                continue
-        transform_sheet_item(kind, obj, matrix, 1.0, ctx.scene)
-        done += 1
-    ctx.scene.notify("layouts")
+    if "Copy" in ctx.options:
+        keep = ctx.opt("Copy", "Yes")
+    else:
+        keep = yield OptionReq("Keep original?", options=["Yes", "No"],
+                               default="Yes",
+                               preview_fn=lambda _keep: _preview(p2))
+    done = _apply_paper_matrix(ctx, lv, picks, matrix, 1.0,
+                               copy=(keep == "Yes"))
     ctx.echo(f"Mirrored {done} sheet item(s).")
 
 
-@command("mirror", aliases=("mi",), space="any")
+@command("mirror", aliases=("mi",), space="any",
+         per_run_options=("Copy",))
 def cmd_mirror(ctx):
     lv = ctx.sheet_view()
     if lv is not None:
         yield from _mirror_on_paper(ctx, lv)
         return
-    held, objs = yield from _what_to_transform(ctx, "Select objects to mirror")
-    p1 = yield PointReq("Start of mirror line")
+    mirror_choices = {"Copy": ["Yes", "No"]}
+    held, objs = yield from _what_to_transform(
+        ctx, "Select objects to mirror", choices=mirror_choices)
+    p1 = yield PointReq("Start of mirror line", choices=mirror_choices)
 
     def _mirror_normal(p):
         import numpy as np
@@ -693,7 +727,7 @@ def cmd_mirror(ctx):
         return _preview_of(ctx, held, objs, lambda s: g.mirror(s, p1, n))
 
     p2 = yield PointReq("End of mirror line", rubber_from=p1,
-                        preview_fn=_preview)
+                        choices=mirror_choices, preview_fn=_preview)
     # mirror across the plane through the picked line, perpendicular to
     # the construction plane
     normal = _mirror_normal(p2)
@@ -703,17 +737,14 @@ def cmd_mirror(ctx):
         # something a curve can have.
         _do(ctx, held, objs, lambda s: g.mirror(s, p1, normal), "Mirrored")
         return
-    keep = yield OptionReq("Keep original?", options=["Yes", "No"],
-                           default="Yes",
-                           preview_fn=lambda _keep: _preview(p2))
-    for o in objs:
-        mirrored = g.mirror(o.shape, p1, normal)
-        if keep == "Yes":
-            ctx.scene.add_from(mirrored, o)
-        else:
-            ctx.scene.replace_shape(o.id, mirrored)
-    ctx.select_result(objs)
-    ctx.echo(f"Mirrored {len(objs)} object(s).")
+    if "Copy" in ctx.options:
+        keep = ctx.opt("Copy", "Yes")
+    else:
+        keep = yield OptionReq("Keep original?", options=["Yes", "No"],
+                               default="Yes",
+                               preview_fn=lambda _keep: _preview(p2))
+    _do(ctx, held, objs, lambda s: g.mirror(s, p1, normal),
+        "Mirrored", copy=(keep == "Yes"))
 
 
 @command("arraypolar")
@@ -946,19 +977,21 @@ def _place(ctx, objs, matrix, copy: bool):
     return made
 
 
-@command("orient", aliases=("o2",))
+@command("orient", aliases=("o2",), per_run_options=("Copy",))
 def cmd_orient(ctx):
     """Remap objects from two reference points to two target points
     (rotation + translation, Scale=Yes matches the point spacing)."""
     import math
 
     import numpy as np
-    objs = yield SelectReq("Select objects to orient", keep=True)
-    r1 = yield PointReq("First reference point")
-    r2 = yield PointReq("Second reference point", rubber_from=r1)
+    orient_choices = {"Copy": ["No", "Yes"], "Scale": ["No", "Yes"]}
+    objs = yield SelectReq("Select objects to orient", keep=True,
+                           choices=orient_choices)
+    r1 = yield PointReq("First reference point", choices=orient_choices)
+    r2 = yield PointReq("Second reference point", rubber_from=r1,
+                        choices=orient_choices)
     t1 = yield PointReq("First target point", rubber_from=r1,
-                        choices={"Copy": ["No", "Yes"],
-                                 "Scale": ["No", "Yes"]})
+                        choices=orient_choices)
 
     def _matrix(t2):
         v1 = np.subtract(r2, r1)
@@ -974,24 +1007,29 @@ def cmd_orient(ctx):
         return _ghost(objs, lambda s: g.apply_matrix(s, m))
 
     t2 = yield PointReq("Second target point", rubber_from=t1,
-                        preview_fn=_preview)
-    ctx.select_result(objs)
-    made = _place(ctx, objs, _matrix(t2), ctx.opt("Copy", "No") == "Yes")
-    verb = "Oriented a copy of" if ctx.opt("Copy", "No") == "Yes" \
-        else "Oriented"
+                        choices=orient_choices, preview_fn=_preview)
+    copy = ctx.opt("Copy", "No") == "Yes"
+    made = _place(ctx, objs, _matrix(t2), copy)
+    ctx.select_result(made)
+    verb = "Oriented a copy of" if copy else "Oriented"
     ctx.echo(f"{verb} {len(made)} object(s)"
              + (" (scaled to fit)." if ctx.opt("Scale", "No") == "Yes"
                 else "."))
 
 
-@command("orient3pt", aliases=("o3",))
+@command("orient3pt", aliases=("o3",), per_run_options=("Copy",))
 def cmd_orient3pt(ctx):
     """Remap objects from three reference points to three target points
     (full 3D reorientation)."""
-    objs = yield SelectReq("Select objects to orient", keep=True)
-    r1 = yield PointReq("First reference point")
-    r2 = yield PointReq("Second reference point", rubber_from=r1)
-    r3 = yield PointReq("Third reference point", rubber_from=r2)
+    copy_choices = {"Copy": ["No", "Yes"]}
+    objs = yield SelectReq("Select objects to orient", keep=True,
+                           choices=copy_choices)
+    r1 = yield PointReq("First reference point", choices=copy_choices)
+    r2 = yield PointReq("Second reference point", rubber_from=r1,
+                        choices=copy_choices)
+    r3 = yield PointReq("Third reference point", rubber_from=r2,
+                        choices=copy_choices)
+
     def _slide(p):
         # the first target only settles where the objects go, not how they
         # turn — so show them sliding across, and let the next two pick up
@@ -1000,9 +1038,10 @@ def cmd_orient3pt(ctx):
         return _ghost(objs, lambda s: g.translate(s, shift))
 
     t1 = yield PointReq("First target point",
-                        choices={"Copy": ["No", "Yes"]},
+                        choices=copy_choices,
                         preview_fn=_slide)
-    t2 = yield PointReq("Second target point", rubber_from=t1)
+    t2 = yield PointReq("Second target point", rubber_from=t1,
+                        choices=copy_choices)
 
     def _matrix(t3):
         rot = _frame(t1, t2, t3) @ _frame(r1, r2, r3).T
@@ -1013,13 +1052,15 @@ def cmd_orient3pt(ctx):
         return _ghost(objs, lambda s: g.apply_matrix(s, m))
 
     t3 = yield PointReq("Third target point", rubber_from=t2,
-                        preview_fn=_preview)
-    ctx.select_result(objs)
-    made = _place(ctx, objs, _matrix(t3), ctx.opt("Copy", "No") == "Yes")
-    ctx.echo(f"Oriented {len(made)} object(s) onto the target frame.")
+                        choices=copy_choices, preview_fn=_preview)
+    copy = ctx.opt("Copy", "No") == "Yes"
+    made = _place(ctx, objs, _matrix(t3), copy)
+    ctx.select_result(made)
+    verb = "Oriented a copy of" if copy else "Oriented"
+    ctx.echo(f"{verb} {len(made)} object(s) onto the target frame.")
 
 
-@command("rotate3d", aliases=("ro3",))
+@command("rotate3d", aliases=("ro3",), per_run_options=("Copy",))
 def cmd_rotate3d(ctx):
     """Rotate around an arbitrary axis picked as two points: type an
     angle, or point at a reference direction and swing it round to where
@@ -1027,9 +1068,12 @@ def cmd_rotate3d(ctx):
     import math
 
     import numpy as np
-    held, objs = yield from _what_to_transform(ctx, "Select objects to rotate")
-    p1 = yield PointReq("Start of rotation axis")
-    p2 = yield PointReq("End of rotation axis", rubber_from=p1)
+    copy_choices = {"Copy": ["No", "Yes"]}
+    held, objs = yield from _what_to_transform(
+        ctx, "Select objects to rotate", choices=copy_choices)
+    p1 = yield PointReq("Start of rotation axis", choices=copy_choices)
+    p2 = yield PointReq("End of rotation axis", rubber_from=p1,
+                        choices=copy_choices)
     axis = tuple(np.subtract(p2, p1))
     if float(np.linalg.norm(axis)) < 1e-12:
         ctx.echo("Zero-length axis — cancelled.")
@@ -1052,7 +1096,7 @@ def cmd_rotate3d(ctx):
 
     ref = yield PointReq("Angle in degrees, or first reference point",
                          rubber_from=p1, allow_number=True,
-                         choices={"Copy": ["No", "Yes"]})
+                         choices=copy_choices)
     if isinstance(ref, float):
         angle = ref
     else:
@@ -1073,23 +1117,11 @@ def cmd_rotate3d(ctx):
 
         p3 = yield PointReq("Angle, or second reference point",
                             rubber_from=p1, allow_number=True,
-                            preview_fn=_preview)
+                            choices=copy_choices, preview_fn=_preview)
         angle = p3 if isinstance(p3, float) else _angle(p3)
-    copy = ctx.opt("Copy", "No") == "Yes"
-    if held:
-        # As with mirror, nothing to copy: a corner belongs to its curve.
-        _do(ctx, held, objs, lambda s: g.rotate(s, p1, axis, angle),
-            "Rotated", f" by {angle:g} degrees around the picked axis")
-        return
-    for o in objs:
-        rotated = g.rotate(o.shape, p1, axis, angle)
-        if copy:
-            ctx.scene.add_from(rotated, o)
-        else:
-            ctx.scene.replace_shape(o.id, rotated)
-    verb = "Rotated a copy of" if copy else "Rotated"
-    ctx.echo(f"{verb} {len(objs)} object(s) {angle:g} degrees "
-             "around the picked axis.")
+    _do(ctx, held, objs, lambda s: g.rotate(s, p1, axis, angle),
+        "Rotated", f" by {angle:g} degrees around the picked axis",
+        copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
 @command("setpt", aliases=("setpoints",))
@@ -1155,7 +1187,7 @@ def cmd_projecttocplane(ctx):
     ctx.echo(f"Flattened {n} object(s) onto the CPlane.")
 
 
-@command("scale1d", space="any")
+@command("scale1d", space="any", per_run_options=("Copy",))
 def cmd_scale1d(ctx):
     """Stretch along one direction only: type a factor and it stretches
     the way the cursor is pointing, or set the axis with a reference point
@@ -1165,17 +1197,21 @@ def cmd_scale1d(ctx):
     if lv is not None:
         yield from _scale_on_paper(ctx, lv, one_way=True)
         return
+    copy_choices = {"Copy": ["No", "Yes"]}
     held, objs = yield from _what_to_transform(
-        ctx, "Select objects to scale in one direction")
-    base = yield PointReq("Base point")
+        ctx, "Select objects to scale in one direction",
+        choices=copy_choices)
+    base = yield PointReq("Base point", choices=copy_choices)
 
     def _stretch(axis, factor):
         _do(ctx, held, objs,
             lambda s: g.scale_along_axis(s, base, axis, factor),
-            "Scaled", f" by {factor:g} along the axis")
+            "Scaled", f" by {factor:g} along the axis",
+            copy=(ctx.opt("Copy", "No") == "Yes"))
 
     ref = yield PointReq("Scale factor, or first reference point",
-                         rubber_from=base, allow_number=True)
+                         rubber_from=base, allow_number=True,
+                         choices=copy_choices)
     if isinstance(ref, float):
         # The number says how much, never which way. The cursor has been
         # saying which way all along, and where there is no cursor to ask
@@ -1209,7 +1245,7 @@ def cmd_scale1d(ctx):
 
     p2 = yield PointReq("New reference point (or type factor)",
                         rubber_from=base, allow_number=True,
-                        preview_fn=_preview)
+                        choices=copy_choices, preview_fn=_preview)
     factor = _factor(p2)
     if abs(factor) < 1e-9:
         ctx.echo("Zero scale factor — cancelled.")
@@ -1217,7 +1253,7 @@ def cmd_scale1d(ctx):
     _stretch(axis, factor)
 
 
-@command("scale2d", space="any")
+@command("scale2d", space="any", per_run_options=("Copy",))
 def cmd_scale2d(ctx):
     """Scale in the CPlane only (thickness along the CPlane normal is
     kept)."""
@@ -1226,16 +1262,18 @@ def cmd_scale2d(ctx):
     if lv is not None:
         yield from _scale_on_paper(ctx, lv, one_way=False)
         return
+    copy_choices = {"Copy": ["No", "Yes"]}
     held, objs = yield from _what_to_transform(
-        ctx, "Select objects to scale in the CPlane")
-    base = yield PointReq("Base point")
+        ctx, "Select objects to scale in the CPlane", choices=copy_choices)
+    base = yield PointReq("Base point", choices=copy_choices)
     normal = tuple(ctx.cplane.normal)
 
     def _apply(s, f):
         return g.scale_along_axis(g.scale(s, base, f), base, normal, 1.0 / f)
 
     ref = yield PointReq("Scale factor, or first reference point",
-                         rubber_from=base, allow_number=True)
+                         rubber_from=base, allow_number=True,
+                         choices=copy_choices)
     if isinstance(ref, float):
         factor = ref
     else:
@@ -1254,10 +1292,11 @@ def cmd_scale2d(ctx):
 
         p2 = yield PointReq("Second reference point (drag to scale)",
                             rubber_from=base, allow_number=True,
-                            preview_fn=_preview)
+                            choices=copy_choices, preview_fn=_preview)
         factor = _factor(p2)
     if abs(factor) < 1e-9:
         ctx.echo("Zero scale factor — cancelled.")
         return
     _do(ctx, held, objs, lambda s: _apply(s, factor), "Scaled",
-        f" by {factor:g} in the CPlane")
+        f" by {factor:g} in the CPlane",
+        copy=(ctx.opt("Copy", "No") == "Yes"))
