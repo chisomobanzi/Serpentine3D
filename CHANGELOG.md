@@ -17,6 +17,13 @@
   find one curve in a big model, but `show` let go of the pick, as every
   command that changes the model does when it ends. It now hands back what
   was selected when it ran. Contributed by SlapBackers (#200).
+- **Unlock, Unisolate and ShowInDetail leave what was selected selected
+  too, and all four keep a held face or edge.** Locking what is in the way,
+  isolating a few objects or hiding some in a detail, then picking one and
+  bringing the rest back let go of the pick the same way, and `show` still
+  let go of a face or edge held on its own. `unlockall` (`unlock`),
+  `unisolate`, `showindetail` and `show` now hand back whatever was
+  selected or held when they ran.
 
 ## 0.13.2 (2026-11-30)
 

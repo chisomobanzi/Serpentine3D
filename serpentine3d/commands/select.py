@@ -111,6 +111,8 @@ def cmd_isolate(ctx):
 
 @command("unisolate")
 def cmd_unisolate(ctx):
+    # what was picked among the isolated stays picked, as `show` leaves it
+    ctx.keep_selection()
     hidden = getattr(ctx, "_isolated", [])
     n = ctx.scene.update_many((i for i in hidden if ctx.scene.get(i)),
                               visible=True)
