@@ -87,9 +87,9 @@ class Build(NamedTuple):
 BUILDS = {
     "linux-x86_64": Build(
         version="0.1.0", platform="linux-x86_64",
-        sha256="c1f7ce1a8e2d3d9dae893fc315a918f8"
-               "88015cba0e60c47f6cf098a5248f5acf",
-        size=87_119_912, unpacked=209_703_427,
+        sha256="8bf66a5c5ce8948baa17d02db9337f0c"
+               "2df5059bcef49b3c3c0377fc17c347ea",
+        size=91_728_696, unpacked=214_636_009,
         pythons=("3.10", "3.11", "3.12", "3.13", "3.14")),
 }
 

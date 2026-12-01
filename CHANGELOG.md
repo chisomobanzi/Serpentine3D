@@ -5,7 +5,7 @@
 ### Added
 
 - Raytraced display mode: a live path-traced view of the model, powered by
-  Blender's Cycles. Cycles is a separate download (87 MB, Linux on x86-64
+  Blender's Cycles. Cycles is a separate download (92 MB, Linux on x86-64
   for now), offered the first time you pick the mode, and renders on an
   NVIDIA card from the GTX 10 series onwards or on the processor. A
   download that stops picks up where it left off, and only the exact build
