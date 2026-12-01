@@ -111,3 +111,18 @@ def test_tube_on_right_cplane_extrudes_along_x():
 def test_tube_equal_radii_creates_nothing():
     scene = _run_tube(["0,0,0", "10", "10", "20"])
     assert len(scene.all()) == 0
+
+
+def test_tube_has_icon(_qapp):
+    from serpentine3d.ui.icons import command_icon
+
+    icon = command_icon("tube")
+    assert icon is not None and not icon.isNull()
+
+
+def test_tube_in_toolbar_groups():
+    import inspect
+    from serpentine3d.app import MainWindow
+
+    src = inspect.getsource(MainWindow._build_toolbar)
+    assert '("Tube", "tube")' in src
