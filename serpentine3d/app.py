@@ -631,6 +631,9 @@ class MainWindow(QMainWindow):
         for mode in vp.DISPLAY_MODES:
             toggle(mode.capitalize(), vp.display_mode == mode,
                    lambda m=mode: vp.set_display_mode(m))
+        if vp.space == "model":
+            toggle("Anaglyph Stereo", vp.stereo,
+                   lambda: self._toggle_stereo(vp))
         self._action(menu, "Display settings…", None,
                      lambda: self._show_display_settings(vp))
         self._clip_planes_menu(vp, menu)
@@ -656,6 +659,15 @@ class MainWindow(QMainWindow):
         self._action(menu, "Single Viewport", None,
                      lambda: self.run_command("1view"))
         return menu
+
+    def _toggle_stereo(self, vp):
+        """Stereo on or off in `vp`, which need not be the active pane."""
+        vp.stereo = not vp.stereo
+        vp.update()
+        self.statusBar().showMessage(
+            f"Anaglyph stereo {'on' if vp.stereo else 'off'} in this "
+            "viewport. The stereo command sets the separation and colours.",
+            5000)
 
     def _clip_planes_menu(self, vp, menu):
         """Which clipping planes cut this pane, each one a tick to switch
@@ -1125,6 +1137,9 @@ class MainWindow(QMainWindow):
         m_view.addSeparator()
         self._action(m_view, "Toggle Grid", "F7",
                      lambda: self.run_command("grid"))
+        self._action(m_view, "Anaglyph Stereo", None,
+                     lambda: self.run_command("stereo toggle"),
+                     binding="stereo")
 
         m_draft = mb.addMenu("&Drafting")
         self._action(m_draft, "New Layout...", None,

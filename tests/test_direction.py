@@ -366,7 +366,7 @@ def test_arrows_are_the_same_size_on_screen_wherever_they_are(vp):
 def test_the_paint_path_draws_the_arrows(vp):
     import inspect
     from serpentine3d.ui.viewport import Viewport
-    assert "_draw_direction_arrows" in inspect.getsource(Viewport._paint_frame)
+    assert "_draw_direction_arrows" in inspect.getsource(Viewport._paint_model)
     src = inspect.getsource(Viewport._draw_direction_arrows)
     assert "arrow_segments" in src
     assert "direction_arrows" in src

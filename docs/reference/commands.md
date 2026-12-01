@@ -107,6 +107,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `shaded` (`sh`) | Shaded |
 | `snap` | Snap |
 | `spacemouse` (`3dmouse`) | SpaceMouse status, on/off toggle, and a live axis readout for |
+| `stereo` (`anaglyph`) | Red/cyan anaglyph stereo in this pane, for 3D glasses (#132). |
 | `surfaceedges` (`showedges`) | Show or hide the outlines of faces. Curves and text are unaffected. |
 | `technical` (`tech`) | Hidden-line technical display (parallel projection linework). |
 | `tolerance` | Show or set the document's absolute modelling tolerance. |

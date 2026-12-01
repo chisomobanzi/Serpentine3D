@@ -34,6 +34,7 @@ from ..utils.math3d import (ANCHOR_NEAR, normalize,
                             ray_line_parameter, ray_plane, ray_plane_any,
                             ray_triangle_hits)
 from . import gpu_share, theme
+from . import stereo as _stereo
 from .camera import (
     STANDARD_VIEWS,
     Camera,
@@ -1446,6 +1447,11 @@ class Viewport(QOpenGLWidget):
         self.point_space = "model"
         self.last_click_px = None           # pixel of the last object click
         self.frame_aspect = None            # cinema frame guide (e.g. 2.39)
+        # Red/cyan anaglyph stereo in this pane (`stereo` command, #132).
+        # How far apart the eyes stand and how the colours are shared are
+        # the config's, for every pane; see stereo_settings.
+        self.stereo = False
+        self._anaglyph = None               # its GL half, made on first use
         self.grid_snap = bool(config.get("grid_snap")) if config else False
         self.grid_snap_step = (float(config.get("grid_snap_step",
                                                 default=1.0))
@@ -1589,6 +1595,7 @@ class Viewport(QOpenGLWidget):
                                  ctypes.c_void_p(12))
         GL.glBindVertexArray(0)
         self._image_textures = {}
+        self._anaglyph = None               # belonged to the last context
         quad = np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32)
         self._bg_vao = GL.glGenVertexArrays(1)
         GL.glBindVertexArray(self._bg_vao)
@@ -1705,16 +1712,7 @@ class Viewport(QOpenGLWidget):
         GL.glClearColor(*theme.VIEWPORT_BG_BOTTOM, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
 
-        # gradient background
-        GL.glDisable(GL.GL_DEPTH_TEST)
-        self._use(self._bg_prog)
-        GL.glUniform3f(self._uloc(self._bg_prog, "uTop"),
-                       *theme.VIEWPORT_BG_TOP)
-        GL.glUniform3f(self._uloc(self._bg_prog, "uBottom"),
-                       *theme.VIEWPORT_BG_BOTTOM)
-        GL.glBindVertexArray(self._bg_vao)
-        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
-        GL.glEnable(GL.GL_DEPTH_TEST)
+        self._paint_background()
 
         w, h = self.width(), self.height()
 
@@ -1774,6 +1772,33 @@ class Viewport(QOpenGLWidget):
             self._draw_selection_box(w, h)
             return
 
+        if self.stereo:
+            self._paint_anaglyph(w, h, parallel)
+        else:
+            self._paint_model(view, mvp64, mvp, parallel)
+        self._draw_axis_triad(view, w, h)
+        self._draw_frame_guides(w, h)
+        self._draw_selection_box(w, h)
+        self._update_gumball_readout()
+        self._update_draw_readout()
+        self._paint_dots(w, h)
+
+    def _paint_background(self):
+        """The gradient behind everything."""
+        GL.glDisable(GL.GL_DEPTH_TEST)
+        self._use(self._bg_prog)
+        GL.glUniform3f(self._uloc(self._bg_prog, "uTop"),
+                       *theme.VIEWPORT_BG_TOP)
+        GL.glUniform3f(self._uloc(self._bg_prog, "uBottom"),
+                       *theme.VIEWPORT_BG_BOTTOM)
+        GL.glBindVertexArray(self._bg_vao)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        GL.glEnable(GL.GL_DEPTH_TEST)
+
+    def _paint_model(self, view, mvp64, mvp, parallel):
+        """The model and everything that stands in it, for one camera."""
+        if parallel:
+            GL.glEnable(GL.GL_DEPTH_CLAMP)
         if self.grid_visible:
             self._draw_grid(mvp64)
         self._sync_gpu()
@@ -1790,12 +1815,66 @@ class Viewport(QOpenGLWidget):
         if parallel:
             GL.glDepthFunc(GL.GL_LESS)
             GL.glDisable(GL.GL_DEPTH_CLAMP)
-        self._draw_axis_triad(view, w, h)
-        self._draw_frame_guides(w, h)
-        self._draw_selection_box(w, h)
-        self._update_gumball_readout()
-        self._update_draw_readout()
-        self._paint_dots(w, h)
+
+    def stereo_settings(self) -> tuple[float, str]:
+        """(eye separation in percent of the viewing distance, colours).
+
+        Read every frame from a file people can edit by hand, so what it
+        cannot use falls back rather than stop the pane drawing.
+        """
+        cfg = self.config
+        sep = (cfg.get("display", "stereo_separation",
+                       default=_stereo.DEFAULT_SEPARATION)
+               if cfg else _stereo.DEFAULT_SEPARATION)
+        mode = (cfg.get("display", "stereo_colours",
+                        default=_stereo.DEFAULT_MODE)
+                if cfg else _stereo.DEFAULT_MODE)
+        if mode not in _stereo.MODES:
+            mode = _stereo.DEFAULT_MODE
+        try:
+            sep = float(sep)
+        except (TypeError, ValueError):
+            sep = _stereo.DEFAULT_SEPARATION
+        if not math.isfinite(sep):
+            sep = _stereo.DEFAULT_SEPARATION
+        lo, hi = _stereo.SEPARATION_RANGE
+        return min(max(sep, lo), hi), mode
+
+    def _paint_anaglyph(self, w, h, parallel):
+        """The model once per eye, then the two laid over in red and cyan.
+
+        Only the model is drawn twice; the triad, the frame guides and the
+        selection box that follow sit on the screen, so they are drawn once
+        over the result.
+        """
+        if self._anaglyph is None:
+            self._anaglyph = _stereo.Anaglyph(_compile)
+        separation, mode = self.stereo_settings()
+        frame = self.defaultFramebufferObject()
+        _x, _y, pw, ph = (int(v) for v in GL.glGetIntegerv(GL.GL_VIEWPORT))
+        cam = self.camera
+        for eye, side in enumerate((-1, 1)):
+            if eye:
+                self._reset_gl_state()
+                GL.glEnable(GL.GL_BLEND)
+                GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+                GL.glEnable(GL.GL_DEPTH_TEST)
+                GL.glDisable(GL.GL_SCISSOR_TEST)    # clear the whole pane
+                GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
+                self._paint_background()
+            with cam.as_eye(side, separation / 100.0):
+                view = cam.view_matrix()
+                mvp64 = cam.proj_matrix(w, h) @ view
+                self._paint_model(view, mvp64,
+                                  anchored(mvp64, self._frame_anchor),
+                                  parallel)
+            self._anaglyph.keep(eye, frame, pw, ph)
+        self._reset_gl_state()
+        GL.glViewport(0, 0, pw, ph)
+        self._anaglyph.compose(self._bg_vao, mode)
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glEnable(GL.GL_DEPTH_TEST)
 
     def _paint_dots(self, w, h):
         """Annotation dots: screen-space label bubbles over their anchors."""

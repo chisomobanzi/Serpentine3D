@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Added
+
+- **Anaglyph stereo, for red/cyan 3D glasses** (#132). `Stereo` (or
+  *Anaglyph Stereo* in the View menu or a pane's own menu) draws the pane
+  once per eye and lays the two over each other, red for the left eye. The
+  eyes look the same way with their frustums shifted, so the target sits on
+  the screen, nearer parts come out of it and nothing gains a vertical
+  offset; parallel views work too. `Stereo Separation` sets how far apart
+  the eyes stand, as a percentage of the distance to the target (3% to
+  start), and `Stereo Colours` picks Dubois (the default, least ghosting),
+  HalfColour, Colour or Grey. Both are kept between sessions; the lens is
+  `Camera Lens`. It is drawn in software from the ordinary frame, so any
+  graphics card that runs Serpentine can show it. Technical display stays
+  flat.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
