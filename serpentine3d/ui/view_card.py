@@ -54,7 +54,7 @@ _LABEL_WIDTH = 72
 _QSS = (
     "#viewCard { background: #26272b; }"
     "#viewCardHead { background: #2b2c30; border: none;"
-    " border-top: 1px solid #1b1c1f; border-radius: 0; padding: 0 10px;"
+    " border-radius: 0; padding: 0 10px;"
     " text-align: left; }"
     "#viewCardHead:hover { background: #2e2f34; }"
     "#viewCard QToolButton[framed=\"true\"]:checked {"
@@ -255,6 +255,8 @@ class ViewCard(QWidget):
     """The settings of `viewport_source()`, the pane you last clicked."""
 
     openChanged = Signal(bool)
+    moreChanged = Signal(bool)
+    contentChanged = Signal()       # rows shown or hidden: a new height
 
     def __init__(self, viewport_source, parent=None):
         super().__init__(parent)
@@ -534,6 +536,7 @@ class ViewCard(QWidget):
 
     def _apply_more(self):
         self.more_panel.setVisible(self._more)
+        self.moreChanged.emit(self._more)
         self.more_button.setText(("▾  Less" if self._more else "▸  More"))
         self.more_button.setToolTip(
             "" if self._more else "Analysis, isocurves, edges, drawing "
@@ -569,10 +572,16 @@ class ViewCard(QWidget):
         on = self.is_open()
         self.scroll.setVisible(on)
         self.head.set_open(on)
-        self.setSizePolicy(QSizePolicy.Policy.Preferred,
-                           QSizePolicy.Policy.Expanding if on
-                           else QSizePolicy.Policy.Fixed)
+        # folded, no drag can make it more than its line
+        self.setMaximumHeight(16777215 if on else self.head.height())
         self.openChanged.emit(on)
+
+    def natural_height(self) -> int:
+        """As tall as the card needs to show what it shows, unscrolled."""
+        if not self.is_open():
+            return self.head.height()
+        body = self.scroll.widget()
+        return self.head.height() + body.sizeHint().height()
 
     def summary_text(self) -> str:
         return f"{self.head.place.text()} · {self.head.summary.text()}"
@@ -658,7 +667,9 @@ class ViewCard(QWidget):
 
         with QSignalBlocker(self.stereo_box):
             self.stereo_box.setChecked(vp.stereo)
-        self.stereo_more.setVisible(vp.stereo)
+        if self.stereo_more.isHidden() == vp.stereo:
+            self.stereo_more.setVisible(vp.stereo)
+            self.contentChanged.emit()
         sep, colours = vp.stereo_settings()
         with QSignalBlocker(self.sep_box):
             self.sep_box.setValue(sep)

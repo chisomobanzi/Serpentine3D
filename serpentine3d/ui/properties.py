@@ -19,7 +19,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFontComboBox,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QTabBar, QTableWidget,
+    QPushButton, QSpinBox, QSplitter, QStackedWidget, QTabBar, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -1375,14 +1375,32 @@ class PropertiesPanel(QWidget):
         # The pane you last clicked: how it draws, its view, lens and
         # stereo. Open while there is nothing above it to show.
         self.view_card = ViewCard(viewport_source, self)
-        self.view_card.openChanged.connect(self._share_the_height)
+        # It sits at the foot, as tall as it needs: the page above takes
+        # the spare room, under its header, and the line between them can
+        # be dragged. More grows the card upwards.
+        self._card_height = None        # dragged to, or as tall as it needs
+        self._placing = False
+        self.split = QSplitter(Qt.Orientation.Vertical)
+        self.split.setObjectName("propertiesSplit")
+        self.split.setChildrenCollapsible(False)
+        self.split.setHandleWidth(5)
+        self.split.setStyleSheet(
+            f"#propertiesSplit::handle {{ background: {theme.SEAM}; }}"
+            f"#propertiesSplit::handle:hover {{ background: "
+            f"{theme.ACCENT_DIM}; }}")
+        self.split.addWidget(self.pages)
+        self.split.addWidget(self.view_card)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 0)
+        self.split.splitterMoved.connect(self._card_dragged)
+        self.view_card.openChanged.connect(lambda _on: self._place_card())
+        self.view_card.moreChanged.connect(self._fit_card)
+        self.view_card.contentChanged.connect(self._place_card)
 
-        self._column = layout = QVBoxLayout(self)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.pages)
-        layout.addWidget(self.view_card)
-        self._share_the_height(self.view_card.is_open())
+        layout.addWidget(self.split)
 
         # Which subject the user last chose to see, "objects" or "layers";
         # shown() falls back to whatever is live when it is not.
@@ -1761,17 +1779,38 @@ class PropertiesPanel(QWidget):
         finally:
             self._letting_go = False
 
-    def _share_the_height(self, card_open: bool):
-        """An open card takes the room the page doesn't need; folded, it
-        is one line and the page has the rest."""
-        self._column.setStretchFactor(self.pages, 0 if card_open else 1)
-        self._column.setStretchFactor(self.view_card, 1 if card_open else 0)
-        # The page's own stretch makes it want every spare pixel; held to
-        # what it needs, the card gets them.
-        self.pages.setSizePolicy(
-            QSizePolicy.Policy.Preferred,
-            QSizePolicy.Policy.Maximum if card_open
-            else QSizePolicy.Policy.Preferred)
+    def _place_card(self):
+        """The View card at the foot: as tall as it was dragged to, else
+        as it needs, never squeezing the page above under its own least.
+        Folded it is its one line, and its line can't be dragged."""
+        total = self.split.height() - self.split.handleWidth()
+        if total <= 0:
+            return
+        card = self.view_card
+        want = card.natural_height()
+        if card.is_open() and self._card_height is not None:
+            want = self._card_height
+        room = total - self.pages.minimumSizeHint().height()
+        height = max(min(want, room), card.minimumSizeHint().height())
+        self._placing = True
+        try:
+            self.split.setSizes([total - height, height])
+        finally:
+            self._placing = False
+        self.split.handle(1).setEnabled(card.is_open())
+
+    def _fit_card(self):
+        """More opened or closed: as tall as the card now needs."""
+        self._card_height = None
+        self._place_card()
+
+    def _card_dragged(self, _pos, _index):
+        if not self._placing and self.view_card.is_open():
+            self._card_height = self.split.sizes()[1]
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._place_card()
 
     def _sync_subject(self):
         """Show the page for the subject on show, then hold the selection
@@ -1807,6 +1846,7 @@ class PropertiesPanel(QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self._sync_subject()
+        self._place_card()
 
     def hideEvent(self, ev):
         super().hideEvent(ev)

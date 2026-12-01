@@ -129,6 +129,76 @@ def test_stereo_s_separation_shows_once_stereo_is_on(win):
     assert card.sep_box.isVisibleTo(card)
 
 
+# -- at the foot, as tall as it needs, the line above it dragged --
+
+@pytest.fixture
+def shown(win):
+    """The panel on its own at a size, laid out the way a screen shows it."""
+    props = win.properties
+    props.setParent(None)
+    props.resize(300, 900)
+    props.show()
+    QApplication.processEvents()
+    yield props
+    props.hide()
+    props.deleteLater()
+    QApplication.processEvents()
+
+
+def _settle():
+    for _ in range(3):
+        QApplication.processEvents()
+
+
+def test_the_card_sits_at_the_foot_as_tall_as_it_needs(shown):
+    card = shown.view_card
+    assert card.geometry().bottom() == shown.height() - 1
+    assert abs(card.height() - card.natural_height()) <= 2
+    # the spare room is the page's, under "No selection"
+    assert shown.pages.height() > card.height()
+
+
+def _line_at(props):
+    """Where the line above the card is, as moveSplitter counts it."""
+    return props.view_card.y() - props.split.handleWidth()
+
+
+def test_the_line_above_the_card_can_be_dragged(shown):
+    card = shown.view_card
+    before = card.height()
+    shown.split.moveSplitter(_line_at(shown) - 150, 1)
+    _settle()
+    assert card.height() == pytest.approx(before + 150, abs=2)
+    assert card.geometry().bottom() == shown.height() - 1
+
+
+def test_a_dragged_line_stays_where_it_was_left(shown):
+    card = shown.view_card
+    shown.split.moveSplitter(_line_at(shown) - 120, 1)
+    _settle()
+    dragged = card.height()
+    shown.resize(300, 800)
+    _settle()
+    assert card.height() == dragged
+
+
+def test_more_grows_the_card_upwards(shown):
+    card = shown.view_card
+    before = card.height()
+    card.toggle_more()
+    _settle()
+    assert card.height() > before + 100
+    assert card.geometry().bottom() == shown.height() - 1
+
+
+def test_folded_it_is_one_line_at_the_foot(shown, win):
+    _select_something(win)
+    _settle()
+    card = shown.view_card
+    assert card.height() <= card.head.height() + 2
+    assert card.geometry().bottom() == shown.height() - 1
+
+
 # -- it sets the pane you last clicked --
 
 def test_it_follows_the_pane_you_last_clicked(win):
