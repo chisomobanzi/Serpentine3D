@@ -106,3 +106,10 @@ def test_scene_copy_to_layer_returns_the_new_objects(env):
     assert {c.id for c in copies}.isdisjoint(b.id for b in boxes)
     assert all(c.layer_id == walls.id for c in copies)
     assert all(scene.get(b.id).layer_id != walls.id for b in boxes)
+
+
+def test_the_originals_stay_selected_as_after_copy(env):
+    scene, proc, ctx = env
+    boxes = _boxes(scene)
+    _copy_to(proc, boxes, "Copies")
+    assert set(ctx.selection.ids) == {b.id for b in boxes}

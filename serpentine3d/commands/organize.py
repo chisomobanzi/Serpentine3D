@@ -602,6 +602,8 @@ def cmd_copytolayer(ctx):
     if layer is None:
         return
     copies = ctx.scene.copy_to_layer([o.id for o in objs], layer.id)
+    # the originals stay selected, as after Copy and the layer menu's Copy
+    ctx.select_result(objs)
     ctx.echo(f"Copied {len(copies)} object(s) to {layer.name}.")
 
 
