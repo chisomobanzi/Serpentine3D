@@ -34,6 +34,22 @@
   at the end. Scripts and the bridge render through `SerpApi.render` and,
   headless, `Document.render`. `render` used to be another name for
   `rendered`, the display mode.
+- **Anaglyph stereo, for red/cyan 3D glasses** (#132). `Stereo` (or
+  *Anaglyph Stereo* in the View menu or a pane's own menu) draws the pane
+  once per eye and lays the two over each other, red for the left eye. The
+  eyes look the same way with their frustums shifted, so the target sits on
+  the screen, nearer parts come out of it and nothing gains a vertical
+  offset; parallel views work too. `Stereo Separation` sets how far apart
+  the eyes stand, as a percentage of the distance to the target (3% to
+  start), and `Stereo Colours` picks Dubois (the default, least ghosting),
+  HalfColour, Colour or Grey. Both are kept between sessions; the lens is
+  `Camera Lens`. It is drawn in software from the ordinary frame, so any
+  graphics card that runs Serpentine can show it. Technical display stays
+  flat.
+- **The lens and sensor are kept between sessions** (#132). The last ones
+  `Camera Lens` and `Camera Sensor` set are what every pane opens with, and
+  a pane still opens showing as much as it always did, so a long lens
+  doesn't start the app zoomed in.
 
 ### Changed
 
@@ -45,6 +61,76 @@
 
 ### Fixed
 
+- **The delete key on a Mac deletes what is selected** (#210). That key
+  is Backspace to Qt, and only the Delete key (fn+delete there) deleted
+  anything, so Mac users had to type `delete`. Backspace now deletes too,
+  on every system, as in Rhino: from a viewport, or from an empty command
+  line as Delete does. With text typed it still edits the text, and while
+  you type a distance into a gumball drag it takes back a digit. Settings
+  saved before get the key as well, unless Backspace was bound to
+  something else. Contributed by SlapBackers (#211).
+
+## 0.13.3 (2026-12-01)
+
+### Added
+
+- **Sums and mixed units wherever a number is typed.** A length, point,
+  angle or count takes `+ - * /`, brackets, `pi` and `sqrt()`, and a length
+  mixes units: `25/2`, `2cm+5mm`, `3'6"+2"`, `10+5,20/2`, `20/2<90/2`.
+- **Options typed as `name=value`, and remembered.** At a prompt with
+  options, `r=4/2`, `t=No` or `BothSides=Yes` sets one in a step, names and
+  values shortened as far as they stay clear, and at a radius prompt `d=20`
+  or `r=2cm+5mm` answers it. An option opens on the value it was last left
+  on, Diameter or Radius included, for as long as the window (or a script's
+  Document) runs; Move and Copy's Vertical still opens on No. Clicking a
+  number option's chip, such as Fillet's Radius or Curve's Degree, puts
+  `Radius=2` in the command line with the number ready to type over.
+  Contributed by LCmaster (#194).
+- **Offset both ways, with the ends closed.** Offset's BothSides makes a
+  curve on each side at once, and Cap closes the ends of an open curve's
+  offset with a line (Flat) or a half circle (Round), so a centreline
+  becomes a wall outline or a slot in one step. A single straight line
+  offsets now too, on any construction plane. Contributed by LCmaster
+  (#206).
+- **Copy=Yes on Rotate, Scale and Orient.** Rotate, Rotate3D, Scale,
+  Scale1D, Scale2D, ScaleNU, Orient and Orient3Pt take `Copy=Yes` at any
+  prompt: the original stays where it was and the transformed copy is
+  selected, on a sheet too for Rotate and Scale. Copy opens on No every
+  time, as Move's Vertical does, and isn't offered for a held face or edge,
+  which is turned or scaled where it is. Contributed by LCmaster (#205).
+- **Chamfer inside a polyline, and every corner at once.** Chamfer bevels
+  a corner between two segments of one polyline or rectangle, picked by
+  clicking each side of it, with one distance or two (`2,4`); Trim=No adds
+  the bevel and leaves the curves as they were. `chamfercorners` bevels
+  every corner of a polyline in one go. Chamfer has a button beside Fillet,
+  and a solid or a held edge given to it is chamfered as ChamferEdge would.
+  Contributed by LCmaster (#204).
+- **Polygon.** `polygon` (`pg`) draws a regular polygon from its centre,
+  to a corner (Inscribed) or to the middle of a side (Circumscribed), from
+  one side's two ends (Edge), or as a star with a second radius (Star).
+  NumSides opens on the count last used, and it draws on any construction
+  plane and on sheets. It has a button beside Rectangle. Contributed by
+  LCmaster (#203).
+- **A Linux AppImage for 64-bit ARM** (#144, #177):
+  `Serpentine3D-aarch64.AppImage`, for ARM computers running Ubuntu 24.04,
+  Debian 13, Fedora 40 or newer (Qt for Python's ARM build needs glibc
+  2.39), E57 point clouds included. The update check offers the AppImage
+  built for your machine, so neither kind is pointed at the other's.
+
+### Changed
+
+- **Mirror asks about the original with its Copy option.** `Copy=Yes`
+  (the default) keeps the original, `Copy=No` mirrors in place, and it is
+  set while picking, so the mirror line finishes the command instead of a
+  "Keep original?" question after it. A script that still answers that
+  question gets an unused-input error after the mirror is made (#205).
+
+### Fixed
+
+- **Chamfer between two curves keeps the sides you clicked.** Lines that
+  stop short of their corner are carried to it first, as Fillet does, and
+  crossing lines keep the arms clicked instead of their far ends as well
+  (#204).
 - **Show leaves what was selected selected** (#199). Hiding something to
   get at what is behind it, picking that, then running `show` is how you
   find one curve in a big model, but `show` let go of the pick, as every

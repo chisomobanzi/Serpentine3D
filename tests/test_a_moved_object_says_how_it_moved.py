@@ -242,7 +242,7 @@ def _run(env, name, *answers):
     ("scalenu", [(0, 0, 0), 2, 3, 0.5]),
     ("scale1d", [(0, 0, 0), 2]),
     ("scale2d", [(0, 0, 0), 2]),
-    ("mirror", [(0, 0, 0), (1, 1, 0), "No"]),
+    ("mirror", ["c=No", (0, 0, 0), (1, 1, 0)]),
     ("rotate3d", [(0, 0, 0), (1, 0, 0), 60]),
 ])
 def test_a_transform_command_says_how(env, name, answers):

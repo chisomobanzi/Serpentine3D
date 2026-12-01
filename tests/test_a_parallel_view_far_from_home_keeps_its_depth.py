@@ -92,7 +92,10 @@ def test_with_nothing_drawn_the_slab_wraps_the_grid():
 def test_the_frame_clamps_depth_before_the_grid_in_a_parallel_view():
     # The frame itself cannot be drawn offscreen; the GL tests below do it
     # where there is a display, and this keeps CI honest meanwhile.
-    src = inspect.getsource(vp_mod.Viewport._paint_frame)
+    # The model is drawn by _paint_model, once a frame or once per eye in
+    # anaglyph stereo, and an eye starts from a reset state, so the clamp
+    # is switched on there as well as in the frame.
+    src = inspect.getsource(vp_mod.Viewport._paint_model)
     assert "glEnable(GL.GL_DEPTH_CLAMP)" in src
     assert (src.index("glEnable(GL.GL_DEPTH_CLAMP)")
             < src.index("self._draw_grid("))

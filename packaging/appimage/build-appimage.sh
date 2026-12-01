@@ -3,7 +3,9 @@
 #
 #   ./packaging/appimage/build-appimage.sh
 #
-# Produces Serpentine3D-x86_64.AppImage in packaging/appimage/dist.
+# Produces Serpentine3D-<arch>.AppImage in packaging/appimage/dist, for the
+# machine it runs on: x86_64 here, aarch64 on GitHub's ARM runner
+# (.github/workflows/build-linux-arm64.yml).
 # Needs network access (PyPI wheels + a relocatable CPython runtime)
 # and a few GB of scratch space. FUSE is not required to build.
 set -euo pipefail
@@ -12,6 +14,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 DIST="$HERE/dist"
 PYVER="${SERP3D_APPIMAGE_PYTHON:-3.12}"
+ARCH="$(uname -m)"
+# The oldest glibc every locked wheel runs on, which is the oldest the
+# AppImage runs on: PySide6 publishes x86_64 wheels for glibc 2.34 but
+# aarch64 ones only for 2.39 (Ubuntu 24.04, Debian 13, Fedora 40).
+case "$ARCH" in
+    x86_64)  GLIBC_TAG="manylinux_2_34" ;;
+    aarch64) GLIBC_TAG="manylinux_2_39" ;;
+    *) echo "ERROR: no AppImage recipe for $ARCH" >&2; exit 1 ;;
+esac
 
 # recipe directory: its basename is the fallback app name; the .desktop
 # Name= field (Serpentine3D) names the final AppImage.
@@ -54,8 +65,7 @@ printf 'serpentine3d@file://%s\n' "$ROOT" > "$RECIPE/requirements.txt"
 # whatever PyPI has newest that day: the AppImage once shipped Qt 6.12 while
 # CI still ran 6.11, and a dock bug only Qt 6.12 had could not be reproduced
 # anywhere else. The lock is resolved for this one target (CPython $PYVER on
-# x86_64 Linux, glibc 2.34 as PySide6's wheels need), which settles every
-# marker. It goes to pip as a constraints file rather than as requirements:
+# this machine's Linux, at the glibc above), which settles every marker. It goes to pip as a constraints file rather than as requirements:
 # python-appimage installs requirement lines one at a time, so pins listed
 # there arrive after our package has already pulled in the newest of
 # everything, and pip refuses the downgrades. A constraint holds at every
@@ -66,7 +76,7 @@ if command -v uv > /dev/null 2>&1; then
     ( cd "$ROOT" && uv export --frozen --no-dev --no-hashes --no-emit-project \
         --no-annotate --no-header ) > "$PINS/locked.txt"
     uv pip compile "$PINS/locked.txt" --python-version "$PYVER" \
-        --python-platform x86_64-manylinux_2_34 --no-deps --no-header \
+        --python-platform "$ARCH-$GLIBC_TAG" --no-deps --no-header \
         --no-annotate -q -o "$PINS/pinned.txt"
     export PIP_CONSTRAINT="$PINS/pinned.txt"
     echo "Pinned to uv.lock: $(wc -l < "$PINS/pinned.txt") packages"

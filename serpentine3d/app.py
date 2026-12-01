@@ -634,6 +634,9 @@ class MainWindow(QMainWindow):
         for mode in vp.DISPLAY_MODES:
             toggle(mode.capitalize(), vp.display_mode == mode,
                    lambda m=mode: vp.set_display_mode(m))
+        if vp.space == "model":
+            toggle("Anaglyph Stereo", vp.stereo,
+                   lambda: self._toggle_stereo(vp))
         self._action(menu, "Display settings…", None,
                      lambda: self._show_display_settings(vp))
         self._clip_planes_menu(vp, menu)
@@ -659,6 +662,15 @@ class MainWindow(QMainWindow):
         self._action(menu, "Single Viewport", None,
                      lambda: self.run_command("1view"))
         return menu
+
+    def _toggle_stereo(self, vp):
+        """Stereo on or off in `vp`, which need not be the active pane."""
+        vp.stereo = not vp.stereo
+        vp.update()
+        self.statusBar().showMessage(
+            f"Anaglyph stereo {'on' if vp.stereo else 'off'} in this "
+            "viewport. The stereo command sets the separation and colours.",
+            5000)
 
     def _clip_planes_menu(self, vp, menu):
         """Which clipping planes cut this pane, each one a tick to switch
@@ -1036,7 +1048,8 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         groups = [
             [("Line", "line"), ("Polyline", "polyline"), ("Curve", "curve"),
-             ("Circle", "circle"), ("Arc", "arc"), ("Rectangle", "rectangle")],
+             ("Circle", "circle"), ("Arc", "arc"), ("Rectangle", "rectangle"),
+             ("Polygon", "polygon")],
             [("Extrude", "extrude"), ("Revolve", "revolve"),
              ("Loft", "loft"), ("Planar surface", "planarsrf"),
              ("Sweep 1 rail", "sweep1"), ("Sweep 2 rails", "sweep2")],
@@ -1048,7 +1061,7 @@ class MainWindow(QMainWindow):
              ("Boolean difference", "booleandifference"),
              ("Boolean intersection", "booleanintersection")],
             [("Trim", "trim"), ("Split", "split"), ("Offset", "offset"),
-             ("Fillet", "fillet")],
+             ("Fillet", "fillet"), ("Chamfer", "chamfer")],
             [("Join", "join"), ("Explode", "explode"),
              ("Control points", "pointson"), ("Delete", "delete")],
         ]
@@ -1160,6 +1173,9 @@ class MainWindow(QMainWindow):
         m_view.addSeparator()
         self._action(m_view, "Toggle Grid", "F7",
                      lambda: self.run_command("grid"))
+        self._action(m_view, "Anaglyph Stereo", None,
+                     lambda: self.run_command("stereo toggle"),
+                     binding="stereo")
 
         m_draft = mb.addMenu("&Drafting")
         self._action(m_draft, "New Layout...", None,
@@ -1309,6 +1325,10 @@ class MainWindow(QMainWindow):
         self.command_line.submit_input()
 
     def _on_option_chip(self, name: str):
+        if self.processor.is_value_option(name):
+            current = dict(self.processor.option_chips()).get(name, "")
+            self.command_line.prefill_option(name, current)
+            return
         self.processor.set_option(name)
         self._live_preview(self.command_line.input.text(), use_cursor=True)
         self.command_line.focus()
@@ -1867,7 +1887,9 @@ class MainWindow(QMainWindow):
             self._last_cursor_world = point
             tc = self._typed_constraint(cursor=point)
             if tc is not None:
-                self.command_line.take_input()
+                from .commands.typed_measure import commit_radial_assignment
+                text = self.command_line.take_input().strip()
+                commit_radial_assignment(self.processor.request, text, self.ctx)
                 if isinstance(tc.commit_value, tuple):
                     self.ctx.last_point = tc.commit_value
                 self.processor.provide(tc.commit_value)
@@ -3102,7 +3124,8 @@ class MainWindow(QMainWindow):
         from .utils.updates import check_for_update
 
         def worker():
-            rel = check_for_update(__version__, platform.system())
+            rel = check_for_update(__version__, platform.system(),
+                                   machine=platform.machine())
             if rel:
                 self.updateAvailable.emit(rel)
 
@@ -3137,7 +3160,7 @@ class MainWindow(QMainWindow):
         from . import __version__
         from .utils.updates import check_for_update
         rel = self._pending_update or check_for_update(
-            __version__, platform.system())
+            __version__, platform.system(), machine=platform.machine())
         self._show_update_result(rel)
 
     def _show_update_result(self, rel):

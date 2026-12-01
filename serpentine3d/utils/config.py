@@ -36,6 +36,8 @@ DEFAULT_SHORTCUTS = {
     "Ctrl+C": "clipboardcopy",
     "Ctrl+V": "clipboardpaste",
     "Delete": "delete",
+    # the key marked delete on a Mac keyboard, and Rhino's habit everywhere
+    "Backspace": "delete",
     "Ctrl+A": "selall",
     "F10": "pointson",
     "F11": "pointsoff",
@@ -67,7 +69,11 @@ DEFAULT_SHORTCUTS = {
     "End": "redoview",
     "Ctrl+Shift+E": "zoomextents",
 }
-SHORTCUT_DEFAULTS_VERSION = 1
+SHORTCUT_DEFAULTS_VERSION = 2
+# The factory keys each version after the first added. Settings saved
+# since then already hold every other factory key the user kept, so an
+# upgrade brings in only these, and one the user took out stays out.
+SHORTCUTS_ADDED_IN = {2: ("Backspace",)}
 
 DEFAULTS = {
     "mouse": {
@@ -149,14 +155,18 @@ class Config:
             return
         _merge(self.data, stored)
         shortcuts = stored.get("shortcuts", {}) or {}
-        if stored.get("shortcut_defaults_version", 0) < SHORTCUT_DEFAULTS_VERSION:
+        version = stored.get("shortcut_defaults_version", 0)
+        if version < SHORTCUT_DEFAULTS_VERSION:
             # Upgrade once, preserving Qt-equivalent custom bindings. The
             # version makes subsequent saves authoritative, so deleting a
             # factory shortcut does not bring it back on the next launch.
             from PySide6.QtGui import QKeySequence
             custom_keys = {QKeySequence(key).toString() for key in shortcuts}
+            new_keys = DEFAULT_SHORTCUTS if version < 1 else [
+                key for v in range(version + 1, SHORTCUT_DEFAULTS_VERSION + 1)
+                for key in SHORTCUTS_ADDED_IN.get(v, ())]
             self.data["shortcuts"] = {
-                key: command for key, command in DEFAULT_SHORTCUTS.items()
+                key: DEFAULT_SHORTCUTS[key] for key in new_keys
                 if QKeySequence(key).toString() not in custom_keys
             }
             self.data["shortcuts"].update(shortcuts)
@@ -217,7 +227,7 @@ def _merge(base: dict, override: dict):
 RHINO_COMMAND_MAP = {
     "line": "line", "polyline": "polyline", "interpcrv": "interpcrv",
     "curve": "curve", "circle": "circle", "arc": "arc",
-    "ellipse": "ellipse", "rectangle": "rectangle",
+    "ellipse": "ellipse", "rectangle": "rectangle", "polygon": "polygon",
     "extrudecrv": "extrude", "extrudesrf": "extrude", "extrude": "extrude",
     "revolve": "revolve", "loft": "loft", "sweep1": "sweep1",
     "sweep2": "sweep2", "planarsrf": "planarsrf", "box": "box",
@@ -228,7 +238,9 @@ RHINO_COMMAND_MAP = {
     "booleanunion": "booleanunion", "booleandifference": "booleandifference",
     "booleanintersection": "booleanintersection", "trim": "trim",
     "split": "split", "join": "join", "explode": "explode",
-    "offset": "offset", "fillet": "fillet", "rebuild": "rebuild",
+    "offset": "offset", "fillet": "fillet", "filletcorners": "filletcorners",
+    "chamfer": "chamfer", "chamfercorners": "chamfercorners",
+    "rebuild": "rebuild",
     "delete": "delete", "hide": "hide", "show": "show", "undo": "undo",
     "redo": "redo", "zoomextents": "zoomextents", "zea": "zoomextents",
     "pointson": "pointson", "pointsoff": "pointsoff", "distance": "distance",

@@ -70,6 +70,21 @@ def _rect(p):
     p.drawRect(QRectF(4, 6, 14, 10))
 
 
+def _polygon(p):
+    import math
+    path = QPainterPath()
+    for i in range(6):
+        ang = math.radians(60 * i)
+        x = 11.0 + 7.2 * math.cos(ang)
+        y = 11.0 + 7.2 * math.sin(ang)
+        if i == 0:
+            path.moveTo(x, y)
+        else:
+            path.lineTo(x, y)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
 def _extrude(p):
     p.drawRect(QRectF(5, 12, 12, 6))
     p.drawLine(11, 10, 11, 3)
@@ -313,6 +328,17 @@ def _fillet(p):
     p.restore()
 
 
+def _chamfer(p):
+    p.drawLine(4, 18, 4, 9)
+    p.drawLine(9, 4, 18, 4)
+    p.save()
+    pen = QPen(_ACCENT, 1.7)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.drawLine(4, 9, 9, 4)
+    p.restore()
+
+
 def _explode(p):
     for dx, dy in _SPOKES:
         p.drawLine(QPointF(11 + 4.2 * dx, 11 + 4.2 * dy),
@@ -351,14 +377,14 @@ def _text(p):
 
 _DRAWERS = {
     "line": _line, "polyline": _polyline, "curve": _curve, "circle": _circle,
-    "arc": _arc, "rectangle": _rect, "text": _text, "extrude": _extrude, "revolve": _revolve,
+    "arc": _arc, "rectangle": _rect, "polygon": _polygon, "text": _text, "extrude": _extrude, "revolve": _revolve,
     "loft": _loft, "planarsrf": _planar, "sweep1": _sweep1, "sweep2": _sweep2,
     "box": _box, "sphere": _sphere, "cylinder": _cylinder, "torus": _torus,
     "move": _move, "copy": _copy, "rotate": _rotate, "scale": _scale,
     "mirror": _mirror, "booleanunion": _union,
     "booleandifference": _difference, "booleanintersection": _intersection,
     "join": _join, "delete": _delete, "trim": _trim, "split": _split,
-    "offset": _offset, "fillet": _fillet, "explode": _explode,
+    "offset": _offset, "fillet": _fillet, "chamfer": _chamfer, "explode": _explode,
     "pointson": _points,
 }
 

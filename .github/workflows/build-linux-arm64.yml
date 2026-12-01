@@ -1,0 +1,111 @@
+name: Build Linux ARM64 AppImage
+
+# The x86_64 AppImage is built by hand at release time; this one has no ARM
+# machine to be built on but GitHub's. It also runs on pull requests that
+# change the packaging or the dependencies, which are what break it.
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - ".github/workflows/build-linux-arm64.yml"
+      - "packaging/appimage/**"
+      - "pyproject.toml"
+      - "uv.lock"
+
+permissions:
+  contents: write
+
+env:
+  # Qt for Python, the kernel and the readers, from the system: the same
+  # set the x86_64 tests install, plus Xerces-C for the E57 reader
+  SYSTEM_LIBS: >-
+    libgl1 libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0
+    libxcb-keysyms1 libxcb-shape0 libxcb-render-util0 libxcb-xinerama0
+    libxcb-cursor0 libfontconfig1 libdbus-1-3 libxerces-c-dev
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $SYSTEM_LIBS patchelf
+      - name: Build the E57 reader for aarch64
+        # PyPI has no aarch64 wheel of pye57. Build the locked version from
+        # source against Xerces-C, then have auditwheel copy Xerces-C into
+        # the wheel, so the AppImage carries it rather than asking for it.
+        run: |
+          version=$(uv export --frozen --no-dev --no-hashes --no-emit-project \
+              --no-annotate --no-header | grep -i '^pye57==' | cut -d= -f3)
+          echo "pye57 $version"
+          python -m pip install --upgrade pip auditwheel
+          python -m pip wheel --no-deps --no-binary pye57 \
+              "pye57==$version" -w wheels-raw
+          auditwheel repair --plat manylinux_2_39_aarch64 -w wheels \
+              wheels-raw/pye57-*.whl
+          ls -l wheels
+      - name: Build the AppImage
+        env:
+          PIP_FIND_LINKS: ${{ github.workspace }}/wheels
+        run: packaging/appimage/build-appimage.sh
+      - name: Self-test and smoke test the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          app="$GITHUB_WORKSPACE/packaging/appimage/dist/Serpentine3D-aarch64.AppImage"
+          rm -f /tmp/serp3d-selftest.txt
+          "$app" --selftest
+          grep -q "SELFTEST OK" /tmp/serp3d-selftest.txt
+          ( cd "$RUNNER_TEMP" && "$app" --appimage-extract > /dev/null )
+          "$RUNNER_TEMP/squashfs-root/usr/bin/python3.12" -I \
+              packaging/appimage/packaged_smoke.py
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Serpentine3D-aarch64.AppImage
+          path: packaging/appimage/dist/Serpentine3D-aarch64.AppImage
+          if-no-files-found: error
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.event.release.tag_name }}"
+          assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          if grep -Fxq "Serpentine3D-aarch64.AppImage" <<< "$assets"; then
+            echo 'Keeping the AppImage already in the release.'
+          else
+            gh release upload "$tag" \
+                packaging/appimage/dist/Serpentine3D-aarch64.AppImage
+          fi
+
+  tests:
+    # the whole suite on ARM, where the kernel's floating point and Qt's
+    # aarch64 build are not the ones CI runs everything else on
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $SYSTEM_LIBS
+      - uses: astral-sh/setup-uv@v5
+      - name: Install
+        # pye57 builds from source here, against the Xerces-C above
+        run: uv sync --extra dev --locked --python 3.12
+      - name: Unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run pytest tests/ -q --ignore=tests/e2e_dod.py
