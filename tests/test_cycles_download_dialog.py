@@ -36,6 +36,11 @@ def _dialog(install):
     return CyclesDownloadDialog(build=BUILD, install=install)
 
 
+def _fits(d):
+    """As tall as its text needs at its width: nothing squeezed, no gap."""
+    return d.height() == d.layout().totalHeightForWidth(d.width())
+
+
 def test_it_says_what_the_download_is_before_fetching(_qapp):
     calls: list = []
     d = _dialog(lambda **kw: calls.append(kw))
@@ -46,6 +51,7 @@ def test_it_says_what_the_download_is_before_fetching(_qapp):
         assert "serpcycles 0.1.0" in text and "Apache-2.0" in text
         assert d.go.text() == "Download" and not d.go.isHidden()
         assert d.bar.isHidden() and d.stop.isHidden()
+        assert _fits(d)
         assert calls == []
     finally:
         d.deleteLater()
@@ -70,6 +76,7 @@ def test_it_fetches_says_how_far_and_says_installed(_qapp):
                      in d.note.text())
         assert d.go.isHidden() and not d.stop.isHidden()
         assert d.bar.value() == 500
+        assert _fits(d)
         go_on.set()
         assert _pump(lambda: got)
         assert got == [PREFIX]
@@ -91,6 +98,7 @@ def test_cancel_stops_it_and_says_what_is_kept(_qapp):
         assert _pump(lambda: not d.go.isHidden())
         assert "12 MB" in d.note.text() and "kept" in d.note.text()
         assert d.go.text() == "Download"
+        assert _fits(d)
     finally:
         d.deleteLater()
 

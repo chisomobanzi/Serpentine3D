@@ -113,7 +113,7 @@ class CyclesDownloadDialog(QDialog):
         self.go.setFocus()
         self.note.setText(note)
         self.note.setVisible(bool(note))
-        self.adjustSize()
+        self._fit()
 
     def _show_fetching(self):
         self.later.hide()
@@ -123,9 +123,15 @@ class CyclesDownloadDialog(QDialog):
         self.bar.show()
         self.note.setText("Starting the download")
         self.note.show()
-        # Word-wrapped labels leave the layout's minimum height short, so
-        # the dialog grows by hand when the bar and the note come in.
-        self.adjustSize()
+        self._fit()
+
+    def _fit(self):
+        """Exactly as tall as the text needs at the dialog's width, as the
+        bar and the note come and go. (adjustSize measures word-wrapped
+        labels at a narrower width than the dialog's and comes out tall;
+        the layout alone lets them squeeze.)"""
+        self.resize(self.width(),
+                    self.layout().totalHeightForWidth(self.width()))
 
     @property
     def fetching(self) -> bool:
