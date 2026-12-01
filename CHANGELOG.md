@@ -16,12 +16,18 @@
   number option's chip, such as Fillet's Radius or Curve's Degree, puts
   `Radius=2` in the command line with the number ready to type over.
   Contributed by LCmaster (#194).
+- **Offset both ways, with the ends closed.** Offset's BothSides makes a
+  curve on each side at once, and Cap closes the ends of an open curve's
+  offset with a line (Flat) or a half circle (Round), so a centreline
+  becomes a wall outline or a slot in one step. A single straight line
+  offsets now too, on any construction plane. Contributed by LCmaster
+  (#206).
 - **Copy=Yes on Rotate, Scale and Orient.** Rotate, Rotate3D, Scale,
   Scale1D, Scale2D, ScaleNU, Orient and Orient3Pt take `Copy=Yes` at any
   prompt: the original stays where it was and the transformed copy is
-  selected, on a sheet too for Rotate and Scale. Copy opens on No every time, as
-  Move's Vertical does, and isn't offered for a held face or edge, which is
-  turned or scaled where it is. Contributed by LCmaster (#205).
+  selected, on a sheet too for Rotate and Scale. Copy opens on No every
+  time, as Move's Vertical does, and isn't offered for a held face or edge,
+  which is turned or scaled where it is. Contributed by LCmaster (#205).
 
 ### Changed
 

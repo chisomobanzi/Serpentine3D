@@ -175,7 +175,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `join` (`j`) | Join |
 | `layer` | Layer |
 | `material` (`mat`) | Assign a look (metallic/roughness/opacity) for rendered display |
-| `offset` | Offset |
+| `offset` | Offset a planar curve (`BothSides=No/Yes`, `Cap=None/Flat/Round`). |
 | `plugins` | List loaded plugins and where they came from. |
 | `rebuild` | Rebuild |
 | `recordhistory` (`history`) | Toggle record history: loft/extrude/revolve outputs rebuild when |
