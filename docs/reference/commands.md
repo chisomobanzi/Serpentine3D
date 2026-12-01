@@ -251,6 +251,8 @@ Commands that need a file open a filtered chooser by default. Append
 |---|---|
 | `invert` (`selinv`) | Invert |
 | `isolate` | Isolate |
+| `selclosedcrv` (`selclosedcurves`) | Select every closed curve. |
+| `selcolor` | Select objects with the same display colour as the picked object(s). |
 | `selcrv` (`selcurves`) | Selcrv |
 | `seldup` | Select later duplicates of identical, identically-placed objects. |
 | `selfilter` (`selectionfilter`) | Restrict viewport picking to one kind of object (Off = anything). |
@@ -259,6 +261,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `sellast` | Sellast |
 | `sellayer` | Sellayer |
 | `selname` | Select objects whose name contains the given text. |
+| `selopencrv` (`selopencurves`) | Select every open curve. |
 | `selpointcloud` (`selpc`, `selpointclouds`) | Selpointcloud |
 | `selprev` | Restore the previous selection. |
 | `selpt` (`selpoints`) | Selpt |

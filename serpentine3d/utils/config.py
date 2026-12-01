@@ -246,6 +246,8 @@ RHINO_COMMAND_MAP = {
     "pointson": "pointson", "pointsoff": "pointsoff", "distance": "distance",
     "length": "length", "area": "area", "volume": "volume",
     "selall": "selall", "selnone": "selnone", "selcrv": "selcrv",
+    "selclosedcrv": "selclosedcrv", "selopencrv": "selopencrv",
+    "selcolor": "selcolor",
     "selsrf": "selsrf", "selsolid": "selsolid", "sellast": "sellast",
     "invert": "invert", "isolate": "isolate", "unisolate": "unisolate",
     "top": "top", "front": "front", "right": "right",
