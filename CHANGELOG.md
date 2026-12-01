@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.13.3 (2026-12-01)
+
 ### Added
 
 - **Sums and mixed units wherever a number is typed.** A length, point,
@@ -54,11 +64,6 @@
   set while picking, so the mirror line finishes the command instead of a
   "Keep original?" question after it. A script that still answers that
   question gets an unused-input error after the mirror is made (#205).
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
 
 ### Fixed
 
