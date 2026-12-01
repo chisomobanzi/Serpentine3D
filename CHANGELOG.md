@@ -24,11 +24,13 @@
   its display mode, drawn as you would see it, the view it looks from, its
   lens and stereo, and under More the rest (analysis, isocurves and edges,
   drawing plane and grid, lens presets, sensor, frame guide, how far apart
-  the stereo eyes stand). It is open while nothing is selected, where
-  Properties had only greyed-out fields to show, and one line saying what
-  the pane is set to while something is; its header opens or folds it. It
-  changes the pane without ending the command you are in. Each pane's
-  title now gives its lens, and says when it is in stereo.
+  the stereo eyes stand). It sits at the foot under a line you can drag,
+  and its header folds it to one line saying what the pane is set to; it
+  stays as you left it whether or not anything is selected. With nothing
+  selected Properties no longer shows greyed-out fields. It changes the
+  pane without ending the command you are in, and replaces the Display
+  settings window the pane menu used to open. Each pane's title now gives
+  its lens, and says when it is in stereo.
 
 ### Changed
 

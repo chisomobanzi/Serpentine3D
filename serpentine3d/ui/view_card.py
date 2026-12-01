@@ -3,10 +3,9 @@
 How the pane you last clicked draws, where it looks from, its lens and its
 stereo, in one place. They were spread over the pane's title menu, a
 Display settings window and commands, and the lens and stereo were
-commands only. The card is open while nothing is selected, where the panel
-had only greyed-out fields to show, and one line while something is, so
-the selection keeps the room; its header opens or folds it either way, and
-that choice holds for the session.
+commands only. Its header folds it to one line and opens it again, and it
+stays as left whether or not anything is selected: opening and folding by
+itself with the selection undid the fold you had just made.
 
 It sets the pane directly, as the title menu does, rather than through a
 command: a command ends the one in progress, and changing how a pane draws
@@ -262,10 +261,7 @@ class ViewCard(QWidget):
         super().__init__(parent)
         self._source = viewport_source
         self._loading = False
-        self._has_subject = False
-        # Open with nothing selected, folded with something, until the
-        # header says otherwise for that case.
-        self._open_for = {False: True, True: False}
+        self._open = True
         self._echo = ""
         self._watched: set[int] = set()
         self.setObjectName("viewCard")
@@ -555,18 +551,11 @@ class ViewCard(QWidget):
         return vp
 
     def is_open(self) -> bool:
-        return self._open_for[self._has_subject]
+        return self._open
 
     def toggle(self):
-        self._open_for[self._has_subject] = not self.is_open()
+        self._open = not self._open
         self._apply_open()
-
-    def sync(self, has_subject: bool):
-        """Properties says whether it has something to show above."""
-        if bool(has_subject) != self._has_subject:
-            self._has_subject = bool(has_subject)
-            self._apply_open()
-        self.refresh()
 
     def _apply_open(self):
         on = self.is_open()

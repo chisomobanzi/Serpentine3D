@@ -3,10 +3,11 @@
 How a pane draws, where it looks from, its lens and its stereo were spread
 over a title menu, a Display settings window and commands, and the lens
 and stereo had no control at all. The card puts them in one place, for the
-pane you last clicked: open while nothing is selected, where Properties
-had only greyed-out fields to show, and folded to one line while something
-is, so the selection keeps the room. Each pane's title also says what it
-is set to, so four panes can be read at a glance.
+pane you last clicked, at the foot of Properties. Open or folded to one
+line is yours to say and stays as you left it, whether or not anything is
+selected: it opened by itself on letting go of a selection, undoing the
+fold you had just made. Each pane's title also says what it is set to, so
+four panes can be read at a glance.
 
 The card sets the pane directly rather than through a command, so changing
 the display mode in the middle of drawing a curve doesn't end the curve.
@@ -57,24 +58,37 @@ def test_the_card_is_part_of_properties_not_a_dock_of_its_own(win):
                    if win.dockWidgetArea(d) != 0)
 
 
-def test_it_is_open_while_nothing_is_selected(win):
+def test_it_starts_open(win):
+    assert _card(win).is_open()
+    _select_something(win)
     assert _card(win).is_open()
 
 
-def test_it_folds_to_one_line_while_something_is_selected(win):
+def test_folded_it_stays_folded_when_the_selection_changes(win):
+    card = _card(win)
     _select_something(win)
-    assert not _card(win).is_open()
+    card.toggle()
     win.selection.clear()
     QApplication.processEvents()
-    assert _card(win).is_open()
-
-
-def test_opening_it_with_something_selected_is_remembered(win):
+    assert not card.is_open()
     _select_something(win)
-    _card(win).toggle()
+    assert not card.is_open()
+
+
+def test_opened_it_stays_open_when_the_selection_changes(win):
+    card = _card(win)
+    card.toggle()
+    card.toggle()
+    _select_something(win)
     win.selection.clear()
-    _select_something(win)
-    assert _card(win).is_open()
+    QApplication.processEvents()
+    assert card.is_open()
+
+
+def test_the_pane_menu_no_longer_opens_a_display_window(win):
+    menu = win._viewport_menu(win.viewport)
+    texts = [a.text().replace("&", "") for a in menu.actions()]
+    assert not any(t.startswith("Display settings") for t in texts)
 
 
 def test_the_folded_line_says_what_the_pane_is_set_to(win):
@@ -193,6 +207,7 @@ def test_more_grows_the_card_upwards(shown):
 
 def test_folded_it_is_one_line_at_the_foot(shown, win):
     _select_something(win)
+    shown.view_card.toggle()
     _settle()
     card = shown.view_card
     assert card.height() <= card.head.height() + 2

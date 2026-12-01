@@ -1828,14 +1828,13 @@ class PropertiesPanel(QWidget):
         live = self.subjects()
         # Text placing model text shows its lettering and plane here before
         # there is anything selected, so that counts as something to show.
-        has_subject = bool(live) or self._model_text_command_active
         self._form_box.setVisible("objects" in live
                                   or self._model_text_command_active)
         # the page is now as tall as what it shows, which the column has
         # to hear about before it shares the height out again
         self.object_page.updateGeometry()
         self.pages.updateGeometry()
-        self.view_card.sync(has_subject)
+        self.view_card.refresh()
         self.subjectsChanged.emit()
         # Only while the panel can be seen: with Properties closed nothing
         # on screen says why the selection went dim.

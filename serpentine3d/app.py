@@ -29,7 +29,6 @@ from .core.selection import SelectionManager
 from .ui import theme
 from .ui.command_line import CommandLine
 from .ui.dialogs import untether
-from .ui.display_panel import DisplaySettingsDialog
 from .ui.layers_panel import LayersPanel
 from .ui.properties import PropertiesPanel, SubjectTitleBar
 from .ui.dock_title import TabbedTitleBar
@@ -213,11 +212,6 @@ class MainWindow(QMainWindow):
         self.properties.follow_sheets(self.sheets_panel)
         self._prop_dock.setTitleBarWidget(
             SubjectTitleBar(self.properties, self._prop_dock))
-
-        # Display controls belong to the viewport title menu. Create their
-        # modeless window only when requested, leaving this column for
-        # Properties and Layers.
-        self._display_settings = None
 
         # The panels a field's Enter must stay in, and whose splitter the
         # user drags: see eventFilter.
@@ -635,8 +629,6 @@ class MainWindow(QMainWindow):
         if vp.space == "model":
             toggle("Anaglyph Stereo", vp.stereo,
                    lambda: self._toggle_stereo(vp))
-        self._action(menu, "Display settings…", None,
-                     lambda: self._show_display_settings(vp))
         self._clip_planes_menu(vp, menu)
         if self.scene.layouts:
             # A space tab swaps the whole arrangement, but a space is still
@@ -731,26 +723,6 @@ class MainWindow(QMainWindow):
         return clipping.switch(
             self.scene, plane_id, view, on,
             before=lambda: self.history.checkpoint("clipping plane views"))
-
-    def _show_display_settings(self, vp):
-        """Open one set of controls for the pane whose menu was used."""
-        dialog = self._display_settings
-        if dialog is not None and dialog.viewport is not vp:
-            dialog.close()
-            dialog = None
-        if dialog is None:
-            dialog = DisplaySettingsDialog(vp, self)
-            self._display_settings = dialog
-
-            def forget(_result):
-                if self._display_settings is dialog:
-                    self._display_settings = None
-
-            dialog.finished.connect(forget)
-        dialog.panel.refresh()
-        dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
 
     def _wire_viewport(self, vp):
         # Object snaps belong to the drawing, including while a command moves
