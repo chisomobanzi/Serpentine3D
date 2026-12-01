@@ -29,6 +29,17 @@
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
 
+### Fixed
+
+- **The delete key on a Mac deletes what is selected** (#210). That key
+  is Backspace to Qt, and only the Delete key (fn+delete there) deleted
+  anything, so Mac users had to type `delete`. Backspace now deletes too,
+  on every system, as in Rhino: from a viewport, or from an empty command
+  line as Delete does. With text typed it still edits the text, and while
+  you type a distance into a gumball drag it takes back a digit. Settings
+  saved before get the key as well, unless Backspace was bound to
+  something else. Contributed by SlapBackers (#211).
+
 ## 0.13.3 (2026-12-01)
 
 ### Added
