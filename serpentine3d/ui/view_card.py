@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox,
 
 from . import stereo as _stereo
 from . import theme
-from .camera import FRAME_ASPECTS, SENSORS
+from .camera import FRAME_ASPECTS, ISO_CORNERS, SENSORS
 
 #: The display modes as tiles, in the order you would reach for them; a
 #: mode this build's panes don't have is left out.
@@ -391,6 +391,17 @@ class ViewCard(QWidget):
         self.view_combo.activated.connect(
             lambda i: self.look_from(self.view_combo.itemData(i)))
         self._row(grid, "Looking from", self.view_combo)
+        self.corner_combo = QComboBox()
+        for corner in ISO_CORNERS:
+            self.corner_combo.addItem(corner.capitalize(), corner)
+        self.corner_combo.setToolTip("The corner an isometric view looks "
+                                     "from, tilted the same from each")
+        self.corner_combo.activated.connect(
+            lambda i: self.set_iso_corner(self.corner_combo.itemData(i)))
+        self.corner_label = QLabel("Corner")
+        r = grid.rowCount()
+        grid.addWidget(self.corner_label, r, 0)
+        grid.addWidget(self.corner_combo, r, 1)
         lens_row = QHBoxLayout()
         lens_row.setSpacing(8)
         self.lens_slider = QSlider(Qt.Orientation.Horizontal)
@@ -411,11 +422,6 @@ class ViewCard(QWidget):
         r = grid.rowCount()
         grid.addWidget(self.lens_label, r, 0)
         grid.addLayout(lens_row, r, 1)
-        self.stereo_box = QCheckBox("Red/cyan stereo")
-        self.stereo_box.setToolTip("Anaglyph stereo in this pane, for "
-                                   "red/cyan glasses")
-        self.stereo_box.toggled.connect(self._stereo_ticked)
-        self._row(grid, "", self.stereo_box)
         return box
 
     def _build_more(self):
@@ -449,6 +455,11 @@ class ViewCard(QWidget):
         self.more_model = QWidget()
         grid = self._grid()
         self.more_model.setLayout(grid)
+        self.eye_boxes = self._coords("Where the camera stands")
+        self._row(grid, "Camera at", self._coord_row(self.eye_boxes))
+        self.target_boxes = self._coords("The point it looks at and "
+                                         "orbits around")
+        self._row(grid, "Looking at", self._coord_row(self.target_boxes))
         self.plane_combo = QComboBox()
         self.plane_combo.activated.connect(self._plane_activated)
         self._row(grid, "Drawing plane", self.plane_combo)
@@ -480,6 +491,11 @@ class ViewCard(QWidget):
             b.clicked.connect(lambda _=False, n=name: self.set_frame(n))
         self._row(grid, "Frame", row)
 
+        self.stereo_box = QCheckBox("Red/cyan stereo")
+        self.stereo_box.setToolTip("Anaglyph stereo in this pane, for "
+                                   "red/cyan glasses")
+        self.stereo_box.toggled.connect(self._stereo_ticked)
+        self._row(grid, "", self.stereo_box)
         self.stereo_more = QWidget()
         more = self._grid()
         self.stereo_more.setLayout(more)
@@ -521,6 +537,37 @@ class ViewCard(QWidget):
         col.addWidget(self.echo_label)
         return panel
 
+    def _coords(self, tip: str) -> list:
+        boxes = []
+        for axis in "XYZ":
+            box = QDoubleSpinBox()
+            box.setRange(-1e9, 1e9)
+            box.setDecimals(2)
+            box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+            box.setKeyboardTracking(False)
+            box.setMinimumWidth(20)
+            box.setSizePolicy(QSizePolicy.Policy.Ignored,
+                              QSizePolicy.Policy.Fixed)
+            box.setToolTip(f"{tip}: {axis}")
+            box.setAccessibleName(f"{tip}, {axis}")
+            box.editingFinished.connect(self._coords_edited)
+            boxes.append(box)
+        return boxes
+
+    @staticmethod
+    def _coord_row(boxes):
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        for box in boxes:
+            row.addWidget(box, 1)
+        return row
+
+    def eye(self) -> list:
+        return [b.value() for b in self.eye_boxes]
+
+    def target(self) -> list:
+        return [b.value() for b in self.target_boxes]
+
     def more_is_open(self) -> bool:
         return self._more
 
@@ -535,8 +582,9 @@ class ViewCard(QWidget):
         self.moreChanged.emit(self._more)
         self.more_button.setText(("▾  Less" if self._more else "▸  More"))
         self.more_button.setToolTip(
-            "" if self._more else "Analysis, isocurves, edges, drawing "
-            "plane, grid, lenses, sensor, frame guide and stereo eyes")
+            "" if self._more else "Analysis, isocurves, edges, where the "
+            "camera is, drawing plane, grid, lenses, sensor, frame guide "
+            "and red/cyan stereo")
 
     # -- which pane, and open or folded --
 
@@ -586,11 +634,26 @@ class ViewCard(QWidget):
         for signal in (vp.displayModeChanged, vp.viewSettingsChanged):
             signal.connect(lambda *_a, v=vp: self._pane_changed(v))
         vp.viewChanged.connect(lambda *_a, v=vp: self._pane_changed(v))
+        vp.cameraMoved.connect(lambda v=vp: self._camera_moved(v))
         vp.destroyed.connect(lambda *_a, k=id(vp): self._watched.discard(k))
 
     def _pane_changed(self, vp):
         if vp is self.viewport():
             self.refresh()
+
+    def _camera_moved(self, vp):
+        """Every repaint after a move: only the numbers, and not the one
+        being typed in."""
+        if vp is self.viewport():
+            self._read_camera(vp)
+
+    def _read_camera(self, vp):
+        for boxes, values in ((self.eye_boxes, vp.camera.position),
+                              (self.target_boxes, vp.camera.target)):
+            for box, value in zip(boxes, values):
+                if not box.hasFocus():
+                    with QSignalBlocker(box):
+                        box.setValue(float(value))
 
     def refresh(self):
         vp = self.viewport()
@@ -625,6 +688,13 @@ class ViewCard(QWidget):
         i = self.view_combo.findData(vp._view_name)
         with QSignalBlocker(self.view_combo):
             self.view_combo.setCurrentIndex(max(i, 0))
+        iso = vp._view_name == "isometric"
+        self.corner_label.setVisible(iso)
+        self.corner_combo.setVisible(iso)
+        with QSignalBlocker(self.corner_combo):
+            self.corner_combo.setCurrentIndex(
+                max(self.corner_combo.findData(vp.iso_corner), 0))
+        self._read_camera(vp)
         parallel = vp.camera.projection == "parallel"
         self._read_plane(vp)
         with QSignalBlocker(self.grid_box):
@@ -738,6 +808,25 @@ class ViewCard(QWidget):
             return
         vp.go_to_view(name)
         self._say(name)
+
+    def set_iso_corner(self, corner: str):
+        vp = self.viewport()
+        if vp is not None and corner in ISO_CORNERS:
+            vp.set_iso_corner(corner)
+
+    def place_camera(self, eye, target):
+        vp = self.viewport()
+        if vp is None:
+            return
+        if vp.place_camera(eye, target):
+            def point(p):
+                return ",".join(f"{round(float(c), 3):g}" for c in p)
+            self._say(f"camera place {point(eye)} {point(target)}")
+        self.refresh()
+
+    def _coords_edited(self):
+        if not self._loading:
+            self.place_camera(self.eye(), self.target())
 
     def set_drawing_plane(self, key: str):
         from ..core import cplane as cp

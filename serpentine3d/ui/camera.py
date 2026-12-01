@@ -70,6 +70,13 @@ STANDARD_VIEWS = {
     "isometric": (math.radians(-45), math.atan(1.0 / math.sqrt(2.0))),
 }
 
+#: The corners an isometric view can look from, as azimuths; the tilt is
+#: the isometric one from every corner. Front right is the one above.
+ISO_CORNERS = {
+    "front right": math.radians(-45), "front left": math.radians(-135),
+    "back left": math.radians(135), "back right": math.radians(45),
+}
+
 
 def projection_for(name: str) -> str:
     """The named axis views are orthographic; only Perspective foreshortens."""

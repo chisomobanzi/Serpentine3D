@@ -1,9 +1,5 @@
 """Camera and lens controls for previz-style framing."""
 
-import math
-
-import numpy as np
-
 from ..ui.camera import FRAME_ASPECTS as ASPECTS
 from .base import NumberReq, OptionReq, PointReq, command
 
@@ -38,17 +34,9 @@ def cmd_camera(ctx):
     elif action == "Place":
         eye = yield PointReq("Camera position")
         target = yield PointReq("Camera target", rubber_from=eye)
-        direction = np.subtract(eye, target)
-        dist = float(np.linalg.norm(direction))
-        if dist < 1e-9:
+        if not vp.place_camera(eye, target):
             ctx.echo("Camera and target coincide.")
             return
-        d = direction / dist
-        cam.target = np.asarray(target, float)
-        cam.distance = dist
-        cam.azimuth = math.atan2(d[1], d[0])
-        cam.elevation = math.asin(float(np.clip(d[2], -1, 1)))
-        vp.update()
         ctx.echo(f"Camera placed at {tuple(round(c, 2) for c in eye)} "
                  f"looking at {tuple(round(c, 2) for c in target)} "
                  f"({cam.focal_length:.0f}mm).")

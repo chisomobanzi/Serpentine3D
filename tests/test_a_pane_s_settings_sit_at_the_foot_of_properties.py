@@ -110,8 +110,101 @@ def test_the_greyed_out_fields_make_room_while_nothing_is_selected(win):
 def test_the_shaders_and_the_key_settings_show_without_more(win):
     card = _card(win)
     for w in (*[card.mode_buttons[m] for m in ("shaded", "wireframe")],
-              card.view_combo, card.lens_box, card.stereo_box):
+              card.view_combo, card.lens_box):
         assert w.isVisibleTo(card), w
+
+
+def test_stereo_is_one_of_the_rarer_settings(win):
+    card = _card(win)
+    assert not card.stereo_box.isVisibleTo(card)
+    card.toggle_more()
+    assert card.stereo_box.isVisibleTo(card)
+
+
+# -- where the camera is and what it looks at --
+
+def test_more_says_where_the_camera_is_and_what_it_looks_at(win):
+    card = _card(win)
+    card.toggle_more()
+    cam = win.viewport.camera
+    assert card.eye() == pytest.approx(list(cam.position), abs=0.01)
+    assert card.target() == pytest.approx(list(cam.target), abs=0.01)
+    assert all(b.isVisibleTo(card) for b in (*card.eye_boxes,
+                                             *card.target_boxes))
+
+
+def test_the_position_follows_the_camera_as_it_moves(win):
+    card = _card(win)
+    vp = win.viewport
+    vp.camera.azimuth += 0.4
+    vp.camera.distance *= 2
+    vp.note_view_change()
+    assert card.eye() == pytest.approx(list(vp.camera.position), abs=0.01)
+
+
+def test_typing_where_the_camera_is_moves_it(win):
+    card = _card(win)
+    card.place_camera((30.0, -40.0, 20.0), (0.0, 0.0, 0.0))
+    cam = win.viewport.camera
+    assert list(cam.position) == pytest.approx([30.0, -40.0, 20.0], abs=1e-6)
+    assert list(cam.target) == pytest.approx([0.0, 0.0, 0.0], abs=1e-6)
+    assert card.echo_text() == "camera place 30,-40,20 0,0,0"
+
+
+def test_the_camera_place_it_echoes_works_typed(win):
+    win.processor.run("camera place 30,-40,20 0,0,0")
+    assert not win.processor.busy
+    pos = win.viewport.camera.position
+    assert list(pos) == pytest.approx([30.0, -40.0, 20.0], abs=1e-6)
+
+
+def test_a_camera_on_its_target_is_refused(win):
+    card = _card(win)
+    before = win.viewport.camera.state()
+    card.place_camera((1.0, 2.0, 3.0), (1.0, 2.0, 3.0))
+    assert win.viewport.camera.state() == before
+
+
+# -- which corner an isometric view looks from --
+
+def test_the_corner_row_is_there_only_for_isometric(win):
+    card = _card(win)
+    assert not card.corner_combo.isVisibleTo(card)
+    card.look_from("isometric")
+    win.viewport.land_flight()
+    assert card.corner_combo.isVisibleTo(card)
+
+
+@pytest.mark.parametrize("corner, azimuth_deg", [
+    ("front right", -45), ("front left", -135),
+    ("back left", 135), ("back right", 45)])
+def test_an_isometric_view_can_look_from_any_corner(win, corner, azimuth_deg):
+    import math
+    card = _card(win)
+    vp = win.viewport
+    card.look_from("isometric")
+    vp.land_flight()
+    card.set_iso_corner(corner)
+    vp.land_flight()
+    assert math.degrees(vp.camera.azimuth) == pytest.approx(azimuth_deg)
+    assert math.degrees(vp.camera.elevation) == pytest.approx(35.264, abs=1e-3)
+    assert vp.camera.projection == "parallel"
+    assert vp._view_name == "isometric"
+
+
+def test_the_pane_keeps_its_corner_when_it_turns_back(win):
+    import math
+    vp = win.viewport
+    card = _card(win)
+    card.look_from("isometric")
+    vp.land_flight()
+    card.set_iso_corner("back left")
+    vp.land_flight()
+    win.processor.run("top")
+    vp.land_flight()
+    win.processor.run("isometric")
+    vp.land_flight()
+    assert math.degrees(vp.camera.azimuth) == pytest.approx(135)
 
 
 def test_the_nitty_gritty_waits_behind_more(win):
