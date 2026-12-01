@@ -239,6 +239,51 @@ def test_a_server_that_ignores_ranges_starts_again(tmp_path, server):
         assert f.read() == data
 
 
+def test_a_connection_that_breaks_mid_body_is_picked_up_again(tmp_path,
+                                                             monkeypatch):
+    """http.client says some breaks with HTTPException (IncompleteRead),
+    which is no OSError: those are tried again from where they stopped."""
+    import http.client
+    data, build = make_build(tmp_path)
+    half = len(data) // 2
+    asked: list = []
+
+    class Response:
+        def __init__(self, status, body, headers, then_break):
+            self.status, self._body, self.headers = status, body, headers
+            self._then_break = then_break
+
+        def read(self, n):
+            if not self._body:
+                if self._then_break:
+                    raise http.client.IncompleteRead(b"", 1)
+                return b""
+            out, self._body = self._body[:n], self._body[n:]
+            return out
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout=None):
+        rng = request.get_header("Range")
+        asked.append(rng)
+        if rng is None:
+            return Response(200, data[:half], {}, True)
+        start = int(rng.split("=")[1].split("-")[0])
+        return Response(206, data[start:], {
+            "Content-Range": f"bytes {start}-{len(data) - 1}/{len(data)}"},
+            False)
+    monkeypatch.setattr(dl, "urlopen", fake_urlopen)
+    monkeypatch.setattr(dl, "_RETRY_PAUSE", 0)
+    path = dl.download(build, tmp_path, url="https://example.invalid/x")
+    with open(path, "rb") as f:
+        assert f.read() == data
+    assert asked == [None, f"bytes={half}-"]
+
+
 def test_a_download_that_is_not_there_says_so(tmp_path, server):
     _, build = make_build(tmp_path)
     with pytest.raises(dl.InstallError, match="404"):
@@ -307,6 +352,24 @@ def test_a_broken_earlier_unpack_is_replaced(tmp_path):
     archive.write_bytes(data)
     prefix = dl.unpack(str(archive), root, build)
     assert os.path.isfile(os.path.join(prefix, "serpcycles.json"))
+
+
+def test_an_unpack_cut_short_long_ago_is_cleared_away(tmp_path):
+    """Quitting mid-unpack leaves a hidden folder; the next unpack clears
+    any older than an hour, and leaves a fresh one (another window may be
+    unpacking into it)."""
+    data, build = make_build(tmp_path)
+    root = tmp_path / "root"
+    old, fresh = root / ".unpack-old", root / ".unpack-fresh"
+    (old / "lib").mkdir(parents=True)
+    fresh.mkdir()
+    two_hours_ago = os.path.getmtime(old) - 7200
+    os.utime(old, (two_hours_ago, two_hours_ago))
+    archive = tmp_path / build.archive
+    archive.write_bytes(data)
+    dl.unpack(str(archive), root, build)
+    assert not old.exists()
+    assert fresh.exists()
 
 
 # -- the whole of it --

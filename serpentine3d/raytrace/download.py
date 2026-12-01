@@ -17,6 +17,7 @@ it through ``progress`` and ``cancel``.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.machinery
 import json
 import os
@@ -39,6 +40,10 @@ ROOT = os.path.join(os.path.expanduser("~"), ".serpentine3d", "serpcycles")
 MIN_GLIBC = (2, 28)
 # Room to leave once it is unpacked: a download never fills the disk.
 _SPARE = 64 << 20
+# Seconds between tries of a download that broke off.
+_RETRY_PAUSE = 2
+# A hidden unpack folder this old was left by a quit, not another window.
+_STALE_UNPACK = 3600
 # tarfile's own guard against paths and links that leave the folder, where
 # this Python has it (3.12, and 3.10.12 and 3.11.4 onwards).
 _FILTER = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
@@ -240,7 +245,7 @@ def _fetch(url, part, size, progress, cancel, chunk, timeout):
             raise _Again(f"HTTP {exc.code}") from exc
         raise InstallError(f"The download is not there (HTTP {exc.code}): "
                            f"{url}") from exc
-    except (URLError, OSError) as exc:
+    except (URLError, OSError, http.client.HTTPException) as exc:
         reason = getattr(exc, "reason", exc)
         raise _Again(f"could not reach {urlsplit(url).hostname}: {reason}") \
             from exc
@@ -259,8 +264,8 @@ def _fetch(url, part, size, progress, cancel, chunk, timeout):
                     raise Cancelled()
                 try:
                     data = resp.read(chunk)
-                except OSError as exc:
-                    raise _Again(f"it broke off: {exc}") from exc
+                except (OSError, http.client.HTTPException) as exc:
+                    raise _Again(f"it broke off: {exc!r}") from exc
                 if not data:
                     break
                 done += len(data)
@@ -304,10 +309,10 @@ def download(build: Build, folder, *, url: str | None = None, progress=None,
                 raise InstallError(f"The download did not finish: {exc}.") \
                     from exc
             if cancel is not None:
-                if cancel.wait(2):
+                if cancel.wait(_RETRY_PAUSE):
                     raise Cancelled() from exc
             else:
-                time.sleep(2)
+                time.sleep(_RETRY_PAUSE)
     if _sha256(part) != build.sha256:
         os.remove(part)
         raise InstallError("The download was damaged (its SHA-256 does not "
@@ -350,6 +355,21 @@ def _check_member(member: tarfile.TarInfo, top: str) -> None:
                            "file, folder or link.")
 
 
+def _clear_stale_unpacks(root: str) -> None:
+    """Hidden unpack folders left by a quit in the middle (up to 210 MB
+    each). A fresh one may be another window's, so only old ones go."""
+    now = time.time()
+    for name in os.listdir(root):
+        path = os.path.join(root, name)
+        try:
+            stale = (name.startswith(".unpack-") and os.path.isdir(path)
+                     and now - os.path.getmtime(path) > _STALE_UNPACK)
+        except OSError:
+            continue
+        if stale:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 def unpack(archive: str, root, build: Build, *, progress=None,
            cancel=None) -> str:
     """Unpack a checked archive into ``root``/``build.name``: the prefix.
@@ -358,6 +378,7 @@ def unpack(archive: str, root, build: Build, *, progress=None,
     ``progress(done, total)`` counts the archive's bytes read."""
     root = os.fspath(root)
     os.makedirs(root, exist_ok=True)
+    _clear_stale_unpacks(root)
     total = os.path.getsize(archive)
     seen = None if progress is None else (lambda done: progress(done, total))
     tmp = tempfile.mkdtemp(prefix=".unpack-", dir=root)
