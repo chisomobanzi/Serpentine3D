@@ -78,6 +78,22 @@ ISO_CORNERS = {
 }
 
 
+def iso_corner_named(word: str) -> str | None:
+    """The corner a typed word means: "backleft", "back-left", "bl", or
+    as much of one as says which. None when it says none, or two."""
+    w = "".join(c for c in word.lower() if c.isalpha())
+    if not w:
+        return None
+    squashed = {c.replace(" ", ""): c for c in ISO_CORNERS}
+    if w in squashed:
+        return squashed[w]
+    initials = {"".join(p[0] for p in c.split()): c for c in ISO_CORNERS}
+    if w in initials:
+        return initials[w]
+    hits = [c for s, c in squashed.items() if s.startswith(w)]
+    return hits[0] if len(hits) == 1 else None
+
+
 def projection_for(name: str) -> str:
     """The named axis views are orthographic; only Perspective foreshortens."""
     return "perspective" if name == "perspective" else "parallel"

@@ -59,7 +59,21 @@ def cmd_right(ctx):
 
 @command("isometric", aliases=("iso",), mutates=False)
 def cmd_isometric(ctx):
-    _turn(ctx, "isometric", "Isometric view.")
+    """Isometric, from the corner the pane was last given; a word after it
+    picks the corner (`isometric backleft`, `iso fl`) without asking."""
+    from ..ui.camera import ISO_CORNERS, iso_corner_named
+    vp = _vp(ctx)
+    words = [w for w in ctx.typed_words if w]
+    said = "Isometric view."
+    if words and hasattr(vp, "set_iso_corner"):
+        corner = iso_corner_named(words[0])
+        if corner is None:
+            names = ", ".join(c.replace(" ", "") for c in ISO_CORNERS)
+            ctx.echo(f"No corner called '{words[0]}': {names}.")
+        else:
+            vp.iso_corner = corner
+            said = f"Isometric view from the {corner}."
+    _turn(ctx, "isometric", said)
     yield from ()
 
 

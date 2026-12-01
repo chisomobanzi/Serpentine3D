@@ -200,6 +200,43 @@ def test_an_isometric_view_can_look_from_any_corner(win, corner, azimuth_deg):
     assert vp._view_name == "isometric"
 
 
+@pytest.mark.parametrize("typed, azimuth_deg", [
+    ("isometric backleft", 135), ("iso frontleft", -135),
+    ("iso BackRight", 45), ("iso fr", -45)])
+def test_a_corner_can_be_typed_after_isometric(win, typed, azimuth_deg):
+    import math
+    vp = win.viewport
+    win.processor.run(typed)
+    assert not win.processor.busy
+    vp.land_flight()
+    assert vp._view_name == "isometric"
+    assert math.degrees(vp.camera.azimuth) == pytest.approx(azimuth_deg)
+
+
+def test_a_corner_it_does_not_know_still_turns_and_says_why(win):
+    said = []
+    win.processor.ctx.add_echo_listener(said.append)
+    win.processor.run("iso sideways")
+    win.viewport.land_flight()
+    assert win.viewport._view_name == "isometric"
+    assert any("sideways" in line for line in said)
+
+
+def test_isometric_on_its_own_turns_without_asking(win):
+    win.processor.run("iso")
+    assert not win.processor.busy
+    win.viewport.land_flight()
+    assert win.viewport._view_name == "isometric"
+
+
+def test_the_card_says_the_typed_corner(win):
+    card = _card(win)
+    card.look_from("isometric")
+    win.viewport.land_flight()
+    card.set_iso_corner("back left")
+    assert card.echo_text() == "isometric backleft"
+
+
 def test_the_pane_keeps_its_corner_when_it_turns_back(win):
     import math
     vp = win.viewport

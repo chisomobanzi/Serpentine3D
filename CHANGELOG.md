@@ -22,7 +22,8 @@
   doesn't start the app zoomed in.
 - **A View card at the foot of Properties** for the pane you last clicked:
   its display mode, drawn as you would see it, and the view it looks from
-  (and for Isometric, which corner), and under More the rest: analysis,
+  (and for Isometric, which corner, also typed as `Isometric BackLeft` and
+  the like), and under More the rest: analysis,
   isocurves and edges, where the camera stands and what it looks at as
   numbers you can type over, drawing plane and grid, the lens and sensor
   (for Perspective, the one view with a lens), frame guide and red/cyan

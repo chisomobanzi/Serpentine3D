@@ -810,6 +810,7 @@ class ViewCard(QWidget):
         vp = self.viewport()
         if vp is not None and corner in ISO_CORNERS:
             vp.set_iso_corner(corner)
+            self._say("isometric " + corner.replace(" ", ""))
 
     def place_camera(self, eye, target):
         vp = self.viewport()
