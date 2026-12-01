@@ -42,7 +42,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `point` (`pt`) | Point |
 | `polygon` (`pg`) | Regular closed N-sided polygon; Inscribed, Circumscribed, Edge, or Star. |
 | `polyline` (`pl`, `pline`) | Polyline |
-| `rectangle` (`rect`, `rec`) | Rectangle corner to corner; or Center out, or 3Point to lean it. |
+| `rectangle` (`rect`, `rec`) | Rectangle corner to corner; or Center out, 3Point to lean it, and Rounded for filleted corners. |
 | `tweencurves` (`tween`) | Tweencurves |
 
 ## Deformation
