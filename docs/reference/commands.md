@@ -287,6 +287,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `cylinder` (`cyl`) | Cylinder |
 | `sphere` (`sph`) | Sphere from center and radius; 2Point spans a diameter instead. |
 | `torus` | Torus |
+| `tube` | Hollow cylindrical tube from base center, two radii, and height. |
 
 ## Surfaces
 
