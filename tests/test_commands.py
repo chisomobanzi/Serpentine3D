@@ -206,7 +206,6 @@ def test_rotate_scale_mirror(env):
     proc.finish_selection()
     proc.provide_text("0,0,0")
     proc.provide_text("0,10,0")     # mirror across YZ-ish plane (x -> -x)
-    proc.provide_text("")           # keep original: Yes
     assert len(scene.all()) == 2
 
 

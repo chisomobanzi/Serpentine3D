@@ -188,7 +188,8 @@ def commit_radial_assignment(req, text: str, ctx) -> None:
 def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 radius_prompt: str = "Radius (click, or type a number)",
                 diameter_prompt: str = "Diameter (click, or type a number)",
-                choices: dict | None = None):
+                choices: dict | None = None,
+                option_changed=None):
     """Ask for a radius, switching freely between Radius and Diameter, and
     opening on whichever this command was last left on."""
     cmd_name = getattr(ctx, "current_command", "")
@@ -205,6 +206,7 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 preview_fn=preview_fn,
                 extra_options=("Radius",),
                 choices=choices,
+                option_changed=option_changed,
             )
         else:
             req = PointReq(
@@ -216,6 +218,7 @@ def pick_radius(ctx, center: Point, axis_dir: Point, preview_fn, *,
                 preview_fn=preview_fn,
                 extra_options=("Diameter",),
                 choices=choices,
+                option_changed=option_changed,
             )
         rp = yield req
         if rp == "Diameter":
