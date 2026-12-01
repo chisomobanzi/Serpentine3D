@@ -95,3 +95,14 @@ def test_copying_many_wakes_the_listeners_once(env):
     _copy_to(proc, boxes, "Walls")
     assert len(scene.all()) == 2 * MANY
     assert len(calls) == 1, f"woke the listeners {len(calls)} times"
+
+
+def test_scene_copy_to_layer_returns_the_new_objects(env):
+    scene, _proc, _ctx = env
+    boxes = _boxes(scene)
+    walls = scene.layers.create("Walls")
+    copies = scene.copy_to_layer([b.id for b in boxes], walls.id)
+    assert len(copies) == 2
+    assert {c.id for c in copies}.isdisjoint(b.id for b in boxes)
+    assert all(c.layer_id == walls.id for c in copies)
+    assert all(scene.get(b.id).layer_id != walls.id for b in boxes)

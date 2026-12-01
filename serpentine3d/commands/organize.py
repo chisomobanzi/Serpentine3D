@@ -601,10 +601,7 @@ def cmd_copytolayer(ctx):
     layer = _resolve_layer(ctx, name)
     if layer is None:
         return
-    with ctx.scene.batched():
-        copies = [ctx.scene.add_from(g.copy_shape(o.shape), o) for o in objs]
-        ctx.scene.update_many([c.id for c in copies], layer_id=layer.id)
-        ctx.scene.notify("layers")
+    copies = ctx.scene.copy_to_layer([o.id for o in objs], layer.id)
     ctx.echo(f"Copied {len(copies)} object(s) to {layer.name}.")
 
 
