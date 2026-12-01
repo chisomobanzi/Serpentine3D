@@ -253,7 +253,7 @@ RHINO_COMMAND_MAP = {
     "perspective": "perspective", "shade": "shaded", "shaded": "shaded",
     "wireframe": "wireframe", "ghosted": "ghosted", "grid": "grid",
     "new": "new", "open": "open", "save": "save", "import": "import",
-    "export": "export", "layer": "layer",
+    "export": "export", "layer": "layer", "copytolayer": "copytolayer",
 }
 
 

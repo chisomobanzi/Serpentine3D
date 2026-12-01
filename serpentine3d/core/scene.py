@@ -352,6 +352,21 @@ class Scene:
             obj = self.update(obj.id, **fields)
         return obj
 
+    def copy_to_layer(self, ids, layer_id: str) -> list[SceneObject]:
+        """Duplicate these objects onto a layer, leaving the originals be.
+
+        Each copy keeps its source's display attributes (see `add_from`).
+        The whole job is one change, so listeners hear of it once."""
+        with self.batched():
+            new_ids = [
+                self.add_from(geometry.copy_shape(src.shape), src).id
+                for src in (self.get(i) for i in ids)]
+            self.update_many(new_ids, layer_id=layer_id)
+            self.notify("layers")
+        # read back: an update swaps in a new object, so any earlier handle
+        # still shows the layer the copy was made on
+        return [self.get(i) for i in new_ids]
+
     # -- converting what was only read (see core/deferred.py) --
 
     def realise(self, obj_id: str) -> SceneObject | None:

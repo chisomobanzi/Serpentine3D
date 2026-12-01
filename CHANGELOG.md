@@ -66,6 +66,10 @@
   pane without ending the command you are in, and replaces the Display
   settings window the pane menu used to open. Each pane's title now gives
   its lens, and says when it is in stereo.
+- **CopyToLayer**, as in Rhino (#217, thanks LCmaster): `CopyToLayer` puts
+  copies of the selection on a layer, made if missing, and leaves the
+  originals where they are and selected. A layer's right-click menu offers
+  the same as "Copy N objects to <layer>", beside Move.
 
 ### Changed
 
