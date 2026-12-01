@@ -1360,3 +1360,101 @@ def _distribute_shifts(
         shifts[idx] = cursor - a
         cursor += (b - a) + gap
     return shifts
+
+
+def _pick_direction_axis(ctx, preview_for_axis):
+    """Pick two points to define a unit distribution direction vector."""
+    import math
+    p1 = yield PointReq("Start of direction axis")
+
+    def _axis_from(p2):
+        v = tuple(b - a for a, b in zip(p1, p2))
+        length = math.hypot(*v)
+        if length < 1e-9:
+            return None
+        return tuple(c / length for c in v)
+
+    def _preview(p2):
+        axis = _axis_from(p2)
+        return None if axis is None else preview_for_axis(axis)
+
+    p2 = yield PointReq(
+        "End of direction axis",
+        rubber_from=p1,
+        preview_fn=_preview,
+    )
+    return _axis_from(p2)
+
+
+@command("distribute")
+def cmd_distribute(ctx):
+    """Space 3+ objects evenly along a CPlane axis or picked direction."""
+    import math
+    objs = yield SelectReq(
+        "Select objects to distribute",
+        min_count=3,
+        keep=True,
+        choices={"Mode": ["Gap", "Centers"]},
+    )
+    cp = ctx.cplane
+    cplane_axes = {
+        "XAxis": tuple(float(a) for a in cp.xdir),
+        "YAxis": tuple(float(a) for a in cp.ydir),
+        "ZAxis": tuple(float(a) for a in cp.normal),
+    }
+
+    def _world_deltas(axis_unit, mode: str):
+        intervals = [_axis_interval(o.shape, axis_unit) for o in objs]
+        shifts = _distribute_shifts(intervals, mode=mode)
+        return [tuple(s * a for a in axis_unit) for s in shifts]
+
+    def _preview(axis_unit, mode: str):
+        deltas = _world_deltas(axis_unit, mode)
+        shapes = [
+            g.translate(o.shape, d) if math.hypot(*d) >= 1e-9 else o.shape
+            for o, d in zip(objs, deltas)
+        ]
+        return g.make_compound(shapes) if shapes else None
+
+    mode = ctx.opt("Mode", "Gap")
+    if mode not in ("Gap", "Centers"):
+        mode = "Gap"
+    while True:
+        other_mode = "Centers" if mode == "Gap" else "Gap"
+        choice = yield OptionReq(
+            f"Direction (Mode={mode})",
+            options=["XAxis", "YAxis", "ZAxis", "Direction", other_mode],
+            default="XAxis",
+            preview_fn=lambda opt, m=mode: (
+                _preview(cplane_axes[opt], m) if opt in cplane_axes else None
+            ),
+        )
+        if choice in ("Gap", "Centers"):
+            mode = choice
+            continue
+        break
+
+    if choice == "Direction":
+        axis_unit = yield from _pick_direction_axis(
+            ctx, lambda ax: _preview(ax, mode))
+        if axis_unit is None:
+            ctx.echo("Zero direction length — cancelled.")
+            return
+    else:
+        axis_unit = cplane_axes[choice]
+
+    deltas = _world_deltas(axis_unit, mode)
+    moved = 0
+    with ctx.scene.batched():
+        for o, delta in zip(objs, deltas):
+            if math.hypot(*delta) < 1e-9:
+                continue
+            base = o.shape
+            ctx.scene.replace_shape(
+                o.id,
+                g.translate(base, delta),
+                moved=(base, math3d.translation(delta)),
+            )
+            moved += 1
+    ctx.select_result(objs)
+    ctx.echo(f"Distributed {len(objs)} object(s) ({choice}, {mode}; {moved} moved).")
