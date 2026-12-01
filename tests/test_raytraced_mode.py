@@ -374,7 +374,7 @@ def _samples(image):
 
 
 def test_a_paint_shows_the_frame_over_the_whole_pane(window):
-    w, made = window
+    w, _made = window
     vp = w.viewport
     w.scene.add(g.make_box((0, 0, 0), 1, 1, 1), name="box")
     vp.zoom_extents()
@@ -425,7 +425,7 @@ def test_until_the_first_frame_the_pane_still_shows_the_model(window):
     vp._live_latest = None
     vp._live_uploaded = None
     vp._live_seen = None
-    centre, corner = _samples(vp.grabFramebuffer())
+    centre, _corner = _samples(vp.grabFramebuffer())
     assert _is(centre, (shaded_centre.red(), shaded_centre.green(),
                         shaded_centre.blue()), slack=10), \
         f"{centre.name()} is not the shaded box {shaded_centre.name()}"

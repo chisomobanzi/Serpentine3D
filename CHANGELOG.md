@@ -9,7 +9,9 @@
   for now), offered the first time you pick the mode, and renders on an
   NVIDIA card from the GTX 10 series onwards or on the processor. A
   download that stops picks up where it left off, and only the exact build
-  this version expects (checked by SHA-256) is ever unpacked.
+  this version expects (checked by SHA-256) is ever unpacked. Not yet:
+  parallel views (Top, Front and the rest) render in perspective, and a
+  selected object isn't highlighted, though its gumball shows.
 - Material presets for jewellery and product shots: Gold, Rose gold, White
   gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
   Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders

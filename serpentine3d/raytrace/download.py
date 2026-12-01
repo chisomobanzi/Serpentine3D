@@ -235,7 +235,7 @@ def _fetch(url, part, size, progress, cancel, chunk, timeout):
     if have:
         headers["Range"] = f"bytes={have}-"
     try:
-        resp = urlopen(Request(url, headers=headers),   # noqa: S310
+        resp = urlopen(Request(url, headers=headers),
                        timeout=timeout)
     except HTTPError as exc:
         if exc.code == 416 and have:        # what is kept is no use to it

@@ -647,7 +647,7 @@ def test_a_rebuild_reads_the_settings_again(fake, monkeypatch):
 def _live(fake, *corners):
     """A started source over boxes on the new binding, with tessellation
     refused from here on: nothing a move does may mesh again."""
-    mod, clock = fake
+    mod, _clock = fake
     mod.renderer = NewFakeRenderer
     scene = _box_scene(*corners)
     src = cycles.CyclesSource(scene, 320, 180)
@@ -854,7 +854,7 @@ def test_a_resize_after_hiding_keeps_it_hidden(fake, no_meshing):
     """A resize builds the session again from what it holds, which still
     has the object hidden live: it must not come back."""
     mod, clock = fake
-    r, scene, src = _live(fake, (0, 0, 0), (3, 0, 5))
+    _r, scene, src = _live(fake, (0, 0, 0), (3, 0, 5))
     second = scene.all()[1]
     no_meshing()
     scene.update(second.id, visible=False)
@@ -1119,7 +1119,7 @@ def test_display_meshes_are_the_ones_the_pane_drew(fake, monkeypatch):
         raise AssertionError("meshed again")
     monkeypatch.setattr(cycles, "tessellate", refuse)
     src = cycles.CyclesSource(scene, 320, 180)
-    v, t = mod.renderers[0].meshes[0][:2]
+    _v, t = mod.renderers[0].meshes[0][:2]
     assert np.array_equal(t, drawn.triangles)
     assert ball._mesh is drawn
     src.close()
@@ -1381,7 +1381,8 @@ def test_cycles_follows_a_move_without_a_rebuild(monkeypatch):
 
 # -- finished stills --------------------------------------------------------
 
-STILL = dict(eye=CAM[0], target=CAM[1], up=CAM[2], fov_deg=CAM[3])
+STILL = {"eye": CAM[0], "target": CAM[1], "up": CAM[2],
+         "fov_deg": CAM[3]}
 
 
 def test_a_still_is_the_size_asked_its_samples_deep_and_denoised_once(

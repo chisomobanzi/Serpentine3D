@@ -36,10 +36,11 @@ class FakeRender:
     def __call__(self, scene, eye, target, up, fov_deg, width, height,
                  samples=256, denoise=True, timeout=None, *, mesh=None,
                  progress=None):
-        self.calls.append(dict(scene=scene, eye=eye, target=target, up=up,
-                               fov=fov_deg, size=(width, height),
-                               samples=samples, denoise=denoise,
-                               timeout=timeout, mesh=mesh))
+        self.calls.append({"scene": scene, "eye": eye, "target": target,
+                           "up": up, "fov": fov_deg,
+                           "size": (width, height), "samples": samples,
+                           "denoise": denoise, "timeout": timeout,
+                           "mesh": mesh})
         if self.during is not None:
             self.during()
         if progress is not None:
