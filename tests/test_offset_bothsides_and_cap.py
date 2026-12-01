@@ -125,3 +125,29 @@ def test_offset_command_bothsides_uncapped_and_caps(env):
     assert g.is_closed_curve(slot.shape)
     assert g.curve_length(slot.shape) == pytest.approx(
         20.0 + 4.0 * math.pi, rel=1e-4)
+
+
+@pytest.mark.parametrize("name, normal, xdir, click, side", [
+    ("Top", (0, 0, 1), (1, 0, 0), "5,3,0", (0.0, 3.0, 0.0)),
+    ("Front", (0, -1, 0), (1, 0, 0), "5,0,3", (0.0, 0.0, 3.0)),
+    ("Right", (1, 0, 0), (0, 1, 0), "0,5,-3", (0.0, 0.0, -3.0)),
+], ids=["top", "front", "right"])
+def test_a_straight_line_offsets_toward_the_click_on_any_cplane(
+        env, name, normal, xdir, click, side):
+    """A line has no plane of its own, so the construction plane says which
+    way is sideways: on Front, a click above the line offsets it upward."""
+    from serpentine3d.core.cplane import CPlane
+    from tests.conftest import StubViewport
+
+    scene, _sel, _hist, ctx, proc = env
+    ctx.viewport = StubViewport("model")
+    ctx.viewport.cplane = CPlane(normal=normal, xdir=xdir, name=name)
+    start, end = (0.0, 0.0, 0.0), tuple(10.0 * c for c in xdir)
+    line = scene.add(g.make_line(start, end))
+    proc.run("offset")
+    proc.click_object(line.id)
+    proc.provide_text(click)
+    made = [o for o in scene.all() if o.id != line.id]
+    assert len(made) == 1
+    assert sorted(g.curve_endpoints(made[0].shape)) == pytest.approx(sorted(
+        tuple(p + s for p, s in zip(q, side)) for q in (start, end)), abs=1e-6)
