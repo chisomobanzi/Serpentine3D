@@ -1027,7 +1027,7 @@ class MainWindow(QMainWindow):
              ("Loft", "loft"), ("Planar surface", "planarsrf"),
              ("Sweep 1 rail", "sweep1"), ("Sweep 2 rails", "sweep2")],
             [("Box", "box"), ("Sphere", "sphere"), ("Cylinder", "cylinder"),
-             ("Torus", "torus")],
+             ("Pyramid", "pyramid"), ("Torus", "torus")],
             [("Move", "move"), ("Copy", "copy"), ("Rotate", "rotate"),
              ("Scale", "scale"), ("Mirror", "mirror")],
             [("Boolean union", "booleanunion"),

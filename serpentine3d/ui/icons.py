@@ -160,6 +160,16 @@ def _cylinder(p):
     p.drawArc(QRectF(6, 15, 10, 4), 180 * 16, 180 * 16)
 
 
+def _pyramid(p):
+    p.drawLine(4, 15, 11, 18)
+    p.drawLine(11, 18, 18, 15)
+    p.drawLine(4, 15, 11, 13)
+    p.drawLine(18, 15, 11, 13)
+    p.drawLine(11, 3, 4, 15)
+    p.drawLine(11, 3, 11, 18)
+    p.drawLine(11, 3, 18, 15)
+
+
 def _torus(p):
     p.drawEllipse(QRectF(3, 6, 16, 10))
     p.drawEllipse(QRectF(8, 9.2, 6, 3.6))
@@ -379,7 +389,8 @@ _DRAWERS = {
     "line": _line, "polyline": _polyline, "curve": _curve, "circle": _circle,
     "arc": _arc, "rectangle": _rect, "polygon": _polygon, "text": _text, "extrude": _extrude, "revolve": _revolve,
     "loft": _loft, "planarsrf": _planar, "sweep1": _sweep1, "sweep2": _sweep2,
-    "box": _box, "sphere": _sphere, "cylinder": _cylinder, "torus": _torus,
+    "box": _box, "sphere": _sphere, "cylinder": _cylinder,
+    "pyramid": _pyramid, "torus": _torus,
     "move": _move, "copy": _copy, "rotate": _rotate, "scale": _scale,
     "mirror": _mirror, "booleanunion": _union,
     "booleandifference": _difference, "booleanintersection": _intersection,

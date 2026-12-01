@@ -149,3 +149,18 @@ def test_pyramid_on_right_cplane():
     assert lo[0] == pytest.approx(0.0, abs=1e-3)
     assert hi[0] == pytest.approx(15.0, abs=1e-3)
     assert g.volume(scene.all()[0].shape) == pytest.approx(1000.0, rel=1e-3)
+
+
+def test_pyramid_has_icon(_qapp):
+    from serpentine3d.ui.icons import command_icon
+
+    icon = command_icon("pyramid")
+    assert icon is not None and not icon.isNull()
+
+
+def test_pyramid_in_toolbar_groups():
+    import inspect
+    from serpentine3d.app import MainWindow
+
+    src = inspect.getsource(MainWindow._build_toolbar)
+    assert '("Pyramid", "pyramid")' in src
