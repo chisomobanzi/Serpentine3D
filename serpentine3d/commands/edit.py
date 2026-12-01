@@ -233,35 +233,50 @@ def cmd_join(ctx):
 
 @command("offset")
 def cmd_offset(ctx):
-    objs = yield SelectReq("Select curve to offset", kinds=("curve",),
-                           max_count=1)
+    """Offset a planar curve; BothSides offsets both ways, Cap closes open ends."""
     from . import dragging
     from .base import PointReq
+
+    choices = {"BothSides": ["No", "Yes"], "Cap": ["None", "Flat", "Round"]}
+    objs = yield SelectReq("Select curve to offset", kinds=("curve",),
+                           max_count=1, choices=choices)
     shape = objs[0].shape
+    normal = tuple(ctx.cplane.normal)
     mid = dragging.curve_middle(shape)
-    out = dragging.offset_direction(shape, tuple(ctx.cplane.normal))
+    out = dragging.offset_direction(shape, normal)
     read = dragging.signed_along(mid, out)
+
+    def _build(v):
+        return g.offset_curve_ribbon(
+            shape, v,
+            both_sides=(ctx.opt("BothSides", "No") == "Yes"),
+            cap=ctx.opt("Cap", "None"),
+            normal=normal,
+        )
 
     def _offset_to(p):
         v = read(p)
         if abs(v) < 1e-9:
             return None
         try:
-            return g.offset_curve(shape, v)
+            shapes = _build(v)
         except g.GeometryError:
             return None
+        return shapes[0] if len(shapes) == 1 else g.make_compound(shapes)
 
     dp = yield PointReq("Offset distance (click a side, or type a number)",
                         axis_lock=(mid, out),
                         number_from=(mid, out), rubber_from=mid,
-                        preview_fn=_offset_to)
+                        choices=choices, preview_fn=_offset_to)
     dist = read(dp)
     if abs(dist) < 1e-9:
         ctx.echo("Zero offset — nothing created.")
         return
-    new_shape = g.offset_curve(shape, dist)
-    obj = ctx.scene.add(new_shape, layer_id=objs[0].layer_id)
-    ctx.echo(f"Offset -> {obj.name}.")
+    shapes = _build(dist)
+    made = [ctx.scene.add(s, layer_id=objs[0].layer_id) for s in shapes]
+    ctx.select_result(made)
+    names = ", ".join(o.name for o in made)
+    ctx.echo(f"Offset -> {names}.")
 
 
 # What a fillet is made of, carried on the prompt rather than asked for

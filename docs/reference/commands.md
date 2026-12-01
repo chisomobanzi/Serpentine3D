@@ -176,7 +176,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `join` (`j`) | Join |
 | `layer` | Layer |
 | `material` (`mat`) | Assign a look (metallic/roughness/opacity) for rendered display |
-| `offset` | Offset |
+| `offset` | Offset a planar curve (`BothSides=No/Yes`, `Cap=None/Flat/Round`). |
 | `plugins` | List loaded plugins and where they came from. |
 | `rebuild` | Rebuild |
 | `recordhistory` (`history`) | Toggle record history: loft/extrude/revolve outputs rebuild when |
@@ -323,15 +323,15 @@ Commands that need a file open a filtered chooser by default. Append
 | `arraypath` (`arraycrv`) | Arraypath |
 | `arraypolar` | Arraypolar |
 | `copy` (`co`, `cp`) | Copy objects; Vertical constrains copies along the CPlane normal. |
-| `mirror` (`mi`) | Mirror |
+| `mirror` (`mi`) | Mirror (`Copy=Yes/No`). |
 | `move` (`m`) | Move objects or held parts; Vertical constrains movement along the CPlane normal. |
-| `orient` (`o2`) | Remap objects from two reference points to two target points |
-| `orient3pt` (`o3`) | Remap objects from three reference points to three target points |
+| `orient` (`o2`) | Remap objects from two reference points to two target points (`Copy=No/Yes`, `Scale=No/Yes`). |
+| `orient3pt` (`o3`) | Remap objects from three reference points to three target points (`Copy=No/Yes`). |
 | `projecttocplane` (`flatten`) | Flatten curves/surfaces/points onto the construction plane. |
-| `rotate` (`ro`) | Rotate around the CPlane normal: type an angle, or pick a |
-| `rotate3d` (`ro3`) | Rotate around an arbitrary axis picked as two points: type an |
-| `scale` (`sc`) | Scale about a base point: type a factor, or grab a reference |
-| `scale1d` | Stretch along one direction only: type a factor and it stretches |
-| `scale2d` | Scale in the CPlane only (thickness along the CPlane normal is |
-| `scalenu` | Scale by a different amount along each axis: type the three |
+| `rotate` (`ro`) | Rotate around the CPlane normal (`Copy=No/Yes`): type an angle, or pick reference directions. |
+| `rotate3d` (`ro3`) | Rotate around an arbitrary axis picked as two points (`Copy=No/Yes`). |
+| `scale` (`sc`) | Scale about a base point (`Copy=No/Yes`): type a factor, or pick reference points. |
+| `scale1d` | Stretch along one direction (`Copy=No/Yes`). |
+| `scale2d` | Scale in the CPlane only (`Copy=No/Yes`). |
+| `scalenu` | Scale by a different amount along each axis (`Copy=No/Yes`): type three factors or pick reference points. |
 | `setpt` (`setpoints`) | Set chosen X/Y/Z coordinates on objects or held faces, edges and curve segments, with live previews. |

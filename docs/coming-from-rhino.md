@@ -18,8 +18,10 @@ page maps your habits over and is honest about the gaps.
 - **Command options.** The words in a prompt's parentheses are choices, as
   in Rhino: `arc` offers *Center* and *StartEnd*, `circle` offers *2Point*,
   *3Point* and *Diameter*, `rectangle` *Center* and *3Point*, `line`
-  *BothSides*, `box` *Center*, `sphere` *2Point*. Type the word (a prefix
-  is enough) or click its chip beside the command line.
+  *BothSides*, `box` *Center*, `sphere` *2Point*, `offset` *BothSides* and
+  *Cap*, and the transforms (`rotate`, `rotate3d`, `scale`, `scale1d`,
+  `scale2d`, `scalenu`, `mirror`, `orient`, `orient3pt`) *Copy*. Type the
+  word (a prefix is enough) or click its chip beside the command line.
 - **Object snaps** — end, mid, cen, quad, int, perp, near — on a persistent
   osnap bar, plus a construction plane (`cplane`).
 - **++tab++ direction lock.** Aim, press ++tab++ to freeze that direction,
