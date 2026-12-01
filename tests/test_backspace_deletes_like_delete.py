@@ -102,3 +102,34 @@ def test_undo_brings_it_back(open_window):
     _press(window.viewport, Qt.Key.Key_Backspace)
     window.history.undo()
     assert window.scene.get(line.id) is not None
+
+
+def _dragging(window, handle):
+    box = window.scene.add(g.make_box((0, 0, 0), 2, 2, 2))
+    window.selection.set([box.id])
+    viewport = window.viewport
+    assert viewport.gumball.begin_drag(
+        handle, viewport.width() / 2, viewport.height() / 2,
+        Qt.KeyboardModifier.NoModifier)
+    return box
+
+
+def test_backspace_while_typing_a_gumball_distance_takes_back_a_digit(
+        open_window):
+    """The distance typed mid-drag is the gumball's, and so is the key that
+    corrects it. It must not delete what is being dragged."""
+    window = open_window()
+    box = _dragging(window, ("move", 0))
+    for key in (Qt.Key.Key_5, Qt.Key.Key_5, Qt.Key.Key_Backspace):
+        _press(window.viewport, key)
+    assert window.scene.get(box.id) is not None
+    assert window.viewport.gumball.drag["typed"] == "5"
+
+
+def test_backspace_mid_drag_never_deletes_what_is_held(open_window):
+    """A plane handle takes no typing, and Backspace still leaves it be."""
+    window = open_window()
+    box = _dragging(window, ("pad", 2))
+    _press(window.viewport, Qt.Key.Key_Backspace)
+    assert window.scene.get(box.id) is not None
+    assert window.viewport.gumball.drag is not None
