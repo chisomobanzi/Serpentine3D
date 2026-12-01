@@ -249,7 +249,9 @@ def _fetch(url, part, size, progress, cancel, chunk, timeout):
                 "Content-Range", "").startswith(f"bytes {have}-")):
             have = 0                        # it sent the whole file again
         done = have
-        with open(part, "ab" if have else "wb") as out:
+        if not have:
+            open(part, "wb").close()        # starting over: empty it
+        with open(part, "ab") as out:
             if progress is not None:
                 progress(done, size)
             while True:
