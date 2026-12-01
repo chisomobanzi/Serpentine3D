@@ -52,7 +52,24 @@ def test_render_size_halves_a_big_viewport(monkeypatch):
     assert cycles.render_size(0, 0) == (1, 1)
 
 
-def test_hdri_from_the_environment_first(monkeypatch, tmp_path):
+@pytest.fixture
+def no_build_sky(monkeypatch):
+    """No Cycles build to bring a sky of its own, whatever is installed."""
+    monkeypatch.setattr(raytrace, "cycles_dir", lambda: None)
+
+
+def _build_with_sky(tmp_path, monkeypatch, sky="sky/studio.exr"):
+    """A Cycles build whose serpcycles.json names ``sky``, loaded."""
+    prefix = tmp_path / "build"
+    (prefix / "sky").mkdir(parents=True)
+    (prefix / "sky" / "studio.exr").write_bytes(b"")
+    (prefix / "serpcycles.json").write_text(
+        '{"name": "serpcycles", "sky": "%s"}' % sky, encoding="utf-8")
+    monkeypatch.setattr(raytrace, "cycles_dir", lambda: str(prefix))
+    return prefix
+
+
+def test_hdri_from_the_environment_first(monkeypatch, tmp_path, no_build_sky):
     sky = tmp_path / "sky.exr"
     sky.write_bytes(b"")
     monkeypatch.setenv(cycles.HDRI_ENV, str(sky))
@@ -60,7 +77,8 @@ def test_hdri_from_the_environment_first(monkeypatch, tmp_path):
     assert cycles.choose_hdri() == str(sky)
 
 
-def test_hdri_falls_back_to_blenders_courtyard(monkeypatch, tmp_path):
+def test_hdri_falls_back_to_blenders_courtyard(monkeypatch, tmp_path,
+                                               no_build_sky):
     monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
     for version in ("5.3", "5.2"):
         world = tmp_path / version / "world"
@@ -72,10 +90,70 @@ def test_hdri_falls_back_to_blenders_courtyard(monkeypatch, tmp_path):
                                        / "courtyard.exr")
 
 
-def test_no_hdri_anywhere(monkeypatch, tmp_path):
+def test_no_hdri_anywhere(monkeypatch, tmp_path, no_build_sky):
     monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
     monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "*.exr"))
     assert cycles.choose_hdri() is None
+
+
+def test_the_downloads_own_sky_comes_before_blenders(monkeypatch, tmp_path):
+    monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
+    (tmp_path / "courtyard.exr").write_bytes(b"")
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "*.exr"))
+    prefix = _build_with_sky(tmp_path, monkeypatch)
+    assert cycles.choose_hdri() == str(prefix / "sky" / "studio.exr")
+
+
+def test_a_sky_the_environment_names_but_is_not_there_is_passed_over(
+        monkeypatch, tmp_path, capsys):
+    """A missing file would render magenta: Cycles' colour for an image
+    it could not load."""
+    monkeypatch.setenv(cycles.HDRI_ENV, str(tmp_path / "gone.exr"))
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "none" / "*"))
+    prefix = _build_with_sky(tmp_path, monkeypatch)
+    assert cycles.choose_hdri() == str(prefix / "sky" / "studio.exr")
+    assert "gone.exr" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("named", ["../outside.exr", "/etc/passwd",
+                                   "sky/missing.exr", ""])
+def test_a_sky_the_build_cannot_have_is_not_used(monkeypatch, tmp_path,
+                                                named):
+    monkeypatch.delenv(cycles.HDRI_ENV, raising=False)
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "none" / "*"))
+    (tmp_path / "outside.exr").write_bytes(b"")
+    _build_with_sky(tmp_path, monkeypatch, sky=named)
+    assert cycles.choose_hdri() is None
+
+
+def test_the_downloads_sky_lights_as_the_launch_video_did(monkeypatch,
+                                                          tmp_path):
+    """Turned so the key light falls from the left, at 0.7 so the gold
+    keeps its colour under AgX; the variables still win."""
+    for name in SETUP_ENVS:
+        monkeypatch.delenv(getattr(cycles, name), raising=False)
+    monkeypatch.setattr(cycles, "HDRI_GLOB", str(tmp_path / "none" / "*"))
+    prefix = _build_with_sky(tmp_path, monkeypatch)
+    setup = cycles.choose_setup()
+    assert setup.hdri == str(prefix / "sky" / "studio.exr")
+    assert (setup.rotation, setup.strength) == (90.0, 0.7)
+    monkeypatch.setenv(cycles.HDRI_ROTATION_ENV, "0")
+    monkeypatch.setenv(cycles.HDRI_STRENGTH_ENV, "1.5")
+    setup = cycles.choose_setup()
+    assert (setup.rotation, setup.strength) == (0.0, 1.5)
+
+
+def test_another_sky_keeps_the_plain_turn_and_strength(monkeypatch,
+                                                       tmp_path):
+    for name in SETUP_ENVS:
+        monkeypatch.delenv(getattr(cycles, name), raising=False)
+    _build_with_sky(tmp_path, monkeypatch)
+    mine = tmp_path / "mine.exr"
+    mine.write_bytes(b"")
+    monkeypatch.setenv(cycles.HDRI_ENV, str(mine))
+    setup = cycles.choose_setup()
+    assert (setup.hdri, setup.rotation, setup.strength) == (
+        str(mine), 0.0, 1.0)
 
 
 def test_fov_stays_vertical_in_a_tall_frame():
@@ -302,6 +380,8 @@ def fake(monkeypatch, tmp_path):
     clock = Clock()
     monkeypatch.setattr(cycles, "_load_module", lambda prefix: mod)
     monkeypatch.setattr(cycles, "_clock", clock)
+    # no installed build may lend these tests its sky
+    monkeypatch.setattr(raytrace, "cycles_dir", lambda: None)
     monkeypatch.delenv(cycles.DEVICE_ENV, raising=False)
     monkeypatch.delenv(cycles.DENOISE_ENV, raising=False)
     for name in SETUP_ENVS:

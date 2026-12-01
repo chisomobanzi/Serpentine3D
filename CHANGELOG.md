@@ -14,11 +14,14 @@
   gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
   Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
   glass and gems as clear stones that bend the light.
-- Raytraced mode sits the model in the pane's own background with its
-  shadow on an unseen floor, and finishes the image with AgX. Environment
-  variables choose the sky, its strength and turn, the look, the backdrop
-  and the render size (`SERP3D_CYCLES_HDRI`, `..._HDRI_STRENGTH`,
-  `..._HDRI_ROTATION`, `..._LOOK`, `..._BACKDROP`, `..._SCALE`).
+- Raytraced mode lights the model with a studio sky that comes with the
+  Cycles download (Studio Small 09 from Poly Haven, CC0), sits it in the
+  pane's own background with its shadow on an unseen floor, and finishes
+  the image with AgX. Environment variables choose another sky, its
+  strength and turn, the look, the backdrop and the render size
+  (`SERP3D_CYCLES_HDRI`, `..._HDRI_STRENGTH`, `..._HDRI_ROTATION`,
+  `..._LOOK`, `..._BACKDROP`, `..._SCALE`); a sky file that is not there
+  is passed over rather than rendered magenta.
 - Raytraced mode opens on the meshes the viewport already drew, and
   `SERP3D_CYCLES_MESH=fine` meshes curved surfaces finer for a final render,
   so their silhouettes show no facets.

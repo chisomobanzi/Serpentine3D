@@ -22,6 +22,7 @@ this module loads fine on a machine without it.
 from __future__ import annotations
 
 import glob
+import json
 import math
 import os
 import sys
@@ -62,11 +63,16 @@ def denoise_from(value: str | None) -> int | None:
         return max(1, int(v))
     except ValueError:
         return DENOISE_FROM_SAMPLE
-# Blender's own studio sky, when Blender is installed as a snap. The version
-# is a wildcard so the next snap bump does not lose it. Bundling a sky of our
-# own comes with the downloadable build.
+# Blender's own studio sky, when Blender is installed as a snap: the last
+# resort, after the sky the Cycles download brings. The version is a
+# wildcard so the next snap bump does not lose it.
 HDRI_GLOB = ("/snap/blender/current/*/datafiles/studiolights/world/"
              "courtyard.exr")
+# How the download's own sky (Poly Haven's Studio Small 09) lights the
+# model, as in the launch video: turned so the key light falls from the
+# left, and at 0.7 so gold keeps its colour under AgX.
+BUILD_SKY_ROTATION = 90.0
+BUILD_SKY_STRENGTH = 0.7
 # The light when no sky is found, on a build that can light with a plain
 # colour: an even overcast grey rather than a black frame.
 NO_SKY_GREY = (0.6, 0.6, 0.6)
@@ -156,12 +162,43 @@ def choose_device(listing) -> str:
     return next((d for d in _PREFERRED if d in have), "CPU")
 
 
+def build_sky() -> str | None:
+    """The sky the Cycles build being loaded brings: the file its
+    serpcycles.json names as "sky", when it is there inside the build."""
+    from . import cycles_dir
+    prefix = cycles_dir()
+    if prefix is None:
+        return None
+    try:
+        with open(os.path.join(prefix, "serpcycles.json"),
+                  encoding="utf-8") as f:
+            named = json.load(f).get("sky")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(named, str) or not named or os.path.isabs(named):
+        return None
+    path = os.path.normpath(os.path.join(prefix, named))
+    real = os.path.realpath(path)
+    if (not real.startswith(os.path.realpath(prefix) + os.sep)
+            or not os.path.isfile(real)):
+        return None
+    return path
+
+
 def choose_hdri() -> str | None:
-    """The sky that lights the scene. With none, the session renders
-    black: Cycles' default world is empty and the scene has no lamps."""
+    """The sky that lights the scene: SERP3D_CYCLES_HDRI's, else the one
+    the Cycles download brings, else Blender's courtyard where the Blender
+    snap is. With none, an overcast grey lights it (NO_SKY_GREY). A named
+    file that is not there is passed over: Cycles would show it magenta."""
     given = os.environ.get(HDRI_ENV)
     if given:
-        return given
+        if os.path.isfile(given):
+            return given
+        print(f"Raytraced: no sky at {given} ({HDRI_ENV}), so the default "
+              "lights the scene.", file=sys.stderr)
+    shipped = build_sky()
+    if shipped is not None:
+        return shipped
     found = sorted(glob.glob(HDRI_GLOB))
     return found[0] if found else None
 
@@ -194,9 +231,15 @@ class Setup:
 
 
 def choose_setup() -> Setup:
-    return Setup(hdri=choose_hdri(),
-                 strength=max(0.0, _env_float(HDRI_STRENGTH_ENV, 1.0)),
-                 rotation=_env_float(HDRI_ROTATION_ENV, 0.0),
+    hdri = choose_hdri()
+    # The download's own sky comes with the turn and strength it was set
+    # up with; any other starts plain. The variables win either way.
+    shipped = hdri is not None and hdri == build_sky()
+    strength = BUILD_SKY_STRENGTH if shipped else 1.0
+    rotation = BUILD_SKY_ROTATION if shipped else 0.0
+    return Setup(hdri=hdri,
+                 strength=max(0.0, _env_float(HDRI_STRENGTH_ENV, strength)),
+                 rotation=_env_float(HDRI_ROTATION_ENV, rotation),
                  look=_env_choice(LOOK_ENV, LOOKS),
                  backdrop=_env_choice(BACKDROP_ENV, BACKDROPS))
 
