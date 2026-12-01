@@ -91,6 +91,44 @@ def test_the_greyed_out_fields_make_room_while_nothing_is_selected(win):
     assert props.name_edit.isVisibleTo(props)
 
 
+# -- the few you change, and More for the rest --
+
+def test_the_shaders_and_the_key_settings_show_without_more(win):
+    card = _card(win)
+    for w in (*[card.mode_buttons[m] for m in ("shaded", "wireframe")],
+              card.view_combo, card.lens_box, card.stereo_box):
+        assert w.isVisibleTo(card), w
+
+
+def test_the_nitty_gritty_waits_behind_more(win):
+    card = _card(win)
+    rare = (card.analysis_buttons["zebra"], card.iso_buttons[None],
+            card.edges_box, card.plane_combo, card.grid_box,
+            card.sensor_combo, card.frame_buttons["2.39"],
+            card.echo_label)
+    assert not any(w.isVisibleTo(card) for w in rare)
+    card.toggle_more()
+    assert all(w.isVisibleTo(card) for w in rare)
+
+
+def test_more_stays_open_across_panes_and_selections(win):
+    card = _card(win)
+    card.toggle_more()
+    win._set_active_viewport(_top(win))
+    _select_something(win)
+    win.selection.clear()
+    QApplication.processEvents()
+    assert card.more_is_open()
+
+
+def test_stereo_s_separation_shows_once_stereo_is_on(win):
+    card = _card(win)
+    card.toggle_more()
+    assert not card.sep_box.isVisibleTo(card)
+    card.set_stereo(True)
+    assert card.sep_box.isVisibleTo(card)
+
+
 # -- it sets the pane you last clicked --
 
 def test_it_follows_the_pane_you_last_clicked(win):

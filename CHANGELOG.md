@@ -21,14 +21,14 @@
   a pane still opens showing as much as it always did, so a long lens
   doesn't start the app zoomed in.
 - **A View card at the foot of Properties** for the pane you last clicked:
-  its display mode and analysis, isocurves and edges, the view it looks
-  from, its drawing plane and grid, its lens, sensor and frame guide, and
-  its stereo. It is open while nothing is selected, where Properties had
-  only greyed-out fields to show, and one line saying what the pane is set
-  to while something is; its header opens or folds it. It changes the pane
-  without ending the command you are in, and says what the same change is
-  when typed. Each pane's title now gives its lens, and says when it is in
-  stereo.
+  its display mode, drawn as you would see it, the view it looks from, its
+  lens and stereo, and under More the rest (analysis, isocurves and edges,
+  drawing plane and grid, lens presets, sensor, frame guide, how far apart
+  the stereo eyes stand). It is open while nothing is selected, where
+  Properties had only greyed-out fields to show, and one line saying what
+  the pane is set to while something is; its header opens or folds it. It
+  changes the pane without ending the command you are in. Each pane's
+  title now gives its lens, and says when it is in stereo.
 
 ### Changed
 
