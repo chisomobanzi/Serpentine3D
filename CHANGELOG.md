@@ -22,9 +22,20 @@
   becomes a wall outline or a slot in one step. A single straight line
   offsets now too, on any construction plane. Contributed by LCmaster
   (#206).
+- **Copy=Yes on Rotate, Scale and Orient.** Rotate, Rotate3D, Scale,
+  Scale1D, Scale2D, ScaleNU, Orient and Orient3Pt take `Copy=Yes` at any
+  prompt: the original stays where it was and the transformed copy is
+  selected, on a sheet too for Rotate and Scale. Copy opens on No every
+  time, as Move's Vertical does, and isn't offered for a held face or edge,
+  which is turned or scaled where it is. Contributed by LCmaster (#205).
 
 ### Changed
 
+- **Mirror asks about the original with its Copy option.** `Copy=Yes`
+  (the default) keeps the original, `Copy=No` mirrors in place, and it is
+  set while picking, so the mirror line finishes the command instead of a
+  "Keep original?" question after it. A script that still answers that
+  question gets an unused-input error after the mirror is made (#205).
 - **The Windows installer is signed**, with a certificate from SignPath
   Foundation, so Windows shows a verified publisher instead of an unknown one.
   Every signature is approved by hand; the
