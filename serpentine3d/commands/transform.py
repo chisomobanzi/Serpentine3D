@@ -1372,3 +1372,57 @@ def _align_deltas(
         else:
             deltas.append((0.0, 0.0))
     return deltas
+
+
+@command("align")
+def cmd_align(ctx):
+    """Align objects' bounding boxes in the active CPlane."""
+    import math
+    objs = yield SelectReq("Select objects to align", keep=True)
+    cp = ctx.cplane
+    xdir = tuple(float(a) for a in cp.xdir)
+    ydir = tuple(float(a) for a in cp.ydir)
+    bounds = [_cplane_uv_bounds(o.shape, cp) for o in objs]
+
+    def _world_deltas(mode: str, target=None):
+        tuv = None if target is None else cp.from_world(target)[:2]
+        return [
+            tuple(du * x + dv * y for x, y in zip(xdir, ydir))
+            for du, dv in _align_deltas(bounds, mode, tuv)
+        ]
+
+    def _preview(mode: str, target=None):
+        deltas = _world_deltas(mode, target)
+        shapes = [
+            g.translate(o.shape, d)
+            if math.hypot(*d) >= 1e-9 else o.shape
+            for o, d in zip(objs, deltas)
+        ]
+        return g.make_compound(shapes) if shapes else None
+
+    mode = yield OptionReq(
+        "Alignment type",
+        options=ALIGN_MODES,
+        default="Left",
+        preview_fn=lambda opt: _preview(opt),
+    )
+    target = yield PointReq(
+        "Alignment point (Enter to align to selection)",
+        allow_empty=True,
+        preview_fn=lambda p: _preview(mode, p),
+    )
+    deltas = _world_deltas(mode, target)
+    moved = 0
+    with ctx.scene.batched():
+        for o, delta in zip(objs, deltas):
+            if math.hypot(*delta) < 1e-9:
+                continue
+            base = o.shape
+            ctx.scene.replace_shape(
+                o.id,
+                g.translate(base, delta),
+                moved=(base, math3d.translation(delta)),
+            )
+            moved += 1
+    ctx.select_result(objs)
+    ctx.echo(f"Aligned {len(objs)} object(s) ({mode}; {moved} moved).")
