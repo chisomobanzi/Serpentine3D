@@ -52,9 +52,12 @@ def fonts():
     if pair is None:
         # Real families only: fontconfig also lists aliases such as "Serif",
         # which Qt shows under the family they stand for ("DejaVu Serif" on
-        # GitHub's ARM runner, which has none of the pairs above)
+        # GitHub's ARM runner, which has none of the pairs above), and macOS
+        # its hidden system fonts (".Apple Color Emoji UI"), which sort first
+        # and which the family box never lists
         candidates = [family for family in sorted(families)
                       if QFontDatabase.styles(family)
+                      and not QFontDatabase.isPrivateFamily(family)
                       and QFontInfo(QFont(family)).family() == family]
         pair = next(((first, second)
                      for first in candidates for second in candidates
