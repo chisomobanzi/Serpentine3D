@@ -548,7 +548,7 @@ doc.<span class="c-fn">export</span>(args[<span class="c-num">0</span>] <span cl
     if (/Android|iPhone|iPad/.test(ua) || (/Mac OS X/.test(ua) && navigator.maxTouchPoints > 1)) return;
     var pick = /Windows/.test(ua) ? ["Windows", "Serpentine3D-Setup-x86_64.exe", "119 MB"]
              : /Mac OS X/.test(ua) ? ["macOS", "Serpentine3D-0.13.3-arm64.dmg", "268 MB"]
-             : /Linux/.test(ua) ? (/aarch64|arm64/.test(ua) ? ["Linux", "Serpentine3D-aarch64.AppImage", "516 MB"]
+             : /Linux/.test(ua) ? (/aarch64|arm64/.test(ua) ? ["Linux", "Serpentine3D-aarch64.AppImage", "515 MB"]
                                 : ["Linux", "Serpentine3D-x86_64.AppImage", "509 MB"]) : null;
     if (!pick) return;
     var b = document.querySelector("[data-dl]"), card = document.querySelector('.dl-card[data-os="' + pick[0] + '"]');
