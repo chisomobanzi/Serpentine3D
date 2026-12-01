@@ -1310,3 +1310,65 @@ def cmd_scale2d(ctx):
         matrix=math3d.axis_scaling(base, normal, 1.0 / factor)
         @ math3d.scaling(base, factor),
         copy=(ctx.opt("Copy", "No") == "Yes"))
+
+
+ALIGN_MODES = [
+    "Bottom", "Concentric", "HorizCenter", "Left", "Right", "Top", "VertCenter",
+]
+
+
+def _cplane_uv_bounds(shape, cp) -> tuple[float, float, float, float]:
+    """Return (u_min, u_max, v_min, v_max) of `shape` in CPlane `cp`."""
+    mn, mx = g.bbox(shape)
+    if cp.is_world_xy():
+        return float(mn[0]), float(mx[0]), float(mn[1]), float(mx[1])
+    pts = [
+        cp.from_world((x, y, z))
+        for x in (mn[0], mx[0])
+        for y in (mn[1], mx[1])
+        for z in (mn[2], mx[2])
+    ]
+    us = [p[0] for p in pts]
+    vs = [p[1] for p in pts]
+    return float(min(us)), float(max(us)), float(min(vs)), float(max(vs))
+
+
+def _align_deltas(
+    bounds: list[tuple[float, float, float, float]],
+    mode: str,
+    target_uv: tuple[float, float] | None = None,
+) -> list[tuple[float, float]]:
+    """Compute per-object (du, dv) CPlane shifts for `mode`."""
+    if not bounds:
+        return []
+    all_u0 = min(b[0] for b in bounds)
+    all_u1 = max(b[1] for b in bounds)
+    all_v0 = min(b[2] for b in bounds)
+    all_v1 = max(b[3] for b in bounds)
+    tu = (all_u0 + all_u1) / 2.0 if target_uv is None else float(target_uv[0])
+    tv = (all_v0 + all_v1) / 2.0 if target_uv is None else float(target_uv[1])
+
+    deltas: list[tuple[float, float]] = []
+    for u0, u1, v0, v1 in bounds:
+        uc, vc = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+        if mode == "Left":
+            ref = all_u0 if target_uv is None else tu
+            deltas.append((ref - u0, 0.0))
+        elif mode == "Right":
+            ref = all_u1 if target_uv is None else tu
+            deltas.append((ref - u1, 0.0))
+        elif mode == "Bottom":
+            ref = all_v0 if target_uv is None else tv
+            deltas.append((0.0, ref - v0))
+        elif mode == "Top":
+            ref = all_v1 if target_uv is None else tv
+            deltas.append((0.0, ref - v1))
+        elif mode == "HorizCenter":
+            deltas.append((0.0, tv - vc))
+        elif mode == "VertCenter":
+            deltas.append((tu - uc, 0.0))
+        elif mode == "Concentric":
+            deltas.append((tu - uc, tv - vc))
+        else:
+            deltas.append((0.0, 0.0))
+    return deltas
