@@ -109,6 +109,19 @@ def _proc():
     return scene, ctx, proc
 
 
+def test_polygon_offers_its_mode_once_as_a_chip():
+    """Inscribed or Circumscribed is the Mode chip's value, as in Rhino:
+    the same two words again beside it would be a second way to say it."""
+    _scene, _ctx, proc = _proc()
+    proc.run("polygon")
+
+    assert dict(proc.option_chips())["Mode"] == "Inscribed"
+    assert proc.keyword_chips() == ["Edge", "Star"]
+    proc.provide_text("m=Circumscribed")
+    assert dict(proc.option_chips())["Mode"] == "Circumscribed"
+    proc.cancel()
+
+
 def test_polygon_default_inscribed_point_radius_diameter_and_math():
     scene, _ctx, proc = _proc()
 
@@ -171,8 +184,8 @@ def test_polygon_numsides_and_mode_options_and_session_stickiness():
     proc.provide_text("NumSides")
     proc.provide_text("5")
     assert dict(proc.option_chips())["NumSides"] == "5"
-    # Keyword Inscribed flips back
-    proc.provide_text("Inscribed")
+    # Mode back to Inscribed
+    proc.provide_text("m=Inscribed")
     assert dict(proc.option_chips())["Mode"] == "Inscribed"
     proc.provide_text("0,0,0")
     # Change NumSides while at the radius prompt

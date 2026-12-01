@@ -745,8 +745,7 @@ def cmd_polygon(ctx):
     while True:
         center = yield PointReq(
             "Center of polygon",
-            extra_options=("NumSides", "Inscribed", "Circumscribed",
-                           "Edge", "Star"),
+            extra_options=("NumSides", "Edge", "Star"),
             choices={"NumSides": [str(state["sides"])],
                      "Mode": ["Inscribed", "Circumscribed"]},
             option_changed=lambda: _sync_polygon_state(
@@ -754,11 +753,6 @@ def cmd_polygon(ctx):
         )
         if center == "NumSides":
             yield from _ask_polygon_sides(ctx, state)
-            continue
-        if center in ("Inscribed", "Circumscribed"):
-            state["mode"] = center
-            ctx.options["Mode"] = center
-            set_sticky(ctx, ctx.current_command, "Mode", center)
             continue
         if center == "Edge":
             yield from _polygon_from_edge(ctx, state)
