@@ -15,6 +15,31 @@ def cmd_selcrv(ctx):
     yield from ()
 
 
+def _select_curves(ctx, *, closed: bool):
+    from ..core import geometry as g
+    ids = [
+        o.id for o in ctx.scene.selectable_objects()
+        if o.kind == "curve" and g.is_closed_curve(o.shape) is closed
+    ]
+    ctx.selection.set(ids)
+    label = "closed curve(s)" if closed else "open curve(s)"
+    ctx.echo(f"Selected {len(ids)} {label}.")
+
+
+@command("selclosedcrv", aliases=("selclosedcurves",), mutates=False)
+def cmd_selclosedcrv(ctx):
+    """Select every closed curve."""
+    _select_curves(ctx, closed=True)
+    yield from ()
+
+
+@command("selopencrv", aliases=("selopencurves",), mutates=False)
+def cmd_selopencrv(ctx):
+    """Select every open curve."""
+    _select_curves(ctx, closed=False)
+    yield from ()
+
+
 @command("selhatch", aliases=("selhatches",), mutates=False)
 def cmd_selhatch(ctx):
     _select_kind(ctx, "hatch", "hatch(es)")
