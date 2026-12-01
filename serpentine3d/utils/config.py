@@ -70,6 +70,10 @@ DEFAULT_SHORTCUTS = {
     "Ctrl+Shift+E": "zoomextents",
 }
 SHORTCUT_DEFAULTS_VERSION = 2
+# The factory keys each version after the first added. Settings saved
+# since then already hold every other factory key the user kept, so an
+# upgrade brings in only these, and one the user took out stays out.
+SHORTCUTS_ADDED_IN = {2: ("Backspace",)}
 
 DEFAULTS = {
     "mouse": {
@@ -151,14 +155,18 @@ class Config:
             return
         _merge(self.data, stored)
         shortcuts = stored.get("shortcuts", {}) or {}
-        if stored.get("shortcut_defaults_version", 0) < SHORTCUT_DEFAULTS_VERSION:
+        version = stored.get("shortcut_defaults_version", 0)
+        if version < SHORTCUT_DEFAULTS_VERSION:
             # Upgrade once, preserving Qt-equivalent custom bindings. The
             # version makes subsequent saves authoritative, so deleting a
             # factory shortcut does not bring it back on the next launch.
             from PySide6.QtGui import QKeySequence
             custom_keys = {QKeySequence(key).toString() for key in shortcuts}
+            new_keys = DEFAULT_SHORTCUTS if version < 1 else [
+                key for v in range(version + 1, SHORTCUT_DEFAULTS_VERSION + 1)
+                for key in SHORTCUTS_ADDED_IN.get(v, ())]
             self.data["shortcuts"] = {
-                key: command for key, command in DEFAULT_SHORTCUTS.items()
+                key: DEFAULT_SHORTCUTS[key] for key in new_keys
                 if QKeySequence(key).toString() not in custom_keys
             }
             self.data["shortcuts"].update(shortcuts)

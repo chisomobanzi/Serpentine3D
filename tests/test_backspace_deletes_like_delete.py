@@ -72,6 +72,34 @@ def test_settings_saved_before_get_backspace_too(open_window):
     assert window.scene.get(line.id) is None
 
 
+def test_a_factory_key_removed_before_stays_removed(tmp_path):
+    """The upgrade adds Backspace and nothing else: settings saved after
+    the factory keys were first merged in say which ones the user took
+    out, and they stay out."""
+    from serpentine3d.utils.config import DEFAULT_SHORTCUTS, Config
+    shortcuts = {key: command for key, command in DEFAULT_SHORTCUTS.items()
+                 if key not in ("Backspace", "F10")}
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"shortcuts": shortcuts,
+                                "shortcut_defaults_version": 1}),
+                    encoding="utf-8")
+    kept = Config(str(path)).get("shortcuts")
+    assert kept["Backspace"] == "delete"
+    assert "F10" not in kept
+
+
+def test_every_version_names_the_factory_keys_it_added():
+    from serpentine3d.utils.config import (
+        DEFAULT_SHORTCUTS,
+        SHORTCUT_DEFAULTS_VERSION,
+        SHORTCUTS_ADDED_IN,
+    )
+    assert set(SHORTCUTS_ADDED_IN) == set(
+        range(2, SHORTCUT_DEFAULTS_VERSION + 1))
+    for keys in SHORTCUTS_ADDED_IN.values():
+        assert keys and all(key in DEFAULT_SHORTCUTS for key in keys)
+
+
 def test_backspace_bound_to_something_else_keeps_that(open_window,
                                                       monkeypatch):
     window = open_window({"shortcuts": {"Backspace": "zoomextents"},
