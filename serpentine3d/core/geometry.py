@@ -1574,7 +1574,9 @@ def _arc_parameter_at(edge, point: Point) -> float:
 
 
 def _trimmed_arc_piece(edge, p_from: Point, p_to: Point,
-                       piece: int, radius: float):
+                       piece: int, radius: float,
+                       label: str = "Fillet radius",
+                       what: str = "rounds"):
     """The part of an arc edge running from p_from to p_to in the edge's
     own direction. A radius that eats the piece backwards is the rounds
     overlapping, refused with the piece's number."""
@@ -1582,7 +1584,7 @@ def _trimmed_arc_piece(edge, p_from: Point, p_to: Point,
     u_to = _arc_parameter_at(edge, p_to)
     if u_to <= u_from + 1e-9:
         raise GeometryError(
-            f"Fillet radius {radius:g} is too large: the rounds overlap "
+            f"{label} {radius:g} is too large: the {what} overlap "
             f"on piece {piece + 1} of the polyline")
     from OCP.Geom import Geom_TrimmedCurve
     base = occ.edge_adaptor(edge).Curve().Curve()
@@ -6398,22 +6400,226 @@ def project_to_plane(shape, origin: Point, normal: Point):
     return _map_points(shape, _proj, "ProjectToCPlane")
 
 
-def chamfer_curves(edge_a, edge_b, d1: float, d2: float | None = None):
-    """Chamfer two line/arc edges: returns (trimmed_a, bevel, trimmed_b)."""
+def _point_at_distance(edge, corner: Point, dist: float) -> Point:
+    """Point along `edge` at arc-length `dist` from `corner` (or far end if full)."""
+    import numpy as np
+    from OCP.GCPnts import GCPnts_AbscissaPoint
+    far = _far_end(edge, corner)
+    total = curve_length(edge)
+    if dist >= total - tol():
+        if dist > total + tol():
+            raise GeometryError("Chamfer produced no result")
+        return far
+    ad = occ.edge_adaptor(edge)
+    p0 = _curve_ends(edge)[0]
+    at_start = float(np.linalg.norm(np.asarray(p0) - np.asarray(corner))) <= tol()
+    u0 = ad.FirstParameter() if at_start else ad.LastParameter()
+    signed = float(dist) if at_start else -float(dist)
+    ab = GCPnts_AbscissaPoint(ad, signed, u0)
+    if not ab.IsDone():
+        raise GeometryError("Chamfer produced no result")
+    return pnt_tuple(ad.Value(ab.Parameter()))
+
+
+def chamfer_curves(edge_a, edge_b, d1: float, d2: float | None = None,
+                   near_a: Point | None = None,
+                   near_b: Point | None = None):
+    """Chamfer two coplanar line/arc edges: returns (trimmed_a, bevel, trimmed_b).
+
+    A trimmed curve is None where the chamfer distance used all of it.
+    """
+    from OCP.BRep import BRep_Tool
     from OCP.ChFi2d import ChFi2d_ChamferAPI
     if d1 <= 0:
         raise GeometryError("Chamfer distance must be positive")
     if d2 is None:
         d2 = d1
-    api = ChFi2d_ChamferAPI(occ.to_edge(edge_a), occ.to_edge(edge_b))
+    elif d2 <= 0:
+        raise GeometryError("Chamfer distance must be positive")
+    edges_a = edges_of(edge_a)
+    edges_b = edges_of(edge_b)
+    if not edges_a or not edges_b:
+        raise GeometryError("Chamfer requires curve edges")
+    ea = occ.to_edge(edge_near(edge_a, near_a)
+                     if (len(edges_a) > 1 and near_a is not None) else edges_a[0])
+    eb = occ.to_edge(edge_near(edge_b, near_b)
+                     if (len(edges_b) > 1 and near_b is not None) else edges_b[0])
+    whole_a, whole_b = edge_a, edge_b
+    between = (tuple((p + q) / 2 for p, q in zip(near_a, near_b))
+               if near_a is not None and near_b is not None else None)
+    at = _shared_end(ea, eb, between)
+    if at is None and (near_a is not None or near_b is not None):
+        pa = near_a if near_a is not None else curve_endpoints(ea)[1]
+        pb = near_b if near_b is not None else curve_endpoints(eb)[0]
+        whole_a, whole_b = corner_curves(edge_a, edge_b, pa, pb)
+        at = _shared_end(whole_a, whole_b, between)
+        if at is not None:
+            ea = occ.to_edge(edge_near(whole_a, at))
+            eb = occ.to_edge(edge_near(whole_b, at))
+    ka, kb = ((_half_to(ea, at), _half_to(eb, at))
+              if (at is not None and len(_shared_ends(ea, eb)) > 1)
+              else (ea, eb))
+    api = ChFi2d_ChamferAPI(ka, kb)
     if not api.Perform():
         raise GeometryError("Chamfer failed (curves may not meet)")
     ea_out = occ.TopoDS_Edge()
     eb_out = occ.TopoDS_Edge()
-    bevel = api.Result(ea_out, eb_out, float(d1), float(d2))
+    try:
+        bevel = api.Result(ea_out, eb_out, float(d1), float(d2))
+    except Exception:                                     # noqa: BLE001
+        bevel = occ.TopoDS_Edge()
     if bevel.IsNull():
-        raise GeometryError("Chamfer produced no result")
-    return ea_out, bevel, eb_out
+        if at is None:
+            raise GeometryError("Chamfer produced no result")
+        for_a = _point_at_distance(ea, at, float(d1))
+        for_b = _point_at_distance(eb, at, float(d2))
+        bevel = make_line(for_a, for_b)
+    elif at is not None:
+        for_a, for_b = (_arc_ends_on(bevel, ea_out, eb_out)
+                        or _nearest_each(_curve_ends(bevel),
+                                         *_away_from(at, ka, kb)))
+    if at is not None:
+        ea_cut = _cut_back_to(ea, BRep_Tool.Curve_s(ea, 0.0, 0.0), for_a, at)
+        eb_cut = _cut_back_to(eb, BRep_Tool.Curve_s(eb, 0.0, 0.0), for_b, at)
+        if ea_cut is None or eb_cut is None:
+            if ea_cut is None:
+                for_a = _far_end(ea, at)
+            if eb_cut is None:
+                for_b = _far_end(eb, at)
+            bevel = make_line(for_a, for_b)
+    else:
+        ea_cut, eb_cut = ea_out, eb_out
+        for_a = _shared_end(bevel, ea_cut)
+        for_b = _shared_end(bevel, eb_cut)
+    res_a = (_with_the_rest(whole_a, ea, ea_cut, for_a)
+             if (len(edges_of(whole_a)) > 1 and for_a is not None) else ea_cut)
+    res_b = (_with_the_rest(whole_b, eb, eb_cut, for_b)
+             if (len(edges_of(whole_b)) > 1 and for_b is not None) else eb_cut)
+    return res_a, bevel, res_b
+
+
+def _same_curve_corner_edges(curve, near_a: Point | None,
+                             near_b: Point | None, verb: str) -> tuple:
+    """Resolve two adjacent segments clicked on the same polyline curve."""
+    edges = edges_of(curve)
+    if near_a is None or near_b is None or len(edges) < 2:
+        raise GeometryError(f"A curve cannot be {verb} with itself.")
+    ea = occ.to_edge(edge_near(curve, near_a))
+    eb = occ.to_edge(edge_near(curve, near_b))
+    if ea.IsSame(eb):
+        raise GeometryError(f"A curve cannot be {verb} with itself.")
+    between = tuple((p + q) / 2 for p, q in zip(near_a, near_b))
+    shared = _shared_end(ea, eb, between)
+    if shared is None:
+        raise GeometryError("Those segments do not meet at a corner.")
+    rest = [e for e in edges if not e.IsSame(ea) and not e.IsSame(eb)]
+    return ea, eb, rest, shared
+
+
+def chamfer_polyline_corner(curve, d1: float, d2: float | None = None,
+                            near_a: Point | None = None,
+                            near_b: Point | None = None) -> tuple:
+    """Chamfer the corner between two meeting segments of the same curve.
+
+    Returns (joined_curve, bevel) so the caller can either replace the curve
+    in place (Trim=Yes) or add the standalone bevel segment (Trim=No).
+    """
+    ea, eb, rest, _ = _same_curve_corner_edges(
+        curve, near_a, near_b, "chamfered")
+    ea_cut, bevel, eb_cut = chamfer_curves(
+        ea, eb, d1, d2, near_a=near_a, near_b=near_b)
+    pieces = [p for p in (ea_cut, bevel, eb_cut) if p is not None]
+    return join_curves(pieces + rest), bevel
+
+
+def chamfer_corners(curve, distance: float) -> TopoDS_Shape:
+    """Bevel every sharp corner of an open or closed polyline with `distance`."""
+    import numpy as np
+    from OCP.GeomAbs import GeomAbs_CurveType
+
+    if distance <= 0:
+        raise GeometryError("Chamfer distance must be positive")
+    edges = edges_of(curve)
+    line_t = GeomAbs_CurveType.GeomAbs_Line
+    arc_t = GeomAbs_CurveType.GeomAbs_Circle
+    for k, e in enumerate(edges):
+        kind = occ.edge_adaptor(e).GetType()
+        if kind not in (line_t, arc_t):
+            raise GeometryError(
+                "chamfercorners bevels straight and arc pieces — piece "
+                f"{k + 1} is neither")
+    closed = is_closed_curve(curve)
+    n = len(edges)
+    ends = [curve_endpoints(e) for e in edges]
+    corner_at = {}             # joint k -> (ta, bevel, tb)
+
+    for k in range(n if closed else n - 1):
+        j2 = (k + 1) % n
+        a_start, a_end = ends[k]
+        b_start, b_end = ends[j2]
+        best = None
+        for a_at_start in (True, False):
+            p = a_start if a_at_start else a_end
+            for b_at_start in (True, False):
+                q = b_start if b_at_start else b_end
+                d2 = sum((x - y) ** 2 for x, y in zip(p, q))
+                if best is None or d2 < best[0]:
+                    best = (d2, p, a_at_start, b_at_start)
+        d2, _near, a_at_start, b_at_start = best
+        if d2 > tol() ** 2:
+            continue
+        din = _piece_end_tangent(edges[k], at_start=a_at_start)
+        dout = _piece_end_tangent(edges[j2], at_start=b_at_start)
+        dot = float(np.dot(din, dout))
+        if dot < -1 + 1e-9 or dot > 1 - 1e-9:
+            continue
+        try:
+            corner_at[k] = chamfer_curves(edges[k], edges[j2], distance)
+        except GeometryError as exc:
+            raise GeometryError(
+                f"Chamfer distance {distance:g} is too large at the joint "
+                f"after piece {k + 1}: {exc}")
+
+    out = []
+    for j in range(n):
+        prev = (j - 1) % n
+        chamfered_in = j in corner_at
+        chamfered_out = (closed or j > 0) and prev in corner_at
+        entry = corner_at[j] if chamfered_in else None
+        exit_ = corner_at[prev] if chamfered_out else None
+        if not chamfered_in and not chamfered_out:
+            out.append(edges[j])
+        elif not chamfered_out:
+            if entry[0] is not None:
+                out.append(entry[0])
+        elif not chamfered_in:
+            if exit_[2] is not None:
+                out.append(exit_[2])
+        elif entry[0] is None or exit_[2] is None:
+            raise GeometryError(
+                f"Chamfer distance {distance:g} is too large: the "
+                f"chamfers overlap on piece {j + 1} of the polyline")
+        else:
+            p_from = _shared_end(exit_[1], exit_[2])
+            p_to = _shared_end(entry[1], entry[0])
+            if p_from is None or p_to is None:
+                raise GeometryError(
+                    f"Chamfer distance {distance:g} failed on piece {j + 1}")
+            if occ.edge_adaptor(edges[j]).GetType() == line_t:
+                run = np.array(p_to, float) - np.array(p_from, float)
+                old = np.array(ends[j][1], float) - np.array(ends[j][0], float)
+                if float(np.dot(run, old)) <= 0 or np.linalg.norm(run) <= tight():
+                    raise GeometryError(
+                        f"Chamfer distance {distance:g} is too large: the "
+                        f"chamfers overlap on piece {j + 1} of the polyline")
+                out.append(make_line(p_from, p_to))
+            else:
+                out.append(_trimmed_arc_piece(
+                    edges[j], p_from, p_to, j, distance,
+                    label="Chamfer distance", what="chamfers"))
+        if entry is not None:
+            out.append(entry[1])
+    return join_curves(out)
 
 
 def _strip_from_rows(anchor_row, tangent_row, length, v_knots, v_mults,

@@ -28,6 +28,13 @@
   selected, on a sheet too for Rotate and Scale. Copy opens on No every
   time, as Move's Vertical does, and isn't offered for a held face or edge,
   which is turned or scaled where it is. Contributed by LCmaster (#205).
+- **Chamfer inside a polyline, and every corner at once.** Chamfer bevels
+  a corner between two segments of one polyline or rectangle, picked by
+  clicking each side of it, with one distance or two (`2,4`); Trim=No adds
+  the bevel and leaves the curves as they were. `chamfercorners` bevels
+  every corner of a polyline in one go. Chamfer has a button beside Fillet,
+  and a solid or a held edge given to it is chamfered as ChamferEdge would.
+  Contributed by LCmaster (#204).
 
 ### Changed
 
@@ -44,6 +51,10 @@
 
 ### Fixed
 
+- **Chamfer between two curves keeps the sides you clicked.** Lines that
+  stop short of their corner are carried to it first, as Fillet does, and
+  crossing lines keep the arms clicked instead of their far ends as well
+  (#204).
 - **Show leaves what was selected selected** (#199). Hiding something to
   get at what is behind it, picking that, then running `show` is how you
   find one curve in a big model, but `show` let go of the pick, as every

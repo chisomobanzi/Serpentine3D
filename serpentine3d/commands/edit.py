@@ -461,6 +461,28 @@ def cmd_filletcorners(ctx):
     ctx.echo(f"Rounded every corner of {new.name} (r={radius:g}).")
 
 
+@command("chamfercorners")
+def cmd_chamfercorners(ctx):
+    """Bevel every sharp corner of a polyline at once with one distance."""
+    from .solids_edit import _edge_size_req
+    objs = yield SelectReq("Select polyline to chamfer every corner of",
+                           kinds=("curve",), max_count=1)
+    read, req = _edge_size_req(
+        ctx, objs, "Chamfer distance (click, or type a number)",
+        lambda d: g.chamfer_corners(objs[0].shape, d))
+    dist = read((yield req))
+    if dist < 1e-9:
+        ctx.echo("Zero distance — nothing chamfered.")
+        return
+    try:
+        new = ctx.scene.replace_shape(
+            objs[0].id, g.chamfer_corners(objs[0].shape, dist))
+    except g.GeometryError as exc:
+        ctx.echo(f"{objs[0].name}: {exc}")
+        return
+    ctx.echo(f"Chamfered every corner of {new.name} (d={dist:g}).")
+
+
 @command("explode", aliases=("x",))
 def cmd_explode(ctx):
     objs = yield SelectReq("Select objects to explode")
@@ -1238,28 +1260,83 @@ def cmd_smooth(ctx):
     ctx.echo(f"Smoothed {n} curve(s).")
 
 
+def _parse_chamfer_distances(text: str, units: str):
+    """Parse 'd' or 'd1,d2' chamfer distance text in document units."""
+    from ..utils.units import parse_length
+    if "," in text:
+        s1, _, s2 = text.partition(",")
+        d1 = parse_length(s1, units)
+        d2 = parse_length(s2, units)
+        if d1 is None or d2 is None:
+            return None, None
+        return d1, d2
+    d1 = parse_length(text, units)
+    return d1, None
+
+
 @command("chamfer")
 def cmd_chamfer(ctx):
-    """Bevel the corner between two curves with straight cut-offs."""
-    a = yield SelectReq("Select first curve to chamfer", kinds=("curve",),
-                        max_count=1)
-    b = yield SelectReq("Select second curve", kinds=("curve",),
-                        max_count=1, allow_preselected=False)
+    """Bevel the corner between two curves (or within a polyline) with straight cut-offs."""
     from .base import TextReq
-    from ..utils.units import parse_length
+    from .solids_edit import cmd_chamferedge
+
+    held = ctx.selection.objects()
+    edge_objects = [ctx.scene.get(oid)
+                    for oid, kind, _ in ctx.selection.subobjects
+                    if kind == "edge"]
+    if (any(o is not None and o.kind in ("solid", "surface")
+            for o in edge_objects)
+            or (held and all(o.kind in ("solid", "surface") for o in held))):
+        yield from cmd_chamferedge(ctx)
+        return
+
+    trim_choices = {"Trim": ["Yes", "No"]}
+    a = yield SelectReq("Select first curve to chamfer",
+                        kinds=("curve", "solid", "surface"),
+                        max_count=1, choices=trim_choices,
+                        want_point=True, allow_preselected=False)
+    if a[0].kind != "curve":
+        yield from cmd_chamferedge(ctx, objs=a)
+        return
+    near_a = ctx.pick_points.get(a[0].id)
+    b = yield SelectReq("Select second curve", kinds=("curve",),
+                        max_count=1, allow_preselected=False,
+                        choices=trim_choices, want_point=True)
+    near_b = ctx.pick_points.get(b[0].id)
+    same_curve = (b[0].id == a[0].id)
+    if same_curve:
+        try:
+            g._same_curve_corner_edges(a[0].shape, near_a, near_b, "chamfered")
+        except g.GeometryError as exc:
+            ctx.echo(f"{exc}")
+            return
+
     t = yield TextReq("Chamfer distance (or d1,d2)", default="1")
-    if "," in t:
-        s1, _, s2 = t.partition(",")
-        d1 = parse_length(s1, ctx.scene.units)
-        d2 = parse_length(s2, ctx.scene.units)
-    else:
-        d1 = parse_length(t, ctx.scene.units)
-        d2 = None
+    d1, d2 = _parse_chamfer_distances(t, ctx.scene.units)
     if d1 is None:
         ctx.echo("Could not parse distance.")
         return
-    ea, bevel, eb = g.chamfer_curves(a[0].shape, b[0].shape, d1, d2)
-    joined = g.join_curves([ea, bevel, eb])
-    ctx.scene.remove(b[0].id)
-    new = ctx.scene.replace_shape(a[0].id, joined)
-    ctx.echo(f"Chamfered into {new.name}.")
+
+    trim = ctx.opt("Trim", "Yes") == "Yes"
+    try:
+        if same_curve:
+            joined, bevel = g.chamfer_polyline_corner(
+                a[0].shape, d1, d2, near_a=near_a, near_b=near_b)
+        else:
+            ea, bevel, eb = g.chamfer_curves(
+                a[0].shape, b[0].shape, d1, d2, near_a=near_a, near_b=near_b)
+            pieces = [p for p in (ea, bevel, eb) if p is not None]
+            joined = g.join_curves(pieces) if trim else None
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc}")
+        return
+    if trim:
+        if not same_curve:
+            ctx.scene.remove(b[0].id)
+        new = ctx.scene.replace_shape(a[0].id, joined)
+        ctx.select_result([new])
+        ctx.echo(f"Chamfered into {new.name}.")
+    else:
+        added = ctx.scene.add(bevel, layer_id=a[0].layer_id)
+        ctx.select_result([added])
+        ctx.echo("Chamfer bevel added.")

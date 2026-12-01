@@ -1014,7 +1014,7 @@ class MainWindow(QMainWindow):
              ("Boolean difference", "booleandifference"),
              ("Boolean intersection", "booleanintersection")],
             [("Trim", "trim"), ("Split", "split"), ("Offset", "offset"),
-             ("Fillet", "fillet")],
+             ("Fillet", "fillet"), ("Chamfer", "chamfer")],
             [("Join", "join"), ("Explode", "explode"),
              ("Control points", "pointson"), ("Delete", "delete")],
         ]
