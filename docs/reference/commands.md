@@ -225,6 +225,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `bringforward` (`bringforwards`) | Nudge the selected objects one step towards the front. |
 | `bringtofront` (`bf`) | Draw the selected objects on top of overlapping ones. |
 | `changelayer` (`tolayer`) | Move objects to a layer by name (created if missing). |
+| `copytolayer` | Copy objects to a layer by name (created if missing); the originals stay put. |
 | `count` | Count objects: totals by block, kind and layer (for takeoffs). |
 | `getusertext` | Report the user text on the selected objects, as Rhino's GetUserText does: one key's value, or with Enter every key. |
 | `group` | Group objects and keep them selected. |
