@@ -121,26 +121,36 @@ def _glibc() -> tuple[int, ...] | None:
 def build_for_here() -> tuple[Build | None, str | None]:
     """The build for this computer, or None and why there is none."""
     none = "The Cycles renderer has no download for {} yet."
-    if sys.platform == "win32":
-        return None, none.format("Windows")
-    if sys.platform == "darwin":
-        return None, none.format("macOS")
-    if not sys.platform.startswith("linux"):
-        return None, none.format(sys.platform)
     machine = platform.machine().lower()
-    if machine in ("aarch64", "arm64"):
-        return None, none.format("Linux on ARM")
-    if machine not in ("x86_64", "amd64"):
-        return None, none.format(f"Linux on {machine}")
-    glibc = _glibc()
-    want = ".".join(map(str, MIN_GLIBC))
-    if glibc is None:
-        return None, (f"The Cycles renderer needs a Linux with glibc {want} "
-                      "or newer.")
-    if glibc < MIN_GLIBC:
-        return None, (f"The Cycles renderer needs glibc {want} or newer; "
-                      f"this system has {'.'.join(map(str, glibc))}.")
-    build = BUILDS["linux-x86_64"]
+    arm = machine in ("aarch64", "arm64")
+    x86_64 = machine in ("x86_64", "amd64")
+    if sys.platform == "win32":
+        if not x86_64:
+            return None, none.format(
+                "Windows on ARM" if arm else f"Windows on {machine}")
+        system = "Windows"
+        build = BUILDS.get("windows-x86_64")
+    elif sys.platform == "darwin":
+        return None, none.format("macOS")
+    elif sys.platform.startswith("linux"):
+        if arm:
+            return None, none.format("Linux on ARM")
+        if not x86_64:
+            return None, none.format(f"Linux on {machine}")
+        glibc = _glibc()
+        want = ".".join(map(str, MIN_GLIBC))
+        if glibc is None:
+            return None, (f"The Cycles renderer needs a Linux with glibc "
+                          f"{want} or newer.")
+        if glibc < MIN_GLIBC:
+            return None, (f"The Cycles renderer needs glibc {want} or newer; "
+                          f"this system has {'.'.join(map(str, glibc))}.")
+        system = "Linux"
+        build = BUILDS.get("linux-x86_64")
+    else:
+        return None, none.format(sys.platform)
+    if build is None:
+        return None, none.format(system)
     if _python() not in build.pythons:
         return None, (f"The Cycles renderer has no module for Python "
                       f"{_python()} (it has {build.pythons[0]} to "
