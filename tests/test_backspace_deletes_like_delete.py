@@ -84,6 +84,16 @@ def test_backspace_bound_to_something_else_keeps_that(open_window,
     assert window.scene.get(line.id) is not None
 
 
+def test_backspace_in_an_empty_command_line_deletes_the_pick(open_window):
+    """Typing a command leaves the keyboard in the command line, and an
+    empty prompt hands Backspace to the model, as it does Delete (#97)."""
+    window = open_window()
+    line = _picked_line(window)
+    _press(window.command_line.input, Qt.Key.Key_Backspace)
+    assert window.scene.get(line.id) is None
+    assert window.command_line.input.hasFocus()
+
+
 def test_backspace_in_the_command_line_only_edits_the_text(open_window):
     window = open_window()
     line = _picked_line(window)
