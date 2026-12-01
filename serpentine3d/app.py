@@ -554,9 +554,9 @@ class MainWindow(QMainWindow):
 
     def _viewport_title(self, vp) -> str:
         """What a pane is showing, in the order you would say it: the view,
-        then how it is drawn, then whether a clipping plane cuts it. A
-        layout says which sheet instead of the view, since a sheet has no
-        camera to name.
+        then how it is drawn, its lens and whether it is in stereo, then
+        whether a clipping plane cuts it. A layout says which sheet instead
+        of the view, since a sheet has no camera to name.
 
         A hidden plane still cuts, as in Rhino, with nothing on screen to
         show it, so a model missing a part says why where you look first,
@@ -567,7 +567,8 @@ class MainWindow(QMainWindow):
             lay = next((l for l in self.scene.layouts if l.id == vp.space),
                        None)
             place = lay.name if lay else "Layout"
-        title = f"{place} · {vp.display_mode.capitalize()}"
+        from .ui.view_card import pane_summary
+        title = f"{place} · {pane_summary(vp)}"
         return f"{title} · Cut" if vp.is_cut() else title
 
     def _refresh_viewport_titles(self):
@@ -662,8 +663,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_stereo(self, vp):
         """Stereo on or off in `vp`, which need not be the active pane."""
-        vp.stereo = not vp.stereo
-        vp.update()
+        vp.set_stereo(not vp.stereo)
         self.statusBar().showMessage(
             f"Anaglyph stereo {'on' if vp.stereo else 'off'} in this "
             "viewport. The stereo command sets the separation and colours.",
@@ -3351,6 +3351,7 @@ class _ViewportTitleBar(QWidget):
 
         vp.viewChanged.connect(lambda _name: self.refresh())
         vp.displayModeChanged.connect(self.refresh)
+        vp.viewSettingsChanged.connect(self.refresh)
         self.refresh()
 
     def mouseDoubleClickEvent(self, ev):

@@ -547,8 +547,7 @@ def cmd_technical(ctx):
 @command("grid", mutates=False)
 def cmd_grid(ctx):
     vp = _vp(ctx)
-    vp.grid_visible = not vp.grid_visible
-    vp.update()
+    vp.set_grid_visible(not vp.grid_visible)
     ctx.echo(f"Grid {'on' if vp.grid_visible else 'off'}.")
     yield from ()
 
@@ -898,25 +897,19 @@ def cmd_stereo(ctx):
     action = yield OptionReq(
         f"Stereo ({state}, {sep:g}%, {stereo.LABELS[mode]})",
         options=["Toggle", "Separation", "Colours"], default="Toggle")
-    cfg = getattr(vp, "config", None)
     if action == "Toggle":
-        vp.stereo = not vp.stereo
+        vp.set_stereo(not vp.stereo)
     elif action == "Separation":
-        lo, hi = stereo.SEPARATION_RANGE
         value = yield NumberReq("Eye separation (% of viewing distance)",
                                 default=sep)
-        value = min(max(float(value), lo), hi)
-        if cfg is not None:
-            cfg.set("display", "stereo_separation", value)
-        vp.stereo = True
+        vp.set_stereo_separation(value)
+        vp.set_stereo(True)
     else:
         labels = [stereo.LABELS[m] for m in stereo.MODES]
         choice = yield OptionReq("Colours", options=labels,
                                  default=stereo.LABELS[mode])
-        picked = stereo.MODES[labels.index(choice)]
-        if cfg is not None:
-            cfg.set("display", "stereo_colours", picked)
-        vp.stereo = True
+        vp.set_stereo_colours(stereo.MODES[labels.index(choice)])
+        vp.set_stereo(True)
     _redraw_all(ctx)
     _say_stereo(ctx, vp)
 

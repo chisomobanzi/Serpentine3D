@@ -19,7 +19,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFontComboBox,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QSpinBox, QStackedWidget, QTabBar, QTableWidget,
+    QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QTabBar, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -43,6 +43,7 @@ from ..utils.units import (TO_MM, format_paper_length, format_paper_size,
 from . import icons, theme
 from .dock_title import DockTitleBar
 from .layout_view import LINE_VISIBLE
+from .view_card import ViewCard
 from .object_chooser import kind_label
 
 # What the layer page offers for its two widths. Typed values work too; these
@@ -968,6 +969,34 @@ class SubjectHeader(QWidget):
         self.detail.setVisible(bool(subject.detail))
 
 
+class _CurrentPageStack(QStackedWidget):
+    """A stack as tall as the page on show rather than its tallest page,
+    so the View card below gets what the page doesn't use."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def sizeHint(self):
+        page = self.currentWidget()
+        hint = super().sizeHint()
+        return hint if page is None else QSize(hint.width(),
+                                               page.sizeHint().height())
+
+    def minimumSizeHint(self):
+        page = self.currentWidget()
+        hint = super().minimumSizeHint()
+        return hint if page is None else QSize(
+            hint.width(), page.minimumSizeHint().height())
+
+    # A wrapped label gives a page a height that depends on its width, and
+    # the column then asks the stack's own layout, which answers for the
+    # tallest page and never reaches this class. Without it the column
+    # goes by the hints above.
+    def hasHeightForWidth(self):
+        return False
+
+
 class PropertiesPanel(QWidget):
     # How long a selection has to sit still before its exact volume and area
     # are worked out. Long enough that clicking through a drawing measures
@@ -1330,18 +1359,30 @@ class PropertiesPanel(QWidget):
         page.addWidget(self.object_head)
         page.addSpacing(6)
         page.addWidget(_seam())
-        page.addLayout(form)
+        # In a box of its own so that, with nothing selected, the greyed-out
+        # fields make room for the View card rather than sit above it.
+        self._form_box = QWidget()
+        self._form_box.setLayout(form)
+        page.addWidget(self._form_box)
         page.addStretch(1)
         self._build_layer_page()
         self._build_sheet_page()
-        self.pages = QStackedWidget()
+        self.pages = _CurrentPageStack()
         self.pages.addWidget(self.object_page)
         self.pages.addWidget(self.layer_page)
         self.pages.addWidget(self.sheet_page)
 
-        layout = QVBoxLayout(self)
+        # The pane you last clicked: how it draws, its view, lens and
+        # stereo. Open while there is nothing above it to show.
+        self.view_card = ViewCard(viewport_source, self)
+        self.view_card.openChanged.connect(self._share_the_height)
+
+        self._column = layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         layout.addWidget(self.pages)
+        layout.addWidget(self.view_card)
+        self._share_the_height(self.view_card.is_open())
 
         # Which subject the user last chose to see, "objects" or "layers";
         # shown() falls back to whatever is live when it is not.
@@ -1720,6 +1761,18 @@ class PropertiesPanel(QWidget):
         finally:
             self._letting_go = False
 
+    def _share_the_height(self, card_open: bool):
+        """An open card takes the room the page doesn't need; folded, it
+        is one line and the page has the rest."""
+        self._column.setStretchFactor(self.pages, 0 if card_open else 1)
+        self._column.setStretchFactor(self.view_card, 1 if card_open else 0)
+        # The page's own stretch makes it want every spare pixel; held to
+        # what it needs, the card gets them.
+        self.pages.setSizePolicy(
+            QSizePolicy.Policy.Preferred,
+            QSizePolicy.Policy.Maximum if card_open
+            else QSizePolicy.Policy.Preferred)
+
     def _sync_subject(self):
         """Show the page for the subject on show, then hold the selection
         while it is not the one being edited. Holding tells the selection's
@@ -1733,6 +1786,17 @@ class PropertiesPanel(QWidget):
             self.pages.setCurrentWidget(self.sheet_page)
         else:
             self.pages.setCurrentWidget(self.object_page)
+        live = self.subjects()
+        # Text placing model text shows its lettering and plane here before
+        # there is anything selected, so that counts as something to show.
+        has_subject = bool(live) or self._model_text_command_active
+        self._form_box.setVisible("objects" in live
+                                  or self._model_text_command_active)
+        # the page is now as tall as what it shows, which the column has
+        # to hear about before it shares the height out again
+        self.object_page.updateGeometry()
+        self.pages.updateGeometry()
+        self.view_card.sync(has_subject)
         self.subjectsChanged.emit()
         # Only while the panel can be seen: with Properties closed nothing
         # on screen says why the selection went dim.

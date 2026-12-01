@@ -1,0 +1,237 @@
+"""A pane's settings sit at the foot of Properties, in a View card.
+
+How a pane draws, where it looks from, its lens and its stereo were spread
+over a title menu, a Display settings window and commands, and the lens
+and stereo had no control at all. The card puts them in one place, for the
+pane you last clicked: open while nothing is selected, where Properties
+had only greyed-out fields to show, and folded to one line while something
+is, so the selection keeps the room. Each pane's title also says what it
+is set to, so four panes can be read at a glance.
+
+The card sets the pane directly rather than through a command, so changing
+the display mode in the middle of drawing a curve doesn't end the curve.
+"""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtWidgets import QApplication, QDockWidget
+
+from serpentine3d.core import geometry as g
+from serpentine3d.utils.config import Config
+
+
+@pytest.fixture
+def win(monkeypatch, tmp_path):
+    monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "s.json"))
+    monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
+    from serpentine3d.app import MainWindow
+    w = MainWindow()
+    yield w
+    w.mark_saved()
+    w.close()
+
+
+def _card(win):
+    return win.properties.view_card
+
+
+def _select_something(win):
+    obj = win.scene.add(g.make_circle((0.0, 0.0, 0.0), 2.0), name="Ring")
+    win.selection.set([obj.id])
+    QApplication.processEvents()
+    return obj
+
+
+def _top(win):
+    return next(vp for vp in win.aux_viewports if vp._view_name == "top")
+
+
+# -- where it lives and when it opens --
+
+def test_the_card_is_part_of_properties_not_a_dock_of_its_own(win):
+    card = _card(win)
+    assert win.properties.isAncestorOf(card)
+    assert not any(d.windowTitle() in ("View", "Display")
+                   for d in win.findChildren(QDockWidget)
+                   if win.dockWidgetArea(d) != 0)
+
+
+def test_it_is_open_while_nothing_is_selected(win):
+    assert _card(win).is_open()
+
+
+def test_it_folds_to_one_line_while_something_is_selected(win):
+    _select_something(win)
+    assert not _card(win).is_open()
+    win.selection.clear()
+    QApplication.processEvents()
+    assert _card(win).is_open()
+
+
+def test_opening_it_with_something_selected_is_remembered(win):
+    _select_something(win)
+    _card(win).toggle()
+    win.selection.clear()
+    _select_something(win)
+    assert _card(win).is_open()
+
+
+def test_the_folded_line_says_what_the_pane_is_set_to(win):
+    _select_something(win)
+    win.viewport.set_display_mode("wireframe")
+    text = _card(win).summary_text()
+    assert "Perspective" in text and "Wireframe" in text
+
+
+def test_the_greyed_out_fields_make_room_while_nothing_is_selected(win):
+    props = win.properties
+    assert not props.name_edit.isVisibleTo(props)
+    _select_something(win)
+    assert props.name_edit.isVisibleTo(props)
+
+
+# -- it sets the pane you last clicked --
+
+def test_it_follows_the_pane_you_last_clicked(win):
+    top = _top(win)
+    win._set_active_viewport(top)
+    assert _card(win).viewport() is top
+    assert "Top" in _card(win).summary_text()
+
+
+def test_a_display_mode_picked_on_it_changes_that_pane_only(win):
+    top = _top(win)
+    win._set_active_viewport(top)
+    _card(win).pick_mode("ghosted")
+    assert top.display_mode == "ghosted"
+    assert win.viewport.display_mode != "ghosted"
+
+
+def test_an_analysis_mode_picked_again_goes_back_to_shaded(win):
+    card = _card(win)
+    card.pick_mode("zebra")
+    assert win.viewport.display_mode == "zebra"
+    card.pick_mode("zebra")
+    assert win.viewport.display_mode == "shaded"
+
+
+def test_isocurves_can_follow_the_mode_again(win):
+    card = _card(win)
+    card.set_isocurves(False)
+    assert not win.viewport.shows_isocurves()
+    card.set_isocurves(None)
+    assert win.viewport._iso_override is None
+
+
+def test_it_turns_the_pane_to_a_view_and_sets_its_drawing_plane(win):
+    card = _card(win)
+    card.look_from("front")
+    win.viewport.land_flight()
+    assert win.viewport._view_name == "front"
+    card.set_drawing_plane("right")
+    assert win.viewport.cplane.name == "World Right"
+
+
+def test_it_shows_and_hides_the_grid(win):
+    _card(win).set_grid(False)
+    assert not win.viewport.grid_visible
+
+
+def test_a_lens_set_on_it_is_that_pane_s_and_is_kept(win, tmp_path):
+    _card(win).set_lens(50)
+    assert win.viewport.camera.focal_length == pytest.approx(50.0)
+    saved = Config(str(tmp_path / "s.json"))
+    assert saved.get("display", "camera_lens") == pytest.approx(50.0)
+
+
+def test_a_sensor_picked_on_it_keeps_the_lens(win):
+    card = _card(win)
+    card.set_lens(35)
+    card.set_sensor("FullFrame")
+    assert win.viewport.camera.sensor_name == "FullFrame"
+    assert win.viewport.camera.focal_length == pytest.approx(35.0)
+
+
+def test_the_lens_is_greyed_out_in_a_parallel_view(win):
+    card = _card(win)
+    assert card.lens_box.isEnabled()
+    card.look_from("top")
+    win.viewport.land_flight()
+    assert not card.lens_box.isEnabled()
+
+
+def test_it_sets_the_frame_guide(win):
+    _card(win).set_frame("2.39")
+    assert win.viewport.frame_aspect == pytest.approx(2.39)
+    _card(win).set_frame("Off")
+    assert win.viewport.frame_aspect is None
+
+
+def test_stereo_set_on_it_is_that_pane_s(win, tmp_path):
+    card = _card(win)
+    card.set_stereo(True)
+    assert win.viewport.stereo
+    assert not any(vp.stereo for vp in win.aux_viewports)
+    card.set_separation(5)
+    card.set_colours("grey")
+    assert win.viewport.stereo_settings() == (pytest.approx(5.0), "grey")
+    saved = Config(str(tmp_path / "s.json"))
+    assert saved.get("display", "stereo_separation") == pytest.approx(5.0)
+
+
+def test_it_says_what_the_same_change_is_as_a_command(win):
+    card = _card(win)
+    card.set_lens(50)
+    assert card.echo_text() == "camera lens 50"
+    card.pick_mode("wireframe")
+    assert card.echo_text() == "wireframe"
+
+
+def test_changing_the_mode_mid_command_does_not_end_the_command(win):
+    win.processor.run("polyline")
+    assert win.processor.busy
+    _card(win).pick_mode("wireframe")
+    _card(win).set_lens(85)
+    assert win.processor.busy
+    win.processor.cancel()
+
+
+# -- what was typed shows on it --
+
+def test_a_typed_lens_shows_on_the_card(win):
+    win.processor.run("camera lens 85")
+    assert _card(win).lens_box.value() == pytest.approx(85.0)
+
+
+def test_typed_stereo_shows_on_the_card(win):
+    win.processor.run("stereo toggle")
+    assert _card(win).stereo_box.isChecked()
+
+
+def test_a_typed_display_mode_shows_on_the_card(win):
+    win.processor.run("ghosted")
+    assert _card(win).checked_mode() == "ghosted"
+
+
+# -- each pane's title says what it is set to --
+
+def test_a_perspective_title_gives_its_lens(win):
+    win.processor.run("camera lens 50")
+    assert "50 mm" in win._viewport_title(win.viewport)
+
+
+def test_a_parallel_view_s_title_has_no_lens(win):
+    assert "mm" not in win._viewport_title(_top(win))
+
+
+def test_the_title_says_when_a_pane_is_in_stereo(win):
+    assert "Stereo" not in win._viewport_title(win.viewport)
+    win.processor.run("stereo toggle")
+    assert "Stereo" in win._viewport_title(win.viewport)
+
+
+def test_the_title_bar_follows_a_lens_set_on_the_card(win):
+    _card(win).set_lens(85)
+    bar = win.viewport.parentWidget().titleBarWidget()
+    assert "85 mm" in bar.button.text()

@@ -659,7 +659,7 @@ class SerpApi:
         if display_mode:
             self.viewport.set_display_mode(display_mode)
         if grid is not None:
-            self.viewport.grid_visible = bool(grid)
+            self.viewport.set_grid_visible(bool(grid))
         if zoom_extents:
             self.viewport.zoom_extents()
         self.viewport.update()

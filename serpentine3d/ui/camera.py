@@ -34,6 +34,12 @@ def drag_pans(projection: str, shift: bool, ctrl: bool = False) -> bool:
     return drag_action(projection, shift, ctrl) == "pan"
 
 
+# Frame guides: the picture's width over its height, by the name it goes by.
+FRAME_ASPECTS = {
+    "2.39": 2.39, "1.85": 1.85, "16:9": 16 / 9, "4:3": 4 / 3,
+    "Off": None,
+}
+
 # cinema sensor presets: (width, height) in millimetres
 SENSORS = {
     "Super35": (24.89, 18.66),
