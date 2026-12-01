@@ -138,7 +138,8 @@ def _do(ctx, held, objs, fn, verb, tail="", action=None, matrix=None, *,
         _do_to_parts(ctx, held, fn, verb, tail, action)
         return
     if copy:
-        made = [ctx.scene.add_from(fn(o.shape), o) for o in objs]
+        groups: dict = {}
+        made = [ctx.scene.add_copy(fn(o.shape), o, groups) for o in objs]
         ctx.select_result(made)
         ctx.echo(f"{verb} a copy of {len(made)} object(s){tail}.")
         return
@@ -423,8 +424,9 @@ def cmd_copy(ctx):
         if p2 is None:
             break
         offset = _offset(p2)
+        groups: dict = {}               # this copy's own groups
         for o in objs:
-            ctx.scene.add_from(g.translate(o.shape, offset), o)
+            ctx.scene.add_copy(g.translate(o.shape, offset), o, groups)
         count += 1
     ctx.select_result(objs)
     ctx.echo(f"Copied {len(objs)} object(s) {count} time(s).")
@@ -775,9 +777,10 @@ def cmd_array_polar(ctx):
     n = 0
     with ctx.scene.batched():           # one notification, not one a copy
         for i in range(1, count):
+            groups: dict = {}           # each item's own groups
             for o in objs:
-                ctx.scene.add_from(
-                    g.rotate(o.shape, center, axis, step * i), o)
+                ctx.scene.add_copy(
+                    g.rotate(o.shape, center, axis, step * i), o, groups)
                 n += 1
     ctx.echo(f"Created {n} arrayed object(s) around {center}.")
 
@@ -803,8 +806,10 @@ def cmd_array_path(ctx):
             placement = _path_placement(frames[0], frame, base, how, up)
             if placement is None:       # the copy that lands on the original
                 continue
+            groups: dict = {}           # each item's own groups
             for o in objs:
-                ctx.scene.add_from(g.apply_matrix(o.shape, placement), o)
+                ctx.scene.add_copy(g.apply_matrix(o.shape, placement), o,
+                                   groups)
                 n += 1
     ctx.echo(f"Placed {n} object(s) along {paths[0].name}.")
 
@@ -909,9 +914,10 @@ def cmd_array(ctx):
             for j in range(ny):
                 if i == 0 and j == 0:
                     continue
+                groups: dict = {}       # each item's own groups
                 for o in objs:
-                    ctx.scene.add_from(
-                        g.translate(o.shape, (i * dx, j * dy, 0)), o)
+                    ctx.scene.add_copy(
+                        g.translate(o.shape, (i * dx, j * dy, 0)), o, groups)
                     n += 1
     ctx.echo(f"Created {n} arrayed object(s).")
 
@@ -973,10 +979,11 @@ def _similarity(rot3, scale, src_origin, dst_origin):
 
 def _place(ctx, objs, matrix, copy: bool):
     made = []
+    groups: dict = {}
     for o in objs:
         shape = g.apply_matrix(o.shape, matrix)
         if copy:
-            made.append(ctx.scene.add_from(shape, o))
+            made.append(ctx.scene.add_copy(shape, o, groups))
         else:
             ctx.scene.replace_shape(o.id, shape, moved=(o.shape, matrix))
             made.append(o)

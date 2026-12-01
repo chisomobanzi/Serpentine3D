@@ -508,9 +508,7 @@ def _add_split_piece(ctx, shape, target):
     """Keep a picture's display attributes with each cropped region."""
     if target.kind == "picture":
         obj = ctx.scene.add_from(shape, target)
-        ctx.scene.update(obj.id, linetype=target.linetype,
-                         draw_order=target.draw_order, block_id=target.block_id)
-        return obj
+        return ctx.scene.update(obj.id, block_id=target.block_id)
     return ctx.scene.add(shape, layer_id=target.layer_id)
 
 
