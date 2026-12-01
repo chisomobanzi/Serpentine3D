@@ -16,9 +16,39 @@
   number option's chip, such as Fillet's Radius or Curve's Degree, puts
   `Radius=2` in the command line with the number ready to type over.
   Contributed by LCmaster (#194).
+- **Offset both ways, with the ends closed.** Offset's BothSides makes a
+  curve on each side at once, and Cap closes the ends of an open curve's
+  offset with a line (Flat) or a half circle (Round), so a centreline
+  becomes a wall outline or a slot in one step. A single straight line
+  offsets now too, on any construction plane. Contributed by LCmaster
+  (#206).
+- **Copy=Yes on Rotate, Scale and Orient.** Rotate, Rotate3D, Scale,
+  Scale1D, Scale2D, ScaleNU, Orient and Orient3Pt take `Copy=Yes` at any
+  prompt: the original stays where it was and the transformed copy is
+  selected, on a sheet too for Rotate and Scale. Copy opens on No every
+  time, as Move's Vertical does, and isn't offered for a held face or edge,
+  which is turned or scaled where it is. Contributed by LCmaster (#205).
+- **Chamfer inside a polyline, and every corner at once.** Chamfer bevels
+  a corner between two segments of one polyline or rectangle, picked by
+  clicking each side of it, with one distance or two (`2,4`); Trim=No adds
+  the bevel and leaves the curves as they were. `chamfercorners` bevels
+  every corner of a polyline in one go. Chamfer has a button beside Fillet,
+  and a solid or a held edge given to it is chamfered as ChamferEdge would.
+  Contributed by LCmaster (#204).
+- **Polygon.** `polygon` (`pg`) draws a regular polygon from its centre,
+  to a corner (Inscribed) or to the middle of a side (Circumscribed), from
+  one side's two ends (Edge), or as a star with a second radius (Star).
+  NumSides opens on the count last used, and it draws on any construction
+  plane and on sheets. It has a button beside Rectangle. Contributed by
+  LCmaster (#203).
 
 ### Changed
 
+- **Mirror asks about the original with its Copy option.** `Copy=Yes`
+  (the default) keeps the original, `Copy=No` mirrors in place, and it is
+  set while picking, so the mirror line finishes the command instead of a
+  "Keep original?" question after it. A script that still answers that
+  question gets an unused-input error after the mirror is made (#205).
 - **The Windows installer is signed**, with a certificate from SignPath
   Foundation, so Windows shows a verified publisher instead of an unknown one.
   Every signature is approved by hand; the
@@ -27,6 +57,10 @@
 
 ### Fixed
 
+- **Chamfer between two curves keeps the sides you clicked.** Lines that
+  stop short of their corner are carried to it first, as Fillet does, and
+  crossing lines keep the arms clicked instead of their far ends as well
+  (#204).
 - **Show leaves what was selected selected** (#199). Hiding something to
   get at what is behind it, picking that, then running `show` is how you
   find one curve in a big model, but `show` let go of the pick, as every

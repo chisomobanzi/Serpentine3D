@@ -328,6 +328,17 @@ def _fillet(p):
     p.restore()
 
 
+def _chamfer(p):
+    p.drawLine(4, 18, 4, 9)
+    p.drawLine(9, 4, 18, 4)
+    p.save()
+    pen = QPen(_ACCENT, 1.7)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    p.drawLine(4, 9, 9, 4)
+    p.restore()
+
+
 def _explode(p):
     for dx, dy in _SPOKES:
         p.drawLine(QPointF(11 + 4.2 * dx, 11 + 4.2 * dy),
@@ -373,7 +384,7 @@ _DRAWERS = {
     "mirror": _mirror, "booleanunion": _union,
     "booleandifference": _difference, "booleanintersection": _intersection,
     "join": _join, "delete": _delete, "trim": _trim, "split": _split,
-    "offset": _offset, "fillet": _fillet, "explode": _explode,
+    "offset": _offset, "fillet": _fillet, "chamfer": _chamfer, "explode": _explode,
     "pointson": _points,
 }
 
