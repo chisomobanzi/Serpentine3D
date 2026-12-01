@@ -235,6 +235,28 @@ def test_the_command_switches_or_says_why_not(_qapp, monkeypatch):
         w.close()
 
 
+def test_stereo_says_a_raytraced_pane_stays_flat(_qapp, monkeypatch,
+                                                 tmp_path):
+    # Cycles renders one camera, so once its frame lands the pane shows that
+    # rather than two eyes; the command says so rather than seem to fail.
+    monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "s.json"))
+    from serpentine3d.app import MainWindow
+    w = MainWindow()
+    said: list = []
+    try:
+        vp = w.viewport
+        monkeypatch.setattr(vp, "_open_live_source", _fake_opener(vp, []))
+        vp.set_display_mode("raytraced")
+        w.ctx.add_echo_listener(said.append)
+        w.processor.run("stereo toggle")
+        assert vp.stereo
+        assert any("raytraced" in s.lower() and "flat" in s for s in said)
+    finally:
+        w.viewport.set_display_mode("shaded")
+        w.mark_saved()
+        w.close()
+
+
 # -- what the source is told ----------------------------------------------------
 
 def test_the_camera_goes_on_entry_and_again_only_when_it_moves(pane):

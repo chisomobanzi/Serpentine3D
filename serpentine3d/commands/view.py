@@ -965,6 +965,9 @@ def _say_stereo(ctx, vp):
     if vp.display_mode == "technical":
         ctx.echo("Technical display stays flat: its hidden lines are worked "
                  "out for one camera. Shaded or Wireframe show the depth.")
+    elif vp.display_mode == "raytraced":
+        ctx.echo("Raytraced display stays flat once its render arrives: it "
+                 "renders one camera. Shaded or Rendered show the depth.")
 
 
 @command("stereo", aliases=("anaglyph",), mutates=False)
