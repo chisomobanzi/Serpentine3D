@@ -21,7 +21,7 @@ from serpentine3d.core.scene import Scene
 from serpentine3d.core.selection import SelectionManager
 from serpentine3d.ui import layout_view
 from serpentine3d.ui import viewport as vp_mod
-from serpentine3d.ui.display_panel import _MODES
+from serpentine3d.ui.view_card import MODE_TILES
 from serpentine3d.utils.config import Config
 
 ORANGE = (255, 128, 0)
@@ -102,9 +102,9 @@ def pane(_qapp, monkeypatch):
 
 # -- where the mode is offered -----------------------------------------------
 
-def test_raytraced_is_a_display_mode_and_the_panel_lists_it():
+def test_raytraced_is_a_display_mode_and_the_view_card_offers_it():
     assert "raytraced" in vp_mod.Viewport.DISPLAY_MODES
-    assert ("raytraced", "Raytraced") in _MODES
+    assert ("raytraced", "Raytraced") in MODE_TILES
 
 
 def test_sheets_and_section_caps_do_not_get_it_yet():

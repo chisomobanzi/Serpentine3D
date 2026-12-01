@@ -34,6 +34,12 @@ def drag_pans(projection: str, shift: bool, ctrl: bool = False) -> bool:
     return drag_action(projection, shift, ctrl) == "pan"
 
 
+# Frame guides: the picture's width over its height, by the name it goes by.
+FRAME_ASPECTS = {
+    "2.39": 2.39, "1.85": 1.85, "16:9": 16 / 9, "4:3": 4 / 3,
+    "Off": None,
+}
+
 # cinema sensor presets: (width, height) in millimetres
 SENSORS = {
     "Super35": (24.89, 18.66),
@@ -63,6 +69,29 @@ STANDARD_VIEWS = {
     # length and 120 degrees apart, so you can measure along all of them.
     "isometric": (math.radians(-45), math.atan(1.0 / math.sqrt(2.0))),
 }
+
+#: The corners an isometric view can look from, as azimuths; the tilt is
+#: the isometric one from every corner. Front right is the one above.
+ISO_CORNERS = {
+    "front right": math.radians(-45), "front left": math.radians(-135),
+    "back left": math.radians(135), "back right": math.radians(45),
+}
+
+
+def iso_corner_named(word: str) -> str | None:
+    """The corner a typed word means: "backleft", "back-left", "bl", or
+    as much of one as says which. None when it says none, or two."""
+    w = "".join(c for c in word.lower() if c.isalpha())
+    if not w:
+        return None
+    squashed = {c.replace(" ", ""): c for c in ISO_CORNERS}
+    if w in squashed:
+        return squashed[w]
+    initials = {"".join(p[0] for p in c.split()): c for c in ISO_CORNERS}
+    if w in initials:
+        return initials[w]
+    hits = [c for s, c in squashed.items() if s.startswith(w)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def projection_for(name: str) -> str:

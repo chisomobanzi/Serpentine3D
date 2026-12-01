@@ -36,6 +36,7 @@ from ..utils.math3d import (ANCHOR_NEAR, normalize,
 from . import gpu_share, theme
 from . import stereo as _stereo
 from .camera import (
+    ISO_CORNERS,
     SENSORS,
     STANDARD_VIEWS,
     Camera,
@@ -1378,6 +1379,8 @@ class Viewport(QOpenGLWidget):
     displayModeChanged = Signal()           # shaded/rendered/... changed
     cyclesWanted = Signal()                 # raytraced asked, Cycles not here
     viewChanged = Signal(str)               # named view set (top/perspective/…)
+    viewSettingsChanged = Signal()          # lens, grid, frame, plane, stereo
+    cameraMoved = Signal()                  # anything that moved the camera
     layoutSelectionChanged = Signal()       # sheet items picked or dropped
     detailEntered = Signal(object)           # stepped into a detail mid-command
     textEditRequested = Signal(str)          # editable model text, by id
@@ -1408,6 +1411,7 @@ class Viewport(QOpenGLWidget):
         self._iso_override = None
         self._edge_override = None
         self._view_name = "perspective"     # last-picked named view (for HUD)
+        self.iso_corner = "front right"     # where Isometric looks from
         self.grid_visible = True
         self.point_mode = False             # command wants a point click
         from ..core.cplane import CPlane
@@ -1930,6 +1934,73 @@ class Viewport(QOpenGLWidget):
             sep = _stereo.DEFAULT_SEPARATION
         lo, hi = _stereo.SEPARATION_RANGE
         return min(max(sep, lo), hi), mode
+
+    # -- this pane's settings, as the commands and the View card set them --
+    #
+    # Each tells viewSettingsChanged, so the pane's title and the View card
+    # say what was set however it was set.
+
+    def _settings_changed(self):
+        self.viewSettingsChanged.emit()
+        self.update()
+
+    def set_lens(self, mm: float):
+        """Focal length in mm. New panes and the next session open with
+        it (#132)."""
+        self.camera.set_focal_length(mm)
+        self._remember_lens()
+        self._settings_changed()
+
+    def set_sensor(self, name: str):
+        """A film back from SENSORS, keeping the lens: the same glass on a
+        new sensor, so the field of view is what changes."""
+        if name not in SENSORS:
+            raise ValueError(f"Unknown sensor '{name}'")
+        keep = self.camera.focal_length
+        self.camera.sensor_name = name
+        self.camera.set_focal_length(keep)
+        self._remember_lens()
+        self._settings_changed()
+
+    def _remember_lens(self):
+        if self.config is not None:
+            self.config.set("display", "camera_lens",
+                            float(self.camera.focal_length))
+            self.config.set("display", "camera_sensor",
+                            self.camera.sensor_name)
+
+    def set_frame_aspect(self, aspect: float | None):
+        """The cinema frame guide's width over height, or None for none."""
+        self.frame_aspect = aspect
+        self._settings_changed()
+
+    def set_grid_visible(self, on: bool):
+        self.grid_visible = bool(on)
+        self._settings_changed()
+
+    def set_stereo(self, on: bool):
+        """Red/cyan anaglyph in this pane (#132)."""
+        self.stereo = bool(on)
+        self._settings_changed()
+
+    def set_stereo_separation(self, percent: float) -> float:
+        """How far apart the eyes stand, as a percentage of the distance to
+        the target, for every pane in stereo. Returns what was kept, which
+        is held to a range eyes can fuse."""
+        lo, hi = _stereo.SEPARATION_RANGE
+        value = min(max(float(percent), lo), hi)
+        if self.config is not None:
+            self.config.set("display", "stereo_separation", value)
+        self._settings_changed()
+        return value
+
+    def set_stereo_colours(self, mode: str):
+        """How the two pictures share the channels, for every pane."""
+        if mode not in _stereo.MODES:
+            raise ValueError(f"Unknown stereo colours '{mode}'")
+        if self.config is not None:
+            self.config.set("display", "stereo_colours", mode)
+        self._settings_changed()
 
     def _paint_anaglyph(self, w, h, parallel, mode_override=None):
         """The model once per eye, then the two laid over in red and cyan.
@@ -2570,7 +2641,7 @@ class Viewport(QOpenGLWidget):
         # world plane has no plane of its own to protect, so the next named
         # view it is put into names one for it again.
         self._own_cplane = not cplane.is_world_xy()
-        self.update()
+        self._settings_changed()
 
     # shapes with at least this many faces mesh in the background
     ASYNC_FACE_COUNT = 48
@@ -5017,8 +5088,45 @@ class Viewport(QOpenGLWidget):
         self.camera.zoom(steps)
         self.update()
 
+    def standard_pose(self, name: str) -> tuple[float, float]:
+        """(azimuth, elevation) of a named view in this pane: Isometric
+        from the corner the pane was last told."""
+        azimuth, elevation = STANDARD_VIEWS[name]
+        if name == "isometric":
+            azimuth = ISO_CORNERS.get(self.iso_corner, azimuth)
+        return azimuth, elevation
+
+    def set_iso_corner(self, corner: str):
+        """Which corner Isometric looks from in this pane; turned to now
+        when the pane is isometric already."""
+        if corner not in ISO_CORNERS:
+            raise ValueError(f"Unknown isometric corner '{corner}'")
+        self.iso_corner = corner
+        if self._view_name == "isometric":
+            self.go_to_view("isometric")
+        self._settings_changed()
+
+    def place_camera(self, eye, target) -> bool:
+        """Stand the camera at `eye` looking at `target`, the way the
+        camera command's Place does. False when the two are one point."""
+        direction = np.subtract(eye, target)
+        dist = float(np.linalg.norm(direction))
+        if not math.isfinite(dist) or dist < 1e-9:
+            return False
+        d = direction / dist
+        cam = self.camera
+        cam.target = np.asarray(target, float)
+        cam.distance = dist
+        cam.azimuth = math.atan2(d[1], d[0])
+        cam.elevation = math.asin(float(np.clip(d[2], -1, 1)))
+        self.update()
+        return True
+
     def set_view(self, name: str):
         self.camera.set_standard_view(name)
+        if name == "isometric":
+            self.camera.azimuth, self.camera.elevation = \
+                self.standard_pose(name)
         self._view_name = name
         self._take_the_views_plane(name)
         self.viewChanged.emit(name)
@@ -6334,7 +6442,7 @@ class Viewport(QOpenGLWidget):
         lv = self._zooms_the_sheet()
         if lv is not None:
             return lv.go_to_view(name)
-        self.fly_to(STANDARD_VIEWS[name], name)
+        self.fly_to(self.standard_pose(name), name)
         return None
 
     def land_flight(self):
@@ -6648,6 +6756,7 @@ class Viewport(QOpenGLWidget):
             self.view_history.record(self._view_last)
         self._view_last = state
         self._view_moved_at = when
+        self.cameraMoved.emit()
 
     def _go_to_view_state(self, state) -> bool:
         if state is None:
