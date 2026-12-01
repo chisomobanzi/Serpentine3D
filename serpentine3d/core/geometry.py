@@ -5233,6 +5233,44 @@ def make_torus(center: Point, major_radius: float, minor_radius: float,
                                  float(minor_radius)).Shape()
 
 
+def make_pyramid_from_wire(base_wire, apex: Point) -> TopoDS_Shape:
+    """Create a solid pyramid from a closed planar polygon wire and an apex."""
+    import numpy as np
+    if not is_closed_curve(base_wire) or base_wire.ShapeType() != occ.WIRE:
+        raise GeometryError("Pyramid base must be a closed wire")
+    face = planar_face(base_wire)
+    normal = np.asarray(face_normal(face), dtype=float)
+    p0 = np.asarray(centroid(face), dtype=float)
+    if abs(float(np.dot(np.asarray(apex, dtype=float) - p0, normal))) < 1e-9:
+        raise GeometryError("Pyramid apex must not lie on the base plane")
+    lofter = BRepOffsetAPI_ThruSections(True, True)
+    lofter.AddWire(occ.to_wire(base_wire))
+    lofter.AddVertex(BRepBuilderAPI_MakeVertex(_pnt(apex)).Vertex())
+    lofter.Build()
+    if not lofter.IsDone():
+        raise GeometryError("Pyramid construction failed")
+    return lofter.Shape()
+
+
+def make_pyramid(center: Point, radius_point: Point, height: float,
+                 sides: int = 4, axis: Point = (0, 0, 1),
+                 circumscribed: bool = False) -> TopoDS_Shape:
+    """Create an N-sided regular pyramid along `axis`."""
+    import numpy as np
+    h = float(height)
+    if abs(h) < 1e-9:
+        raise GeometryError("Pyramid height must be non-zero")
+    n = np.asarray(axis, dtype=float)
+    norm = float(np.linalg.norm(n))
+    if norm < 1e-9:
+        raise GeometryError("Pyramid axis must be non-zero")
+    u_axis = tuple(float(x / norm) for x in n)
+    base = make_polygon(center, radius_point, sides=sides,
+                        normal=u_axis, circumscribed=circumscribed)
+    apex = tuple(float(c + h * a) for c, a in zip(center, u_axis))
+    return make_pyramid_from_wire(base, apex)
+
+
 # --- booleans ---------------------------------------------------------------
 
 def _boolean(op_cls, a, b, name: str) -> TopoDS_Shape:
