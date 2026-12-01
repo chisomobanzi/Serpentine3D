@@ -110,8 +110,16 @@ def test_the_greyed_out_fields_make_room_while_nothing_is_selected(win):
 def test_the_shaders_and_the_key_settings_show_without_more(win):
     card = _card(win)
     for w in (*[card.mode_buttons[m] for m in ("shaded", "wireframe")],
-              card.view_combo, card.lens_box):
+              card.view_combo):
         assert w.isVisibleTo(card), w
+
+
+def test_the_lens_waits_behind_more(win):
+    # Only Perspective has one, and its title already says it.
+    card = _card(win)
+    assert not card.lens_box.isVisibleTo(card)
+    card.toggle_more()
+    assert card.lens_box.isVisibleTo(card)
 
 
 def test_stereo_is_one_of_the_rarer_settings(win):
@@ -369,12 +377,15 @@ def test_a_sensor_picked_on_it_keeps_the_lens(win):
     assert win.viewport.camera.focal_length == pytest.approx(35.0)
 
 
-def test_the_lens_is_greyed_out_in_a_parallel_view(win):
+def test_a_parallel_view_shows_no_lens_rows(win):
     card = _card(win)
-    assert card.lens_box.isEnabled()
+    card.toggle_more()
+    lens_rows = (card.lens_box, card.preset_buttons[50], card.sensor_combo)
+    assert all(w.isVisibleTo(card) for w in lens_rows)
     card.look_from("top")
     win.viewport.land_flight()
-    assert not card.lens_box.isEnabled()
+    assert not any(w.isVisibleTo(card) for w in lens_rows)
+    assert card.frame_buttons["2.39"].isVisibleTo(card)
 
 
 def test_it_sets_the_frame_guide(win):

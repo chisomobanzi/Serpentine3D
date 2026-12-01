@@ -402,26 +402,6 @@ class ViewCard(QWidget):
         r = grid.rowCount()
         grid.addWidget(self.corner_label, r, 0)
         grid.addWidget(self.corner_combo, r, 1)
-        lens_row = QHBoxLayout()
-        lens_row.setSpacing(8)
-        self.lens_slider = QSlider(Qt.Orientation.Horizontal)
-        lo, hi = LENS_SLIDER_MM
-        self.lens_slider.setRange(int(lo * 2), int(hi * 2))
-        self.lens_slider.valueChanged.connect(
-            lambda v: self._lens_moved(v / 2.0))
-        self.lens_box = QDoubleSpinBox()
-        self.lens_box.setRange(1.0, 2000.0)
-        self.lens_box.setDecimals(1)
-        self.lens_box.setSingleStep(0.5)
-        self.lens_box.setSuffix(" mm")
-        self.lens_box.setKeyboardTracking(False)
-        self.lens_box.valueChanged.connect(self._lens_moved)
-        lens_row.addWidget(self.lens_slider, 1)
-        lens_row.addWidget(self.lens_box)
-        self.lens_label = QLabel("Lens")
-        r = grid.rowCount()
-        grid.addWidget(self.lens_label, r, 0)
-        grid.addLayout(lens_row, r, 1)
         return box
 
     def _build_more(self):
@@ -466,6 +446,27 @@ class ViewCard(QWidget):
         self.grid_box = QCheckBox("Grid")
         self.grid_box.toggled.connect(self._grid_ticked)
         self._row(grid, "", self.grid_box)
+        # Only Perspective has a lens, so in any other view these rows go
+        self.lens_rows = QWidget()
+        lens_grid = self._grid()
+        self.lens_rows.setLayout(lens_grid)
+        lens_row = QHBoxLayout()
+        lens_row.setSpacing(8)
+        self.lens_slider = QSlider(Qt.Orientation.Horizontal)
+        lo, hi = LENS_SLIDER_MM
+        self.lens_slider.setRange(int(lo * 2), int(hi * 2))
+        self.lens_slider.valueChanged.connect(
+            lambda v: self._lens_moved(v / 2.0))
+        self.lens_box = QDoubleSpinBox()
+        self.lens_box.setRange(1.0, 2000.0)
+        self.lens_box.setDecimals(1)
+        self.lens_box.setSingleStep(0.5)
+        self.lens_box.setSuffix(" mm")
+        self.lens_box.setKeyboardTracking(False)
+        self.lens_box.valueChanged.connect(self._lens_moved)
+        lens_row.addWidget(self.lens_slider, 1)
+        lens_row.addWidget(self.lens_box)
+        self._row(lens_grid, "Lens", lens_row)
         presets = QHBoxLayout()
         presets.setSpacing(4)
         self.preset_buttons = {}
@@ -475,15 +476,16 @@ class ViewCard(QWidget):
             b.clicked.connect(lambda _=False, v=mm: self.set_lens(v))
             presets.addWidget(b)
             self.preset_buttons[mm] = b
-        self._row(grid, "Lenses", presets)
+        self._row(lens_grid, "", presets)
         self.sensor_combo = QComboBox()
         for name in SENSORS:
             self.sensor_combo.addItem(name, name)
         self.sensor_combo.activated.connect(
             lambda i: self.set_sensor(self.sensor_combo.itemData(i)))
-        self._row(grid, "Sensor", self.sensor_combo)
+        self._row(lens_grid, "Sensor", self.sensor_combo)
         self.fov_note = _note()
-        self._row(grid, "", self.fov_note)
+        self._row(lens_grid, "", self.fov_note)
+        grid.addWidget(self.lens_rows, grid.rowCount(), 0, 1, 2)
         row, self.frame_buttons = self._segments(
             [(name, name) for name in ("Off", "2.39", "1.85", "16:9", "4:3")],
             small=True)
@@ -583,8 +585,8 @@ class ViewCard(QWidget):
         self.more_button.setText(("▾  Less" if self._more else "▸  More"))
         self.more_button.setToolTip(
             "" if self._more else "Analysis, isocurves, edges, where the "
-            "camera is, drawing plane, grid, lenses, sensor, frame guide "
-            "and red/cyan stereo")
+            "camera is, drawing plane, grid, the lens (in Perspective), "
+            "frame guide and red/cyan stereo")
 
     # -- which pane, and open or folded --
 
@@ -701,12 +703,7 @@ class ViewCard(QWidget):
             self.grid_box.setChecked(vp.grid_visible)
 
         cam = vp.camera
-        no_lens = (f"{place} is a parallel view, so it has no lens. Turn "
-                   "to Perspective to use one.") if parallel else ""
-        for w in (self.lens_label, self.lens_slider, self.lens_box,
-                  self.sensor_combo, *self.preset_buttons.values()):
-            w.setEnabled(not parallel)
-            w.setToolTip(no_lens)
+        self.lens_rows.setVisible(not parallel)
         mm = cam.focal_length
         with QSignalBlocker(self.lens_box):
             self.lens_box.setValue(mm)
