@@ -376,8 +376,10 @@ class Camera:
         assumes a square window, which only ever leaves room spare.
         """
         if bbox is None:
+            # As much as a new camera shows from 60 away, at any lens.
             self.target = np.zeros(3)
-            self.distance = 60.0
+            self.distance = (60.0 * math.tan(math.radians(45.0) / 2)
+                             / math.tan(math.radians(self.fov) / 2))
             return
         mn, mx = np.asarray(bbox[0], float), np.asarray(bbox[1], float)
         self.target = (mn + mx) / 2

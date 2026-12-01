@@ -36,6 +36,7 @@ from ..utils.math3d import (ANCHOR_NEAR, normalize,
 from . import gpu_share, theme
 from . import stereo as _stereo
 from .camera import (
+    SENSORS,
     STANDARD_VIEWS,
     Camera,
     ViewHistory,
@@ -1369,6 +1370,7 @@ class Viewport(QOpenGLWidget):
         self.selection = selection
         self.config = config
         self.camera = Camera()
+        self._open_with_the_saved_lens()
         # The configured default, not a hardcoded one: a wireframe person
         # should not have to say so again every launch (GitHub #5). A value
         # the config carries but no mode matches means shaded, not a crash.
@@ -1815,6 +1817,35 @@ class Viewport(QOpenGLWidget):
         if parallel:
             GL.glDepthFunc(GL.GL_LESS)
             GL.glDisable(GL.GL_DEPTH_CLAMP)
+
+    def _open_with_the_saved_lens(self):
+        """Take the lens and sensor `Camera` last set (#132).
+
+        The pane still opens showing as much as it always did: the lens is
+        a choice of perspective, and a longer one should not start the app
+        zoomed in. Values a hand-edited file spoiled are left out.
+        """
+        cfg = self.config
+        if not cfg:
+            return
+        sensor = cfg.get("display", "camera_sensor", default=None)
+        if not (isinstance(sensor, str) and sensor in SENSORS):
+            sensor = None
+        try:
+            lens = float(cfg.get("display", "camera_lens", default=None))
+        except (TypeError, ValueError):
+            lens = None
+        if lens is not None and not (math.isfinite(lens) and lens >= 1.0):
+            lens = None
+        if sensor is None and lens is None:
+            return
+        cam = self.camera
+        shown = cam.distance * math.tan(math.radians(cam.fov) / 2)
+        mm = cam.focal_length if lens is None else lens
+        if sensor is not None:
+            cam.sensor_name = sensor
+        cam.set_focal_length(mm)
+        cam.distance = shown / math.tan(math.radians(cam.fov) / 2)
 
     def stereo_settings(self) -> tuple[float, str]:
         """(eye separation in percent of the viewing distance, colours).

@@ -12,6 +12,14 @@ ASPECTS = {
 }
 
 
+def _keep_for_next_time(vp, mm):
+    """New panes and the next session open with this lens (#132)."""
+    cfg = getattr(vp, "config", None)
+    if cfg is not None:
+        cfg.set("display", "camera_lens", float(mm))
+        cfg.set("display", "camera_sensor", vp.camera.sensor_name)
+
+
 @command("camera", aliases=("cam",), mutates=False)
 def cmd_camera(ctx):
     vp = ctx.viewport
@@ -25,6 +33,7 @@ def cmd_camera(ctx):
                              default=round(cam.focal_length, 1),
                              minimum=1.0)
         cam.set_focal_length(mm)
+        _keep_for_next_time(vp, mm)
         vp.update()
         ctx.echo(f"Lens: {mm:g}mm on {cam.sensor_name} "
                  f"(vertical fov {cam.fov:.1f}°).")
@@ -37,6 +46,7 @@ def cmd_camera(ctx):
                                  default=cam.sensor_name)
         cam.sensor_name = choice
         cam.set_focal_length(keep_focal)      # same glass, new sensor
+        _keep_for_next_time(vp, keep_focal)
         vp.update()
         w, h = cam.sensor
         ctx.echo(f"Sensor: {choice} ({w:g}x{h:g}mm), "

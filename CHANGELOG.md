@@ -16,6 +16,10 @@
   `Camera Lens`. It is drawn in software from the ordinary frame, so any
   graphics card that runs Serpentine can show it. Technical display stays
   flat.
+- **The lens and sensor are kept between sessions** (#132). The last ones
+  `Camera Lens` and `Camera Sensor` set are what every pane opens with, and
+  a pane still opens showing as much as it always did, so a long lens
+  doesn't start the app zoomed in.
 
 ### Changed
 
