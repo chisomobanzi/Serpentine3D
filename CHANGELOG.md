@@ -41,6 +41,11 @@
   NumSides opens on the count last used, and it draws on any construction
   plane and on sheets. It has a button beside Rectangle. Contributed by
   LCmaster (#203).
+- **A Linux AppImage for 64-bit ARM** (#144, #177):
+  `Serpentine3D-aarch64.AppImage`, for ARM computers running Ubuntu 24.04,
+  Debian 13, Fedora 40 or newer (Qt for Python's ARM build needs glibc
+  2.39), E57 point clouds included. The update check offers the AppImage
+  built for your machine, so neither kind is pointed at the other's.
 
 ### Changed
 

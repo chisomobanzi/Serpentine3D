@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase
+from PySide6.QtGui import QFont, QFontDatabase, QFontInfo
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -50,8 +50,12 @@ def fonts():
     pair = next(((first, second) for first, second in preferred
                  if first in families and second in families), None)
     if pair is None:
-        candidates = [family for family in families
-                      if QFontDatabase.styles(family)]
+        # Real families only: fontconfig also lists aliases such as "Serif",
+        # which Qt shows under the family they stand for ("DejaVu Serif" on
+        # GitHub's ARM runner, which has none of the pairs above)
+        candidates = [family for family in sorted(families)
+                      if QFontDatabase.styles(family)
+                      and QFontInfo(QFont(family)).family() == family]
         pair = next(((first, second)
                      for first in candidates for second in candidates
                      if first != second
