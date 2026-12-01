@@ -184,11 +184,13 @@ def test_rotate3d_orient_and_orient3pt_accept_copy_at_any_prompt(env):
     assert sel.ids == [scene.all()[-1].id]
 
 
-def test_mirror_copy_chip_skips_redundant_prompt_while_default_stays_compatible(env):
-    scene, _sel, _hist, _ctx, proc = env
+def test_mirror_copies_by_default_and_asks_nothing_after_the_line(env):
+    """Copy=Yes on its chip is Mirror's answer to whether the original
+    stays, so the line finishes it, as in Rhino."""
+    scene, sel, _hist, _ctx, proc = env
     box = scene.add(g.make_box((2.0, 0.0, 0.0), 2.0, 2.0, 2.0))
 
-    # Setting Copy=No on line prompt mirrors in place without asking "Keep original?"
+    # Copy=No on the line prompt mirrors in place
     proc.run("mirror")
     assert dict(proc.option_chips()) == {"Copy": "Yes"}
     proc.click_object(box.id)
@@ -198,19 +200,36 @@ def test_mirror_copy_chip_skips_redundant_prompt_while_default_stays_compatible(
     proc.provide_text("0,10,0")
     assert not proc.busy
     assert len(scene.all()) == 1
-    mn, mx = g.bbox(scene.get(box.id).shape)
+    _mn, mx = g.bbox(scene.get(box.id).shape)
     assert mx[0] == pytest.approx(-2.0, abs=1e-6)
 
-    # Not touching Copy still runs backward-compatible "Keep original?" prompt
+    # Copy left alone keeps the original and selects the mirrored copy
     proc.run("mirror")
     proc.click_object(box.id)
     proc.finish_selection()
     proc.provide_text("0,0,0")
     proc.provide_text("0,10,0")
-    assert proc.busy
-    proc.provide_text("Yes")
     assert not proc.busy
     assert len(scene.all()) == 2
+    copy = next(o for o in scene.all() if o.id != box.id)
+    assert g.bbox(copy.shape)[0][0] == pytest.approx(2.0, abs=1e-6)
+    assert sel.ids == [copy.id]
+
+
+@pytest.mark.parametrize("command", [
+    "rotate", "rotate3d", "scale", "scale1d", "scale2d", "scalenu", "mirror"])
+def test_a_held_face_is_offered_no_copy(env, command):
+    """A held face or edge is part of its object: there is nothing to copy,
+    so it is transformed in place and Copy is not offered for it."""
+    scene, sel, _hist, _ctx, proc = env
+    box = scene.add(g.make_box((0.0, 0.0, 0.0), 10.0, 10.0, 10.0))
+    sel.set_subobjects([(box.id, "face", 2)])
+
+    proc.run(command)
+
+    assert proc.busy
+    assert "Copy" not in dict(proc.option_chips())
+    proc.cancel()
 
 
 def test_paper_rotate_and_scale_support_copy_yes(bare_sheet):

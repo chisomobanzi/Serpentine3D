@@ -63,6 +63,16 @@ def _what_to_transform(ctx, prompt, **kw):
     return held, objs
 
 
+def _copy_choices(ctx, default="No"):
+    """Copy=No/Yes, offered for whole objects only. A held face or edge is
+    part of its object, so there is no copy to make of it: it is turned,
+    scaled or mirrored where it is, and a chip saying otherwise would lie.
+    Read before the select prompt, which lets go of what is held."""
+    if ctx.held_parts():
+        return {}
+    return {"Copy": [default, "Yes" if default == "No" else "No"]}
+
+
 def _preview_of(ctx, held, objs, fn, action=None):
     """Rebuild the pending parents without changing the scene or selection.
 
@@ -422,7 +432,6 @@ def cmd_rotate(ctx):
     import math
 
     import numpy as np
-    copy_choices = {"Copy": ["No", "Yes"]}
     lv = ctx.sheet_view()
     if lv is not None:
         # everything picked turns (#36); paper geometry and pictures are
@@ -434,7 +443,9 @@ def cmd_rotate(ctx):
             return
         objs = [obj for kind, obj in picks if kind == "object"]
         held = []
+        copy_choices = {"Copy": ["No", "Yes"]}
     else:
+        copy_choices = _copy_choices(ctx)
         held, objs = yield from _what_to_transform(
             ctx, "Select objects to rotate", choices=copy_choices)
     center = yield PointReq("Center of rotation", choices=copy_choices)
@@ -559,7 +570,7 @@ def cmd_scale(ctx):
     if lv is not None:
         yield from _scale_on_paper(ctx, lv, one_way=False)
         return
-    copy_choices = {"Copy": ["No", "Yes"]}
+    copy_choices = _copy_choices(ctx)
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to scale", choices=copy_choices)
     center = yield PointReq("Base point", choices=copy_choices)
@@ -602,7 +613,7 @@ def cmd_scale_nu(ctx):
     """Scale by a different amount along each axis: type the three
     factors, or grab a reference point and drag it to where it should end
     up (live preview either way)."""
-    copy_choices = {"Copy": ["No", "Yes"]}
+    copy_choices = _copy_choices(ctx)
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to scale (non-uniform)", choices=copy_choices)
     center = yield PointReq("Base point", choices=copy_choices)
@@ -691,14 +702,8 @@ def _mirror_on_paper(ctx, lv):
     if matrix is None:
         ctx.echo("The mirror line has no length — cancelled.")
         return
-    if "Copy" in ctx.options:
-        keep = ctx.opt("Copy", "Yes")
-    else:
-        keep = yield OptionReq("Keep original?", options=["Yes", "No"],
-                               default="Yes",
-                               preview_fn=lambda _keep: _preview(p2))
     done = _apply_paper_matrix(ctx, lv, picks, matrix, 1.0,
-                               copy=(keep == "Yes"))
+                               copy=(ctx.opt("Copy", "Yes") == "Yes"))
     ctx.echo(f"Mirrored {done} sheet item(s).")
 
 
@@ -709,7 +714,7 @@ def cmd_mirror(ctx):
     if lv is not None:
         yield from _mirror_on_paper(ctx, lv)
         return
-    mirror_choices = {"Copy": ["Yes", "No"]}
+    mirror_choices = _copy_choices(ctx, default="Yes")
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to mirror", choices=mirror_choices)
     p1 = yield PointReq("Start of mirror line", choices=mirror_choices)
@@ -731,20 +736,11 @@ def cmd_mirror(ctx):
     # mirror across the plane through the picked line, perpendicular to
     # the construction plane
     normal = _mirror_normal(p2)
-    if held:
-        # Nothing to ask about keeping the original: a control point is part
-        # of a curve, and a spare copy of a corner on its own is not
-        # something a curve can have.
-        _do(ctx, held, objs, lambda s: g.mirror(s, p1, normal), "Mirrored")
-        return
-    if "Copy" in ctx.options:
-        keep = ctx.opt("Copy", "Yes")
-    else:
-        keep = yield OptionReq("Keep original?", options=["Yes", "No"],
-                               default="Yes",
-                               preview_fn=lambda _keep: _preview(p2))
-    _do(ctx, held, objs, lambda s: g.mirror(s, p1, normal),
-        "Mirrored", copy=(keep == "Yes"))
+    # Copy=Yes keeps the original, and was asked with the line. Held parts
+    # are mirrored where they are: a control point is part of a curve, and
+    # a spare copy of a corner on its own is not something a curve can have.
+    _do(ctx, held, objs, lambda s: g.mirror(s, p1, normal), "Mirrored",
+        copy=(ctx.opt("Copy", "Yes") == "Yes"))
 
 
 @command("arraypolar")
@@ -1068,7 +1064,7 @@ def cmd_rotate3d(ctx):
     import math
 
     import numpy as np
-    copy_choices = {"Copy": ["No", "Yes"]}
+    copy_choices = _copy_choices(ctx)
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to rotate", choices=copy_choices)
     p1 = yield PointReq("Start of rotation axis", choices=copy_choices)
@@ -1197,7 +1193,7 @@ def cmd_scale1d(ctx):
     if lv is not None:
         yield from _scale_on_paper(ctx, lv, one_way=True)
         return
-    copy_choices = {"Copy": ["No", "Yes"]}
+    copy_choices = _copy_choices(ctx)
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to scale in one direction",
         choices=copy_choices)
@@ -1262,7 +1258,7 @@ def cmd_scale2d(ctx):
     if lv is not None:
         yield from _scale_on_paper(ctx, lv, one_way=False)
         return
-    copy_choices = {"Copy": ["No", "Yes"]}
+    copy_choices = _copy_choices(ctx)
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to scale in the CPlane", choices=copy_choices)
     base = yield PointReq("Base point", choices=copy_choices)
