@@ -1002,7 +1002,8 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         groups = [
             [("Line", "line"), ("Polyline", "polyline"), ("Curve", "curve"),
-             ("Circle", "circle"), ("Arc", "arc"), ("Rectangle", "rectangle")],
+             ("Circle", "circle"), ("Arc", "arc"), ("Rectangle", "rectangle"),
+             ("Polygon", "polygon")],
             [("Extrude", "extrude"), ("Revolve", "revolve"),
              ("Loft", "loft"), ("Planar surface", "planarsrf"),
              ("Sweep 1 rail", "sweep1"), ("Sweep 2 rails", "sweep2")],

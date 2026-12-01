@@ -40,6 +40,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `interpcrv` (`interpcurve`) | NURBS curve through picked points; Close joins it back smoothly. |
 | `line` (`l`) | Straight line; BothSides grows it evenly out of its middle. |
 | `point` (`pt`) | Point |
+| `polygon` (`pg`) | Regular closed N-sided polygon; Inscribed, Circumscribed, Edge, or Star. |
 | `polyline` (`pl`, `pline`) | Polyline |
 | `rectangle` (`rect`, `rec`) | Rectangle corner to corner; or Center out, or 3Point to lean it. |
 | `tweencurves` (`tween`) | Tweencurves |

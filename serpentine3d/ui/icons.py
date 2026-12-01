@@ -70,6 +70,21 @@ def _rect(p):
     p.drawRect(QRectF(4, 6, 14, 10))
 
 
+def _polygon(p):
+    import math
+    path = QPainterPath()
+    for i in range(6):
+        ang = math.radians(60 * i)
+        x = 11.0 + 7.2 * math.cos(ang)
+        y = 11.0 + 7.2 * math.sin(ang)
+        if i == 0:
+            path.moveTo(x, y)
+        else:
+            path.lineTo(x, y)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
 def _extrude(p):
     p.drawRect(QRectF(5, 12, 12, 6))
     p.drawLine(11, 10, 11, 3)
@@ -362,7 +377,7 @@ def _text(p):
 
 _DRAWERS = {
     "line": _line, "polyline": _polyline, "curve": _curve, "circle": _circle,
-    "arc": _arc, "rectangle": _rect, "text": _text, "extrude": _extrude, "revolve": _revolve,
+    "arc": _arc, "rectangle": _rect, "polygon": _polygon, "text": _text, "extrude": _extrude, "revolve": _revolve,
     "loft": _loft, "planarsrf": _planar, "sweep1": _sweep1, "sweep2": _sweep2,
     "box": _box, "sphere": _sphere, "cylinder": _cylinder, "torus": _torus,
     "move": _move, "copy": _copy, "rotate": _rotate, "scale": _scale,

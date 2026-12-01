@@ -217,7 +217,7 @@ def _merge(base: dict, override: dict):
 RHINO_COMMAND_MAP = {
     "line": "line", "polyline": "polyline", "interpcrv": "interpcrv",
     "curve": "curve", "circle": "circle", "arc": "arc",
-    "ellipse": "ellipse", "rectangle": "rectangle",
+    "ellipse": "ellipse", "rectangle": "rectangle", "polygon": "polygon",
     "extrudecrv": "extrude", "extrudesrf": "extrude", "extrude": "extrude",
     "revolve": "revolve", "loft": "loft", "sweep1": "sweep1",
     "sweep2": "sweep2", "planarsrf": "planarsrf", "box": "box",

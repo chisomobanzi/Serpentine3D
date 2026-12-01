@@ -35,6 +35,12 @@
   every corner of a polyline in one go. Chamfer has a button beside Fillet,
   and a solid or a held edge given to it is chamfered as ChamferEdge would.
   Contributed by LCmaster (#204).
+- **Polygon.** `polygon` (`pg`) draws a regular polygon from its centre,
+  to a corner (Inscribed) or to the middle of a side (Circumscribed), from
+  one side's two ends (Edge), or as a star with a second radius (Star).
+  NumSides opens on the count last used, and it draws on any construction
+  plane and on sheets. It has a button beside Rectangle. Contributed by
+  LCmaster (#203).
 
 ### Changed
 

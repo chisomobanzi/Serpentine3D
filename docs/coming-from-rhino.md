@@ -17,11 +17,12 @@ page maps your habits over and is honest about the gaps.
   expect, and you can import your own (below).
 - **Command options.** The words in a prompt's parentheses are choices, as
   in Rhino: `arc` offers *Center* and *StartEnd*, `circle` offers *2Point*,
-  *3Point* and *Diameter*, `rectangle` *Center* and *3Point*, `line`
-  *BothSides*, `box` *Center*, `sphere` *2Point*, `offset` *BothSides* and
-  *Cap*, and the transforms (`rotate`, `rotate3d`, `scale`, `scale1d`,
-  `scale2d`, `scalenu`, `mirror`, `orient`, `orient3pt`) *Copy*. Type the
-  word (a prefix is enough) or click its chip beside the command line.
+  *3Point* and *Diameter*, `rectangle` *Center* and *3Point*, `polygon`
+  *NumSides*, *Mode*, *Edge* and *Star*, `line` *BothSides*, `box`
+  *Center*, `sphere` *2Point*, `offset` *BothSides* and *Cap*, and the
+  transforms (`rotate`, `rotate3d`, `scale`, `scale1d`, `scale2d`,
+  `scalenu`, `mirror`, `orient`, `orient3pt`) *Copy*. Type the word (a
+  prefix is enough) or click its chip beside the command line.
 - **Object snaps** — end, mid, cen, quad, int, perp, near — on a persistent
   osnap bar, plus a construction plane (`cplane`).
 - **++tab++ direction lock.** Aim, press ++tab++ to freeze that direction,
@@ -76,7 +77,7 @@ Most Rhino command names and aliases resolve directly. A few worth knowing:
 | Rhino | Serpentine3D |
 |---|---|
 | `Line` `Polyline` `Curve` `InterpCrv` | `line` `polyline` `curve` `interpcrv` |
-| `Circle` `Arc` `Rectangle` | `circle` `arc` `rectangle` |
+| `Circle` `Arc` `Rectangle` `Polygon` | `circle` `arc` `rectangle` `polygon` |
 | `InsertKnot` `RemoveKnot` `InsertControlPoint` | `insertknot` `removeknot` `insertcontrolpoint` |
 | `Dir` `Flip` | `dir` `flip` |
 | `ExtrudeCrv` `Revolve` `Loft` `Sweep1/2` | `extrude` `revolve` `loft` `sweep1` `sweep2` |
