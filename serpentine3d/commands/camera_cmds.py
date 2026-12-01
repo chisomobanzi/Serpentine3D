@@ -1,23 +1,7 @@
 """Camera and lens controls for previz-style framing."""
 
-import math
-
-import numpy as np
-
+from ..ui.camera import FRAME_ASPECTS as ASPECTS
 from .base import NumberReq, OptionReq, PointReq, command
-
-ASPECTS = {
-    "2.39": 2.39, "1.85": 1.85, "16:9": 16 / 9, "4:3": 4 / 3,
-    "Off": None,
-}
-
-
-def _keep_for_next_time(vp, mm):
-    """New panes and the next session open with this lens (#132)."""
-    cfg = getattr(vp, "config", None)
-    if cfg is not None:
-        cfg.set("display", "camera_lens", float(mm))
-        cfg.set("display", "camera_sensor", vp.camera.sensor_name)
 
 
 @command("camera", aliases=("cam",), mutates=False)
@@ -32,9 +16,7 @@ def cmd_camera(ctx):
         mm = yield NumberReq("Focal length (mm)",
                              default=round(cam.focal_length, 1),
                              minimum=1.0)
-        cam.set_focal_length(mm)
-        _keep_for_next_time(vp, mm)
-        vp.update()
+        vp.set_lens(mm)
         ctx.echo(f"Lens: {mm:g}mm on {cam.sensor_name} "
                  f"(vertical fov {cam.fov:.1f}°).")
 
@@ -44,10 +26,7 @@ def cmd_camera(ctx):
         choice = yield OptionReq("Sensor / film back",
                                  options=list(SENSORS),
                                  default=cam.sensor_name)
-        cam.sensor_name = choice
-        cam.set_focal_length(keep_focal)      # same glass, new sensor
-        _keep_for_next_time(vp, keep_focal)
-        vp.update()
+        vp.set_sensor(choice)                 # same glass, new sensor
         w, h = cam.sensor
         ctx.echo(f"Sensor: {choice} ({w:g}x{h:g}mm), "
                  f"still {keep_focal:.0f}mm.")
@@ -55,17 +34,9 @@ def cmd_camera(ctx):
     elif action == "Place":
         eye = yield PointReq("Camera position")
         target = yield PointReq("Camera target", rubber_from=eye)
-        direction = np.subtract(eye, target)
-        dist = float(np.linalg.norm(direction))
-        if dist < 1e-9:
+        if not vp.place_camera(eye, target):
             ctx.echo("Camera and target coincide.")
             return
-        d = direction / dist
-        cam.target = np.asarray(target, float)
-        cam.distance = dist
-        cam.azimuth = math.atan2(d[1], d[0])
-        cam.elevation = math.asin(float(np.clip(d[2], -1, 1)))
-        vp.update()
         ctx.echo(f"Camera placed at {tuple(round(c, 2) for c in eye)} "
                  f"looking at {tuple(round(c, 2) for c in target)} "
                  f"({cam.focal_length:.0f}mm).")
@@ -73,8 +44,7 @@ def cmd_camera(ctx):
     elif action == "Frame":
         choice = yield OptionReq("Frame guide aspect",
                                  options=list(ASPECTS), default="2.39")
-        vp.frame_aspect = ASPECTS[choice]
-        vp.update()
+        vp.set_frame_aspect(ASPECTS[choice])
         if vp.frame_aspect:
             ctx.echo(f"Frame guides on: {choice} "
                      "(area outside the frame is dimmed).")

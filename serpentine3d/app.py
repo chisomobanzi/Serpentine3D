@@ -29,7 +29,6 @@ from .core.selection import SelectionManager
 from .ui import theme
 from .ui.command_line import CommandLine
 from .ui.dialogs import untether
-from .ui.display_panel import DisplaySettingsDialog
 from .ui.layers_panel import LayersPanel
 from .ui.properties import PropertiesPanel, SubjectTitleBar
 from .ui.dock_title import TabbedTitleBar
@@ -213,11 +212,6 @@ class MainWindow(QMainWindow):
         self.properties.follow_sheets(self.sheets_panel)
         self._prop_dock.setTitleBarWidget(
             SubjectTitleBar(self.properties, self._prop_dock))
-
-        # Display controls belong to the viewport title menu. Create their
-        # modeless window only when requested, leaving this column for
-        # Properties and Layers.
-        self._display_settings = None
 
         # The panels a field's Enter must stay in, and whose splitter the
         # user drags: see eventFilter.
@@ -554,9 +548,9 @@ class MainWindow(QMainWindow):
 
     def _viewport_title(self, vp) -> str:
         """What a pane is showing, in the order you would say it: the view,
-        then how it is drawn, then whether a clipping plane cuts it. A
-        layout says which sheet instead of the view, since a sheet has no
-        camera to name.
+        then how it is drawn, its lens and whether it is in stereo, then
+        whether a clipping plane cuts it. A layout says which sheet instead
+        of the view, since a sheet has no camera to name.
 
         A hidden plane still cuts, as in Rhino, with nothing on screen to
         show it, so a model missing a part says why where you look first,
@@ -567,7 +561,8 @@ class MainWindow(QMainWindow):
             lay = next((l for l in self.scene.layouts if l.id == vp.space),
                        None)
             place = lay.name if lay else "Layout"
-        title = f"{place} · {vp.display_mode.capitalize()}"
+        from .ui.view_card import pane_summary
+        title = f"{place} · {pane_summary(vp)}"
         return f"{title} · Cut" if vp.is_cut() else title
 
     def _refresh_viewport_titles(self):
@@ -634,8 +629,6 @@ class MainWindow(QMainWindow):
         if vp.space == "model":
             toggle("Anaglyph Stereo", vp.stereo,
                    lambda: self._toggle_stereo(vp))
-        self._action(menu, "Display settings…", None,
-                     lambda: self._show_display_settings(vp))
         self._clip_planes_menu(vp, menu)
         if self.scene.layouts:
             # A space tab swaps the whole arrangement, but a space is still
@@ -662,8 +655,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_stereo(self, vp):
         """Stereo on or off in `vp`, which need not be the active pane."""
-        vp.stereo = not vp.stereo
-        vp.update()
+        vp.set_stereo(not vp.stereo)
         self.statusBar().showMessage(
             f"Anaglyph stereo {'on' if vp.stereo else 'off'} in this "
             "viewport. The stereo command sets the separation and colours.",
@@ -731,26 +723,6 @@ class MainWindow(QMainWindow):
         return clipping.switch(
             self.scene, plane_id, view, on,
             before=lambda: self.history.checkpoint("clipping plane views"))
-
-    def _show_display_settings(self, vp):
-        """Open one set of controls for the pane whose menu was used."""
-        dialog = self._display_settings
-        if dialog is not None and dialog.viewport is not vp:
-            dialog.close()
-            dialog = None
-        if dialog is None:
-            dialog = DisplaySettingsDialog(vp, self)
-            self._display_settings = dialog
-
-            def forget(_result):
-                if self._display_settings is dialog:
-                    self._display_settings = None
-
-            dialog.finished.connect(forget)
-        dialog.panel.refresh()
-        dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
 
     def _wire_viewport(self, vp):
         # Object snaps belong to the drawing, including while a command moves
@@ -3351,6 +3323,7 @@ class _ViewportTitleBar(QWidget):
 
         vp.viewChanged.connect(lambda _name: self.refresh())
         vp.displayModeChanged.connect(self.refresh)
+        vp.viewSettingsChanged.connect(self.refresh)
         self.refresh()
 
     def mouseDoubleClickEvent(self, ev):

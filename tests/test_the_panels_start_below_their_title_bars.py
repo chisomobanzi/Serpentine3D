@@ -15,6 +15,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (QApplication, QDockWidget, QListWidget,
                                QMainWindow)
 
+from serpentine3d.core import geometry as g
 from serpentine3d.core.history import History
 from serpentine3d.core.scene import Scene
 from serpentine3d.core.selection import SelectionManager
@@ -109,12 +110,18 @@ def test_the_header_has_room_under_the_title_bar():
 
 
 def test_the_empty_page_lines_up_too():
+    # With nothing selected the greyed-out fields make way for the View
+    # card, so the header stands where their labels do once they show.
     scene = Scene()
     props = PropertiesPanel(scene, SelectionManager(scene), History(scene))
     props.resize(300, 600)
     props.show()
     QApplication.processEvents()
     page = props.object_head.parentWidget()
+    empty_at = _text_left(props.object_head.title, page)
+    assert not props.name_edit.isVisibleTo(props)
+    obj = scene.add(g.make_circle((0.0, 0.0, 0.0), 1.0), name="Ring")
+    props.selection.set([obj.id])
+    QApplication.processEvents()
     row = props.form.labelForField(props.name_edit)
-    assert (_text_left(props.object_head.title, page)
-            == row.mapTo(page, QPoint(0, 0)).x())
+    assert empty_at == row.mapTo(page, QPoint(0, 0)).x()

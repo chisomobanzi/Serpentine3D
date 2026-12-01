@@ -86,7 +86,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `gumball` | Gumball |
 | `gumballalignment` | Choose what the gumball's axes follow: the CPlane, the object, the world or the view. |
 | `isocurves` (`showisocurves`) | Show or hide the wires across surfaces in this viewport. |
-| `isometric` (`iso`) | Isometric |
+| `isometric` (`iso`) | Isometric, from the corner the pane was last given; a word after it picks the corner (`isometric backleft`, `iso fl`) without asking. |
 | `left` | Left |
 | `length` (`len`) | Length |
 | `maxviewport` (`max`, `maximizeviewport`) | Give the pane you are in the whole window; again puts it back. |

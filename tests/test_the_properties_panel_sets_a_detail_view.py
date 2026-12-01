@@ -18,7 +18,8 @@ VIEWS = ["Top", "Front", "Right", "Left", "Back", "Bottom", "Isometric",
 
 
 def _view_combo(panel):
-    for combo in panel.findChildren(QComboBox):
+    # on the page, not the View card under it, which turns the pane
+    for combo in panel.pages.findChildren(QComboBox):
         if set(VIEWS) <= set(_items(combo)):
             return combo
     return None

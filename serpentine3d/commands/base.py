@@ -346,6 +346,10 @@ class CommandContext:
         self.viewport = viewport
         self.window = window
         self.current_command: str = ""
+        # The words typed after the command's name, for a command that
+        # takes one without asking for it (`isometric backleft`); the
+        # processor also answers prompts with them, as before.
+        self.typed_words: list[str] = []
         # command name -> option -> value it was last left on, for as long
         # as this window or Document runs (commands/session_options.py)
         self.sticky_options: dict[str, dict[str, str]] = {}
@@ -955,6 +959,7 @@ class CommandProcessor:
         if cd.mutates:
             self._start_revision = self.ctx.scene.revision
             self.ctx.history.checkpoint(cd.name)
+        self.ctx.typed_words = list(args)
         self.gen = cd.fn(self.ctx)
         self.ctx.paper_points = False
         self.ctx.current_command = cd.name
