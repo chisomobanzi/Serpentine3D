@@ -94,6 +94,24 @@ def cmd_selname(ctx):
     ctx.echo(f"Selected {len(ids)} object(s) matching '{text}'.")
 
 
+def _color_key(rgb: tuple[float, float, float]) -> tuple[int, int, int]:
+    """Compare display colours at 8-bit RGB precision."""
+    return tuple(round(float(c) * 255) for c in rgb[:3])
+
+
+@command("selcolor", mutates=False)
+def cmd_selcolor(ctx):
+    """Select objects with the same display colour as the picked object(s)."""
+    objs = yield SelectReq("Select objects to match color")
+    targets = {_color_key(ctx.scene.color_of(o)) for o in objs}
+    ids = [
+        o.id for o in ctx.scene.selectable_objects()
+        if _color_key(ctx.scene.color_of(o)) in targets
+    ]
+    ctx.selection.set(ids)
+    ctx.echo(f"Selected {len(ids)} object(s) matching color.")
+
+
 @command("sellast", mutates=False)
 def cmd_sellast(ctx):
     objs = ctx.scene.all()
