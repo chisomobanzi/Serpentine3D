@@ -22,6 +22,7 @@ from OpenGL import GL
 from PySide6.QtCore import Qt
 
 from ..core import geometry as g
+from ..utils import math3d
 from ..utils.math3d import ray_line_parameter, ray_plane_any
 
 AXIS_COLORS = ((0.86, 0.33, 0.31), (0.42, 0.72, 0.35), (0.35, 0.55, 0.92))
@@ -1829,7 +1830,7 @@ class Gumball:
     def _preview_typed(self):
         val = self._parse_typed()
         if val is None:
-            self._apply(lambda s: s)          # revert to originals
+            self._apply(lambda s: s, np.eye(4))   # revert to originals
             self.drag["offset"] = np.zeros(3)
             self.drag["last_label"] = ""
         else:
@@ -1856,16 +1857,16 @@ class Gumball:
     # shape transform says nothing about where a single pole should end up,
     # so each of these says it once, in the two ways it has to be said.
 
-    def _apply_points(self, at, whole):
+    def _apply_points(self, at, whole, matrix=None):
         """Held control points and held curve segments take the transform
         as a point map `at`; whole objects take it as the shape transform
-        `whole`."""
+        `whole`, which is the 4x4 `matrix` when one is given."""
         if self.drag.get("cvs"):
             self._apply_cvs(at)
         elif self.drag.get("segments"):
             self._apply_segments(at)
         else:
-            self._apply(whole)
+            self._apply(whole, matrix)
 
     def _move_by(self, delta):
         d = self.drag
@@ -1879,25 +1880,29 @@ class Gumball:
                                                  eidx, tuple(delta)))
             return
         self._apply_points(lambda p: p + delta,
-                           lambda s: g.translate(s, tuple(delta)))
+                           lambda s: g.translate(s, tuple(delta)),
+                           math3d.translation(delta))
 
     def _turn_by(self, anchor, axis, degrees):
         self._apply_points(
             lambda p: _turned(p, anchor, axis, degrees),
-            lambda s: g.rotate(s, tuple(anchor), tuple(axis), degrees))
+            lambda s: g.rotate(s, tuple(anchor), tuple(axis), degrees),
+            math3d.rotation(anchor, axis, degrees))
 
     def _scale_by(self, anchor, axis, value):
         """About `anchor`, along `axis`, or every way if `axis` is None."""
         if axis is None:
             self._apply_points(
                 lambda p: anchor + (p - anchor) * value,
-                lambda s: g.scale(s, tuple(anchor), value))
+                lambda s: g.scale(s, tuple(anchor), value),
+                math3d.scaling(anchor, value))
         else:
             self._apply_points(
                 lambda p: p + axis * float(np.dot(p - anchor, axis))
                 * (value - 1.0),
                 lambda s: g.scale_along_axis(
-                    s, tuple(anchor), tuple(axis), value))
+                    s, tuple(anchor), tuple(axis), value),
+                math3d.axis_scaling(anchor, axis, value))
 
     def _scale_in_plane_by(self, anchor, normal, value):
         """Scale equally in the plane through `anchor`, preserving normal."""
@@ -1910,7 +1915,7 @@ class Gumball:
         matrix[:3, :3] = linear
         matrix[:3, 3] = anchor - linear @ anchor
         self._apply_points(lambda p: linear @ p + matrix[:3, 3],
-                           lambda s: g.apply_matrix(s, matrix))
+                           lambda s: g.apply_matrix(s, matrix), matrix)
 
     def _rebuild(self, oid, orig, value, make):
         """Show `make(value)` in place of the held solid, or the original
@@ -2059,14 +2064,20 @@ class Gumball:
                 continue
             d["segment_mids"][obj_id] = mids
 
-    def _apply(self, fn):
+    def _apply(self, fn, matrix=None):
+        """Every held object as `fn` makes it from the shape the drag began
+        on. When `fn` is the 4x4 `matrix`, that goes with each new shape: a
+        renderer holding the old one's mesh moves it rather than meshing
+        each step of the drag again."""
         d = self.drag
         vp = self.vp
         for obj_id, original in d["originals"].items():
             if vp.scene.get(obj_id) is None:
                 continue
             try:
-                vp.scene.replace_shape(obj_id, fn(original))
+                vp.scene.replace_shape(
+                    obj_id, fn(original),
+                    moved=None if matrix is None else (original, matrix))
             except g.GeometryError:
                 pass
 

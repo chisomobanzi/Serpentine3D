@@ -32,7 +32,7 @@ from ..utils.glsetup import set_default_gl_format  # noqa: F401
 from . import section_caps as _caps
 from ..utils.math3d import (ANCHOR_NEAR, normalize,
                             ray_line_parameter, ray_plane, ray_plane_any,
-                            ray_triangle_hits)
+                            ray_triangle_hits, translation)
 from . import gpu_share, theme
 from . import stereo as _stereo
 from .camera import (
@@ -491,6 +491,26 @@ uniform vec3 uTop;
 uniform vec3 uBottom;
 out vec4 frag;
 void main() { frag = vec4(mix(uBottom, uTop, vY), 1.0); }
+"""
+
+# Raytraced mode's frame, stretched over the pane on the background's quad.
+# Frames arrive top row first, so v runs down the screen rather than up.
+LIVE_VERT = """
+#version 330 core
+layout(location=0) in vec2 pos;
+out vec2 vUV;
+void main() {
+    vUV = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5);
+    gl_Position = vec4(pos, 0.999, 1.0);
+}
+"""
+
+LIVE_FRAG = """
+#version 330 core
+in vec2 vUV;
+uniform sampler2D uTex;
+out vec4 frag;
+void main() { frag = texture(uTex, vUV); }
 """
 
 
@@ -1357,6 +1377,7 @@ class Viewport(QOpenGLWidget):
     popupRequested = Signal()               # middle-click without dragging
     chordActivated = Signal(str)            # a bound mouse chord: command
     displayModeChanged = Signal()           # shaded/rendered/... changed
+    cyclesWanted = Signal()                 # raytraced asked, Cycles not here
     viewChanged = Signal(str)               # named view set (top/perspective/…)
     viewSettingsChanged = Signal()          # lens, grid, frame, plane, stereo
     cameraMoved = Signal()                  # anything that moved the camera
@@ -1379,7 +1400,10 @@ class Viewport(QOpenGLWidget):
         # the config carries but no mode matches means shaded, not a crash.
         mode = (config.get("display", "default_mode", default="shaded")
                 if config else "shaded")
-        self.display_mode = mode if mode in self.DISPLAY_MODES else "shaded"
+        # Nor one that starts a render: a pane is built before it has a size
+        # or a window to say anything in, and settings do not offer it.
+        self.display_mode = (mode if mode in self.DISPLAY_MODES
+                             and mode not in self.LIVE_MODES else "shaded")
         # Isocurves and surface edges: None follows the mode, True/False is
         # the user overruling it. Kept as an override rather than a plain
         # bool so that switching mode still moves the default under someone
@@ -1540,6 +1564,22 @@ class Viewport(QOpenGLWidget):
         self._bound_prog = -1
         self._bound_width = -1.0
         self._bg_vao = 0
+        # Raytraced mode: the renderer behind it (serpentine3d.raytrace),
+        # what it was last told, and the texture its frames land in.
+        self._live_source = None
+        self._live_closer = None        # closes it if the pane goes first
+        self._live_sent_camera = None
+        self._live_sent_revision = None
+        self._live_latest = None        # (frame_id, samples, rgba) newest
+        self._live_seen = None          # frame_id a paint was asked for
+        self._live_uploaded = None      # frame_id now in the texture
+        self._live_prog = 0
+        self._live_tex = 0
+        self._live_tex_size = (0, 0)
+        self.live_refusal = ""          # why raytraced last would not start
+        self._live_timer = QTimer(self)
+        self._live_timer.setInterval(16)
+        self._live_timer.timeout.connect(self._poll_live_tick)
         self._paint_failed = False          # a frame threw; see paintGL
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -1584,6 +1624,7 @@ class Viewport(QOpenGLWidget):
         self._point_prog = _compile(POINT_VERT, POINT_FRAG)
         self._bg_prog = _compile(BG_VERT, BG_FRAG)
         self._tex_prog = _compile(TEX_VERT, TEX_FRAG)
+        self._live_prog = _compile(LIVE_VERT, LIVE_FRAG)
         self._count_prog = _compile(_caps.COUNT_VERT, _caps.COUNT_FRAG)
         self._cap_prog = _compile(_caps.CAP_VERT, _caps.CAP_FRAG)
         self._cap_quad = _CapQuad()
@@ -1601,6 +1642,10 @@ class Viewport(QOpenGLWidget):
                                  ctypes.c_void_p(12))
         GL.glBindVertexArray(0)
         self._image_textures = {}
+        # the live frame's texture went with the old context: upload again
+        self._live_tex = 0
+        self._live_tex_size = (0, 0)
+        self._live_uploaded = None
         self._anaglyph = None               # belonged to the last context
         quad = np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32)
         self._bg_vao = GL.glGenVertexArrays(1)
@@ -1643,6 +1688,11 @@ class Viewport(QOpenGLWidget):
             GL.glEnable(GL.GL_PROGRAM_POINT_SIZE)
         except Exception:                        # noqa: BLE001
             pass
+
+    def resizeGL(self, w, h):
+        # A raytraced pane's render follows it; nobody else needs telling.
+        if self._live_source is not None:
+            self._live_source.resize(int(w), int(h))
 
     def set_grid_params(self, extent: int, major: int):
         """Rebuild the grid with new dimensions (needs a live GL context)."""
@@ -1778,10 +1828,20 @@ class Viewport(QOpenGLWidget):
             self._draw_selection_box(w, h)
             return
 
+        # Until the renderer's first frame lands the pane draws the model
+        # as Shaded does, so going Raytraced never blanks the view. Its
+        # frames are one camera's, so a raytraced pane stays flat in stereo.
+        shaded_for_now = None
+        if self.display_mode == "raytraced":
+            if self._live_has_frame():
+                self._paint_raytraced(w, h, view, mvp, parallel)
+                return
+            shaded_for_now = "shaded"
+
         if self.stereo:
-            self._paint_anaglyph(w, h, parallel)
+            self._paint_anaglyph(w, h, parallel, shaded_for_now)
         else:
-            self._paint_model(view, mvp64, mvp, parallel)
+            self._paint_model(view, mvp64, mvp, parallel, shaded_for_now)
         self._draw_axis_triad(view, w, h)
         self._draw_frame_guides(w, h)
         self._draw_selection_box(w, h)
@@ -1801,14 +1861,14 @@ class Viewport(QOpenGLWidget):
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
-    def _paint_model(self, view, mvp64, mvp, parallel):
+    def _paint_model(self, view, mvp64, mvp, parallel, mode_override=None):
         """The model and everything that stands in it, for one camera."""
         if parallel:
             GL.glEnable(GL.GL_DEPTH_CLAMP)
         if self.grid_visible:
             self._draw_grid(mvp64)
         self._sync_gpu()
-        self._draw_objects(mvp64, view)
+        self._draw_objects(mvp64, view, mode_override=mode_override)
         if parallel:
             GL.glDepthFunc(GL.GL_LEQUAL)
         self._draw_image_planes(mvp)
@@ -1942,7 +2002,7 @@ class Viewport(QOpenGLWidget):
             self.config.set("display", "stereo_colours", mode)
         self._settings_changed()
 
-    def _paint_anaglyph(self, w, h, parallel):
+    def _paint_anaglyph(self, w, h, parallel, mode_override=None):
         """The model once per eye, then the two laid over in red and cyan.
 
         Only the model is drawn twice; the triad, the frame guides and the
@@ -1969,7 +2029,7 @@ class Viewport(QOpenGLWidget):
                 mvp64 = cam.proj_matrix(w, h) @ view
                 self._paint_model(view, mvp64,
                                   anchored(mvp64, self._frame_anchor),
-                                  parallel)
+                                  parallel, mode_override)
             self._anaglyph.keep(eye, frame, pw, ph)
         self._reset_gl_state()
         GL.glViewport(0, 0, pw, ph)
@@ -1977,6 +2037,97 @@ class Viewport(QOpenGLWidget):
         GL.glEnable(GL.GL_BLEND)
         GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glEnable(GL.GL_DEPTH_TEST)
+
+    def _live_has_frame(self) -> bool:
+        """Whether the renderer has handed over a frame to show; asks it
+        first, with the camera and model it should be rendering."""
+        if self._live_latest is None and self._live_source is not None:
+            try:
+                self._sync_live_source()
+                self._poll_live()
+            except Exception as exc:             # noqa: BLE001
+                self._live_broke(exc)
+        return self._live_latest is not None
+
+    def _paint_raytraced(self, w, h, view, mvp, parallel):
+        """The live render's newest frame across the pane, and over it what
+        you work with: picks under way, control points, the gumball. Not
+        the grid or the model's own lines: the image carries no depth to
+        hide them behind, so they would cut across it."""
+        try:
+            self._sync_live_source()
+            self._poll_live()
+        except Exception as exc:                 # noqa: BLE001
+            self._live_broke(exc)
+        self._draw_live_frame()
+        if parallel:
+            GL.glDepthFunc(GL.GL_LEQUAL)
+        self._draw_pending(mvp)
+        self._draw_control_points(mvp)
+        self.gumball.paint(mvp)
+        if parallel:
+            GL.glDepthFunc(GL.GL_LESS)
+            GL.glDisable(GL.GL_DEPTH_CLAMP)
+        self._draw_axis_triad(view, w, h)
+        self._draw_frame_guides(w, h)
+        self._draw_selection_box(w, h)
+        self._update_gumball_readout()
+        self._update_draw_readout()
+        self._paint_dots(w, h)
+
+    def _draw_live_frame(self):
+        """The newest frame on the background's quad. Before the first one
+        there is nothing to draw, and the gradient stays."""
+        if self._live_latest is None:
+            return
+        frame_id, _samples, rgba = self._live_latest
+        if frame_id != self._live_uploaded or not self._live_tex:
+            self._upload_live_frame(rgba)
+            self._live_uploaded = frame_id
+        # Depth stays as cleared, so what is drawn over it all shows.
+        GL.glDisable(GL.GL_DEPTH_TEST)
+        # A clear backdrop comes back as alpha 0, and a caught shadow as
+        # partial alpha, straight rather than premultiplied: the colour
+        # goes over the gradient by its alpha, and the pane's own alpha is
+        # left at 1, or the window would show through where shadows fall.
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA,
+                               GL.GL_ZERO, GL.GL_ONE)
+        self._use(self._live_prog)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self._live_tex)
+        self._set_uniform(self._live_prog, "uTex", GL.glUniform1i, 0)
+        GL.glBindVertexArray(self._bg_vao)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glEnable(GL.GL_DEPTH_TEST)
+
+    def _upload_live_frame(self, rgba):
+        """Into the one texture: reallocated when the frame's size changes,
+        written over in place when it does not."""
+        h, w = rgba.shape[:2]
+        pixels = np.ascontiguousarray(rgba, np.uint8)   # a copy only if not
+        if not self._live_tex:
+            self._live_tex = int(GL.glGenTextures(1))
+            GL.glBindTexture(GL.GL_TEXTURE_2D, self._live_tex)
+            # A source may render smaller than the pane: scale it smoothly,
+            # and clamp so the edges do not wrap round into each other.
+            for name, value in (
+                    (GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR),
+                    (GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR),
+                    (GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE),
+                    (GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)):
+                GL.glTexParameteri(GL.GL_TEXTURE_2D, name, value)
+        else:
+            GL.glBindTexture(GL.GL_TEXTURE_2D, self._live_tex)
+        if (w, h) != self._live_tex_size:
+            GL.glTexImage2D(GL.GL_TEXTURE_2D, 0, GL.GL_RGBA8, w, h, 0,
+                            GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, pixels)
+            self._live_tex_size = (w, h)
+        else:
+            GL.glTexSubImage2D(GL.GL_TEXTURE_2D, 0, 0, 0, w, h,
+                               GL.GL_RGBA, GL.GL_UNSIGNED_BYTE, pixels)
 
     def _paint_dots(self, w, h):
         """Annotation dots: screen-space label bubbles over their anchors."""
@@ -2915,7 +3066,9 @@ class Viewport(QOpenGLWidget):
         mode = mode_override or self.display_mode
         fill_alpha = {"shaded": 1.0, "ghosted": 0.35, "wireframe": 0.0,
                       "zebra": 1.0, "curvature": 1.0, "draft": 1.0,
-                      "rendered": 1.0}[mode]
+                      "rendered": 1.0,
+                      # only offscreen renders (a turntable) get here
+                      "raytraced": 1.0}[mode]
         curv_range = self._curvature_range() if mode == "curvature" else 0.0
         show_isos = self.shows_isocurves(mode)
         show_edges = self.shows_edges(mode)
@@ -4626,11 +4779,25 @@ class Viewport(QOpenGLWidget):
         return True
 
     DISPLAY_MODES = ("shaded", "wireframe", "ghosted", "zebra",
-                     "curvature", "technical", "draft", "rendered")
+                     "curvature", "technical", "draft", "rendered",
+                     "raytraced")
+    #: Modes drawn by a renderer outside this widget, which has to start.
+    LIVE_MODES = ("raytraced",)
 
-    def set_display_mode(self, mode: str):
+    def set_display_mode(self, mode: str) -> bool:
+        """Draw this pane in `mode`. False when raytraced could not start:
+        the pane stays as it was, and `live_refusal` and the status bar
+        say why."""
         if mode not in self.DISPLAY_MODES:
             raise ValueError(f"Unknown display mode '{mode}'")
+        if mode == "raytraced":
+            if self._live_source is None and not self._start_live_source():
+                # The panel and title menu ticked it already: put them back.
+                self.displayModeChanged.emit()
+                self._say(self.live_refusal)
+                return False
+        else:
+            self.close_live_source()
         if mode == "curvature":
             from ..core import tessellate as _tess
             if not _tess.curvature_enabled():
@@ -4643,13 +4810,149 @@ class Viewport(QOpenGLWidget):
         self.display_mode = mode
         self.displayModeChanged.emit()
         self.update()
+        return True
+
+    # -- raytraced: a live renderer's frames --
+
+    def _open_live_source(self):
+        """A renderer for this pane's model, or None when there is none.
+        The one way one is made, so a test can hand the pane a fake."""
+        from .. import raytrace
+        return raytrace.open_source(self.scene, self.width(), self.height())
+
+    def _start_live_source(self) -> bool:
+        from .. import raytrace
+        try:
+            source = self._open_live_source()
+        except Exception as exc:                 # noqa: BLE001
+            # A build that is there but will not load (no device, a driver
+            # too old) is a message, not a crash in the middle of a click.
+            traceback.print_exc()
+            self.live_refusal = f"Raytraced mode could not start: {exc}"
+            return False
+        if source is None:
+            self.live_refusal = (raytrace.why_unavailable()
+                                 or "Raytraced mode is not available.")
+            if raytrace.offers_download():
+                self.cyclesWanted.emit()
+            return False
+        self.live_refusal = ""
+        self._live_source = source
+        # The pane can go without leaving the mode (its dock closed), and
+        # the render has to stop with it. The slot holds the source, not
+        # the pane, which is half torn down by then.
+        self._live_closer = lambda *_: source.close()
+        self.destroyed.connect(self._live_closer)
+        self._live_sent_camera = None
+        self._live_sent_revision = self.scene.revision   # opened on this one
+        self._live_latest = self._live_seen = self._live_uploaded = None
+        self._sync_live_source()
+        self._live_timer.start()
+        return True
+
+    def _drop_live_source(self):
+        """Stop the renderer and forget it. No GL here, so it is safe from
+        anywhere, the middle of a paint included."""
+        source, self._live_source = self._live_source, None
+        self._live_timer.stop()
+        if self._live_closer is not None:
+            try:
+                self.destroyed.disconnect(self._live_closer)
+            except (RuntimeError, TypeError):
+                pass
+            self._live_closer = None
+        self._live_latest = self._live_seen = self._live_uploaded = None
+        if source is not None:
+            try:
+                source.close()
+            except Exception:                    # noqa: BLE001
+                traceback.print_exc()
+
+    def close_live_source(self):
+        """Leave nothing of raytraced mode running: the renderer, and the
+        texture its frames went into."""
+        self._drop_live_source()
+        if self._live_tex and self.isValid():
+            self.makeCurrent()
+            GL.glDeleteTextures(1, [self._live_tex])
+            self.doneCurrent()
+        self._live_tex = 0
+        self._live_tex_size = (0, 0)
+
+    def _sync_live_source(self):
+        """Tell the renderer what moved since it last heard. Each restarts
+        its render, so only what changed: the camera, then the model."""
+        source = self._live_source
+        if source is None:
+            return
+        cam = self.camera
+        # Perspective only: a parallel view (Top, Front...) renders in
+        # perspective until the source has an orthographic camera.
+        view = (tuple(float(c) for c in cam.position),
+                tuple(float(c) for c in cam.target),
+                tuple(float(c) for c in cam.right_up()[1]),
+                float(cam.fov))
+        if view != self._live_sent_camera:
+            self._live_sent_camera = view
+            source.set_camera(*view)
+        if self.scene.revision != self._live_sent_revision:
+            self._live_sent_revision = self.scene.revision
+            source.scene_changed(self.scene)
+
+    def _poll_live(self) -> bool:
+        """Take the renderer's newest frame; True when it is one not seen
+        before. Only a reference is kept: copying happens on upload, and
+        only when a frame is new."""
+        source = self._live_source
+        if source is None:
+            return False
+        got = source.frame()
+        if got is None or got[0] == self._live_seen:
+            return False
+        self._live_latest = got
+        self._live_seen = got[0]
+        return True
+
+    def _poll_live_tick(self):
+        try:
+            fresh = self._poll_live()
+        except Exception as exc:                 # noqa: BLE001
+            self._live_broke(exc)
+            return
+        if fresh:
+            self.update()
+
+    def _live_broke(self, exc):
+        """The renderer threw: stop asking it things, and go back to shaded
+        once this paint is done (leaving frees GL, which wants the context
+        to itself)."""
+        traceback.print_exc()
+        self._drop_live_source()
+        note = f"Raytraced mode stopped: {exc}"
+
+        def leave():
+            if self.display_mode == "raytraced":
+                self.set_display_mode("shaded")
+            self._say(note)
+        QTimer.singleShot(0, self, leave)
+
+    def _say(self, note: str, ms: int = 8000):
+        """A line on the window's status bar, when the pane has a window."""
+        win = self.window()
+        bar = getattr(win, "statusBar", None)
+        if not note or bar is None or win is self:
+            return
+        try:
+            bar().showMessage(note, ms)
+        except Exception:                        # noqa: BLE001
+            pass                    # a status line is never worth a crash
 
     # -- what the mode draws, and what the user says instead --
 
-    #: Modes that leave surface isocurves off unless asked. Only rendered:
-    #: a render showing the wire cage of every surface is not a render, and
-    #: it is what GitHub #5 was looking at.
-    _ISO_OFF_MODES = ("rendered",)
+    #: Modes that leave surface isocurves off unless asked: rendered, as a
+    #: render showing the wire cage of every surface is not a render (what
+    #: GitHub #5 was looking at), and raytraced, which draws no lines.
+    _ISO_OFF_MODES = ("rendered", "raytraced")
 
     def shows_isocurves(self, mode: str | None = None) -> bool:
         """Whether surface isocurves are drawn in this pane.
@@ -6650,9 +6953,11 @@ class Viewport(QOpenGLWidget):
                + self.cplane.ydir * direction[1]
                + self.cplane.normal * direction[2]) * step
         self.window_checkpoint("nudge")
+        moved = translation(vec)
         for oid in ids:
             obj = self.scene.get(oid)
-            self.scene.replace_shape(oid, g.translate(obj.shape, tuple(vec)))
+            self.scene.replace_shape(oid, g.translate(obj.shape, tuple(vec)),
+                                     moved=(obj.shape, moved))
         self.update()
         return True
 

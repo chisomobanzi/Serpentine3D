@@ -100,8 +100,10 @@ Commands that need a file open a filtered chooser by default. Append
 | `pointson` (`po`) | Show control points for selected curves and surfaces (F10). |
 | `printcheck` (`printinfo`) | Check selected objects for 3D-print readiness: watertight, manifold, |
 | `radius` | Radius of curvature of a curve at a picked point. |
+| `raytraced` (`raytrace`) | A live path-traced view of the model, rendered by Cycles. |
+| `render` | Render the active view with Cycles and save it as a PNG. |
 | `redoview` | Go forward again through the views `undoview` stepped back through. |
-| `rendered` (`render`) | Environment-lit display with materials and a ground shadow. |
+| `rendered` | Environment-lit display with materials and a ground shadow. |
 | `right` | Right |
 | `selclippingplane` | Select every clipping plane object. |
 | `shaded` (`sh`) | Shaded |
@@ -177,7 +179,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `insertknot` (`insertcontrolpoint`) | Add a control point to a curve without moving the curve. |
 | `join` (`j`) | Join |
 | `layer` | Layer |
-| `material` (`mat`) | Assign a look (metallic/roughness/opacity) for rendered display |
+| `material` (`mat`) | Give objects a look: a preset such as Gold or Diamond, or your own. |
 | `offset` | Offset a planar curve (`BothSides=No/Yes`, `Cap=None/Flat/Round`). |
 | `plugins` | List loaded plugins and where they came from. |
 | `rebuild` | Rebuild |

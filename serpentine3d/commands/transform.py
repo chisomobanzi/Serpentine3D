@@ -2,6 +2,7 @@
 
 from ..core import geometry as g
 from ..core.tessellate import copies_of
+from ..utils import math3d
 from .base import (
     IntReq, NumberReq, OptionReq, PointReq, SelectReq, command,
 )
@@ -119,7 +120,8 @@ def _point_map(fn):
     return lambda p: g.transform_points([tuple(p)], fn)[0]
 
 
-def _do(ctx, held, objs, fn, verb, tail="", action=None, *, copy: bool = False):
+def _do(ctx, held, objs, fn, verb, tail="", action=None, matrix=None, *,
+        copy: bool = False):
     """Apply `fn` to what is held, or to the objects, and say what happened.
 
     `fn` transforms a shape, which is all a whole object or a control point
@@ -127,8 +129,10 @@ def _do(ctx, held, objs, fn, verb, tail="", action=None, *, copy: bool = False):
     those need to know which transform this is: `action` says, as
     ("move", delta), ("rotate", point, axis, degrees) or ("scale", factor).
     Without one they are left alone and said so, which beats transforming
-    the whole solid behind your back. When `copy` is True on whole objects,
-    transformed copies are added alongside the originals and selected.
+    the whole solid behind your back. `matrix`, the 4x4 `fn` is, goes with
+    each object's new shape (Scene.replace_shape's `moved`). When `copy`
+    is True on whole objects, transformed copies are added alongside the
+    originals and selected.
     """
     if held:
         _do_to_parts(ctx, held, fn, verb, tail, action)
@@ -139,7 +143,9 @@ def _do(ctx, held, objs, fn, verb, tail="", action=None, *, copy: bool = False):
         ctx.echo(f"{verb} a copy of {len(made)} object(s){tail}.")
         return
     for o in objs:
-        ctx.scene.replace_shape(o.id, fn(o.shape))
+        base = o.shape
+        ctx.scene.replace_shape(o.id, fn(base), moved=None if matrix is None
+                                else (base, matrix))
     ctx.select_result(objs)
     ctx.echo(f"{verb} {len(objs)} object(s){tail}.")
 
@@ -350,7 +356,7 @@ def cmd_move(ctx):
     p2 = yield target
     offset = _offset(p2)
     _do(ctx, held, objs, lambda s: g.translate(s, offset), "Moved",
-        action=("move", offset))
+        action=("move", offset), matrix=math3d.translation(offset))
 
 
 def _copy_on_paper(ctx, lv):
@@ -492,7 +498,8 @@ def cmd_rotate(ctx):
     else:
         _do(ctx, held, objs, lambda s: g.rotate(s, center, axis, angle),
             "Rotated", f" by {angle:g} degrees",
-            action=("rotate", center, axis, angle), copy=copy)
+            action=("rotate", center, axis, angle),
+            matrix=math3d.rotation(center, axis, angle), copy=copy)
 
 
 def _scale_on_paper(ctx, lv, one_way: bool):
@@ -605,6 +612,7 @@ def cmd_scale(ctx):
         return
     _do(ctx, held, objs, lambda s: g.scale(s, center, factor),
         "Scaled", f" by {factor:g}", action=("scale", factor),
+        matrix=math3d.scaling(center, factor),
         copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
@@ -659,6 +667,7 @@ def cmd_scale_nu(ctx):
         return
     _do(ctx, held, objs, lambda s: _apply(s, factors), "Scaled",
         " by " + " × ".join(f"{f:g}" for f in factors),
+        matrix=math3d.scaling(center, factors),
         copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
@@ -740,6 +749,7 @@ def cmd_mirror(ctx):
     # are mirrored where they are: a control point is part of a curve, and
     # a spare copy of a corner on its own is not something a curve can have.
     _do(ctx, held, objs, lambda s: g.mirror(s, p1, normal), "Mirrored",
+        matrix=math3d.reflection(p1, normal),
         copy=(ctx.opt("Copy", "Yes") == "Yes"))
 
 
@@ -968,7 +978,7 @@ def _place(ctx, objs, matrix, copy: bool):
         if copy:
             made.append(ctx.scene.add_from(shape, o))
         else:
-            ctx.scene.replace_shape(o.id, shape)
+            ctx.scene.replace_shape(o.id, shape, moved=(o.shape, matrix))
             made.append(o)
     return made
 
@@ -1117,6 +1127,7 @@ def cmd_rotate3d(ctx):
         angle = p3 if isinstance(p3, float) else _angle(p3)
     _do(ctx, held, objs, lambda s: g.rotate(s, p1, axis, angle),
         "Rotated", f" by {angle:g} degrees around the picked axis",
+        matrix=math3d.rotation(p1, axis, angle),
         copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
@@ -1203,6 +1214,7 @@ def cmd_scale1d(ctx):
         _do(ctx, held, objs,
             lambda s: g.scale_along_axis(s, base, axis, factor),
             "Scaled", f" by {factor:g} along the axis",
+            matrix=math3d.axis_scaling(base, axis, factor),
             copy=(ctx.opt("Copy", "No") == "Yes"))
 
     ref = yield PointReq("Scale factor, or first reference point",
@@ -1295,4 +1307,6 @@ def cmd_scale2d(ctx):
         return
     _do(ctx, held, objs, lambda s: _apply(s, factor), "Scaled",
         f" by {factor:g} in the CPlane",
+        matrix=math3d.axis_scaling(base, normal, 1.0 / factor)
+        @ math3d.scaling(base, factor),
         copy=(ctx.opt("Copy", "No") == "Yes"))

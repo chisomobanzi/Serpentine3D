@@ -701,7 +701,13 @@ def _hatch_outline(shape):
     return edges
 
 
-def tessellate(shape, deflection: float | None = None) -> DisplayMesh:
+def tessellate(shape, deflection: float | None = None,
+               angular: float = FACE_ANGLE) -> DisplayMesh:
+    """``shape`` as a mesh to draw: faces straying at most ``deflection``
+    from the surface (by default a fraction of its size) and turning at most
+    ``angular`` radians from one facet to the next, with its edges and
+    isocurves. BRepMesh keeps what it makes on ``shape``, so a mesh finer
+    than the drawing's own is made on a copy."""
     from .mesh import MeshShape, mesh_to_display
     from .pointcloud import PointCloudShape, cloud_to_display
     if isinstance(shape, MeshShape):
@@ -715,7 +721,7 @@ def tessellate(shape, deflection: float | None = None) -> DisplayMesh:
     if isinstance(shape, TextShape) and outline is not None:
         shape = shape.fill()
     if geometry.shape_kind(shape) != "curve":
-        BRepMesh_IncrementalMesh(shape, deflection, False, FACE_ANGLE, True)
+        BRepMesh_IncrementalMesh(shape, deflection, False, angular, True)
 
     all_verts, all_norms, all_tris, all_curv, isos = [], [], [], [], []
     iso_face_ids = []

@@ -4,6 +4,38 @@
 
 ### Added
 
+- Raytraced display mode: a live path-traced view of the model, powered by
+  Blender's Cycles. Cycles is a separate download (92 MB, Linux on x86-64
+  for now), offered the first time you pick the mode, and renders on an
+  NVIDIA card from the GTX 10 series onwards or on the processor. A
+  download that stops picks up where it left off, and only the exact build
+  this version expects (checked by SHA-256) is ever unpacked. Not yet:
+  parallel views (Top, Front and the rest) render in perspective, and a
+  selected object isn't highlighted, though its gumball shows.
+- Material presets for jewellery and product shots: Gold, Rose gold, White
+  gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
+  Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
+  glass and gems as clear stones that bend the light.
+- Raytraced mode lights the model with a studio sky that comes with the
+  Cycles download (Studio Small 09 from Poly Haven, CC0), sits it in the
+  pane's own background with its shadow on an unseen floor, and finishes
+  the image with AgX. Environment variables choose another sky, its
+  strength and turn, the look, the backdrop and the render size
+  (`SERP3D_CYCLES_HDRI`, `..._HDRI_STRENGTH`, `..._HDRI_ROTATION`,
+  `..._LOOK`, `..._BACKDROP`, `..._SCALE`); a sky file that is not there
+  is passed over rather than rendered magenta.
+- Raytraced mode opens on the meshes the viewport already drew, and
+  `SERP3D_CYCLES_MESH=fine` meshes curved surfaces finer for a final render,
+  so their silhouettes show no facets.
+- Raytraced mode follows a gumball drag, a move, rotate or scale, a new
+  material and hiding or showing as they happen, instead of waiting for the
+  edit to stop and starting the render again, and an orbit keeps showing
+  frames.
+- `render` saves a finished Cycles image of the active view as a PNG: the
+  pane's size or a multiple of it, as many samples as you ask, denoised once
+  at the end. Scripts and the bridge render through `SerpApi.render` and,
+  headless, `Document.render`. `render` used to be another name for
+  `rendered`, the display mode.
 - **Anaglyph stereo, for red/cyan 3D glasses** (#132). `Stereo` (or
   *Anaglyph Stereo* in the View menu or a pane's own menu) draws the pane
   once per eye and lays the two over each other, red for the left eye. The
