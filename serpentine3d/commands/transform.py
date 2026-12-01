@@ -1310,3 +1310,53 @@ def cmd_scale2d(ctx):
         matrix=math3d.axis_scaling(base, normal, 1.0 / factor)
         @ math3d.scaling(base, factor),
         copy=(ctx.opt("Copy", "No") == "Yes"))
+
+
+def _axis_interval(shape, axis_unit: tuple[float, float, float]) -> tuple[float, float]:
+    """Return (t_min, t_max) of `shape`'s bounding box projected onto `axis_unit`."""
+    mn, mx = g.bbox(shape)
+    ux, uy, uz = axis_unit
+    ts = [
+        x * ux + y * uy + z * uz
+        for x in (mn[0], mx[0])
+        for y in (mn[1], mx[1])
+        for z in (mn[2], mx[2])
+    ]
+    return float(min(ts)), float(max(ts))
+
+
+def _distribute_shifts(
+    intervals: list[tuple[float, float]],
+    mode: str = "Gap",
+) -> list[float]:
+    """Return signed 1D shifts along the axis to evenly distribute `intervals`."""
+    n = len(intervals)
+    if n < 3:
+        return [0.0] * n
+    order = sorted(
+        range(n),
+        key=lambda i: ((intervals[i][0] + intervals[i][1]) / 2.0, intervals[i][0], i),
+    )
+    shifts = [0.0] * n
+    first, last = order[0], order[-1]
+    if mode == "Centers":
+        c0 = (intervals[first][0] + intervals[first][1]) / 2.0
+        c1 = (intervals[last][0] + intervals[last][1]) / 2.0
+        step = (c1 - c0) / (n - 1)
+        for k in range(1, n - 1):
+            idx = order[k]
+            ck = (intervals[idx][0] + intervals[idx][1]) / 2.0
+            shifts[idx] = (c0 + k * step) - ck
+        return shifts
+
+    # Gap mode: equal clear gap between outermost objects' inner edges
+    span = intervals[last][0] - intervals[first][1]
+    interior_w = sum(intervals[order[k]][1] - intervals[order[k]][0] for k in range(1, n - 1))
+    gap = (span - interior_w) / (n - 1)
+    cursor = intervals[first][1] + gap
+    for k in range(1, n - 1):
+        idx = order[k]
+        a, b = intervals[idx]
+        shifts[idx] = cursor - a
+        cursor += (b - a) + gap
+    return shifts
