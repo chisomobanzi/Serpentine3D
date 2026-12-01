@@ -219,6 +219,65 @@ def cmd_cylinder(ctx):
     ctx.echo(f"Created {obj.name}.")
 
 
+@command("tube")
+def cmd_tube(ctx):
+    """Hollow cylindrical tube from base center, two radii, and height."""
+    base = yield PointReq("Center of base")
+    cp = ctx.cplane
+    up = tuple(float(a) for a in cp.normal)
+    u0, v0, w0 = cp.from_world(base)
+
+    def _first_circle_to(p):
+        r = _dist(base, p)
+        return g.make_circle(base, r, up) if r > 1e-9 else None
+
+    rp1 = yield from pick_radius(
+        ctx, base, tuple(cp.xdir), _first_circle_to,
+        radius_prompt="First radius (click, or type a number)",
+        diameter_prompt="First diameter (click, or type a number)")
+    r1 = _dist(base, rp1)
+    if r1 < 1e-9:
+        ctx.echo("Zero radius — no tube created.")
+        return
+
+    def _annulus_to(p):
+        r2 = _dist(base, p)
+        if r2 < 1e-9:
+            return None
+        return g.make_compound([
+            g.make_circle(base, r1, up),
+            g.make_circle(base, r2, up),
+        ])
+
+    rp2 = yield from pick_radius(
+        ctx, base, tuple(cp.xdir), _annulus_to,
+        radius_prompt="Second radius (click, or type a number)",
+        diameter_prompt="Second diameter (click, or type a number)")
+    r2 = _dist(base, rp2)
+    if r2 < 1e-9 or abs(r1 - r2) < 1e-9:
+        ctx.echo("Tube needs two distinct positive radii — no tube created.")
+        return
+
+    r_inner, r_outer = sorted((r1, r2))
+
+    def _tube_to(p):
+        h = cp.from_world(p)[2] - w0
+        if abs(h) < 1e-9:
+            return None
+        b = base if h > 0 else cp.to_world(u0, v0, w0 + h)
+        return g.make_tube(b, r_outer, r_inner, abs(h), up)
+
+    hp = yield PointReq("Height (click, or type a number)",
+                        axis_lock=(base, up), number_from=(base, up),
+                        preview_fn=_tube_to)
+    shape = _tube_to(hp)
+    if shape is None:
+        ctx.echo("Zero height — no tube created.")
+        return
+    obj = ctx.scene.add(shape)
+    ctx.echo(f"Created {obj.name} (r1={r_outer:g}, r2={r_inner:g}).")
+
+
 @command("cone")
 def cmd_cone(ctx):
     base = yield PointReq("Center of base")
