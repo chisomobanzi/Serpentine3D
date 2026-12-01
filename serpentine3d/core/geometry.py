@@ -748,7 +748,39 @@ def planar_face(shape) -> TopoDS_Shape:
     return mk.Face()
 
 
-def offset_curve(shape, distance: float) -> TopoDS_Shape:
+def _straight_offset(shape, distance: float, normal: Point) -> TopoDS_Shape | None:
+    """Offset a collinear straight curve in the plane with `normal`."""
+    import numpy as np
+    if is_closed_curve(shape):
+        return None
+    pts = np.asarray(sample_curve(shape, 5), float)
+    s0, s1 = pts[0], pts[-1]
+    seg = s1 - s0
+    span = float(np.linalg.norm(seg))
+    if span < tight():
+        return None
+    tangent = seg / span
+    # Reject genuinely curved/non-planar wires that deviate from the chord line.
+    if max(float(np.linalg.norm(np.cross(p - s0, tangent))) for p in pts) > tol():
+        return None
+    n = np.asarray(normal, float)
+    n_len = float(np.linalg.norm(n))
+    if n_len < 1e-12:
+        return None
+    n = n / n_len
+    side = np.cross(n, tangent)
+    side_len = float(np.linalg.norm(side))
+    if side_len < 1e-9:
+        # Line is perpendicular to the active plane; pick any perpendicular in plane.
+        up = np.array([1.0, 0.0, 0.0]) if abs(tangent[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        side = np.cross(tangent, up)
+        side_len = float(np.linalg.norm(side))
+    shift = tuple(float(c) for c in (side / side_len) * float(distance))
+    return translate(shape, shift)
+
+
+def offset_curve(shape, distance: float,
+                 normal: Point = (0, 0, 1)) -> TopoDS_Shape:
     """Offset a planar curve by a distance (sign picks the side).
 
     Corners stay sharp: the segments are extended until they meet rather
@@ -770,6 +802,9 @@ def offset_curve(shape, distance: float) -> TopoDS_Shape:
     rounded = _offset_wire(wire, distance, GeomAbs_JoinType.GeomAbs_Arc,
                            closed)
     if sharp is None and rounded is None:
+        straight = _straight_offset(shape, distance, normal)
+        if straight is not None:
+            return straight
         raise GeometryError("Offset failed (curve must be planar)")
     nothing = "Offset leaves nothing of the curve at that distance"
     # Offset in past its middle, a curve is gone, though a sharp join can
@@ -782,6 +817,87 @@ def offset_curve(shape, distance: float) -> TopoDS_Shape:
     if len(usable) == 2 and sharp[1] < rounded[1] * (1 - 1e-6):
         return rounded[0]
     return usable[0][0]
+
+
+def _paired_rail_ends(rail, ref_start: Point, ref_end: Point) -> tuple[Point, Point]:
+    """Return `(start, end)` of `rail` ordered to match `(ref_start, ref_end)`."""
+    p, q = curve_endpoints(rail)
+    if (math.dist(p, ref_start) + math.dist(q, ref_end)
+            > math.dist(q, ref_start) + math.dist(p, ref_end)):
+        return q, p
+    return p, q
+
+
+def _outward_end_tangent(shape, vertex: Point) -> tuple[float, float, float]:
+    """Unit tangent pointing outward away from `shape` at open endpoint `vertex`."""
+    for edge in edges_of(shape):
+        e0, e1 = curve_endpoints(edge)
+        if math.dist(e0, vertex) <= tol():
+            t = _piece_end_tangent(edge, at_start=True)
+            return tuple(float(-c) for c in t)
+        if math.dist(e1, vertex) <= tol():
+            t = _piece_end_tangent(edge, at_start=False)
+            return tuple(float(-c) for c in t)
+    raise GeometryError("Could not resolve curve tangent at endpoint")
+
+
+def _end_cap(p: Point, q: Point, outward: tuple[float, float, float], cap: str):
+    """Build a Flat line or Round 180-degree arc cap between `p` and `q`."""
+    if cap == "Flat":
+        return make_line(p, q)
+    r = math.dist(p, q) / 2.0
+    if r < tight():
+        raise GeometryError("Offset cap endpoints coincide")
+    mid = tuple((a + b) / 2.0 for a, b in zip(p, q))
+    apex = tuple(m + r * t for m, t in zip(mid, outward))
+    return make_arc_3pt(p, apex, q)
+
+
+def offset_curve_ribbon(shape, distance: float, *, both_sides: bool = False,
+                        cap: str = "None",
+                        normal: Point = (0, 0, 1)) -> list[TopoDS_Shape]:
+    """Offset a planar curve with optional BothSides and Flat/Round end caps.
+
+    Returns a list of resulting curve shapes: 1 shape for single-sided or
+    capped open ribbons, or up to 2 shapes for uncapped BothSides (or closed
+    curves).
+    """
+    if cap not in ("None", "Flat", "Round"):
+        raise GeometryError(f"Unsupported offset cap mode: {cap!r}")
+    if not both_sides and cap == "None":
+        return [offset_curve(shape, distance, normal=normal)]
+
+    closed = is_closed_curve(shape)
+    if both_sides and (cap == "None" or closed):
+        out = []
+        last_exc = None
+        for d in (float(distance), -float(distance)):
+            try:
+                out.append(offset_curve(shape, d, normal=normal))
+            except GeometryError as exc:
+                last_exc = exc
+        if not out:
+            raise last_exc or GeometryError("Offset failed")
+        return out
+
+    if closed or cap == "None":
+        return [offset_curve(shape, distance, normal=normal)]
+
+    if both_sides:
+        rail_a = offset_curve(shape, abs(float(distance)), normal=normal)
+        rail_b = offset_curve(shape, -abs(float(distance)), normal=normal)
+    else:
+        rail_a = shape
+        rail_b = offset_curve(shape, float(distance), normal=normal)
+
+    s0, s1 = curve_endpoints(shape)
+    a0, a1 = _paired_rail_ends(rail_a, s0, s1)
+    b0, b1 = _paired_rail_ends(rail_b, s0, s1)
+    t0 = _outward_end_tangent(shape, s0) if cap == "Round" else (0.0, 0.0, 0.0)
+    t1 = _outward_end_tangent(shape, s1) if cap == "Round" else (0.0, 0.0, 0.0)
+    cap_start = _end_cap(b0, a0, t0, cap)
+    cap_end = _end_cap(a1, b1, t1, cap)
+    return [join_curves([rail_a, cap_end, rail_b, cap_start])]
 
 
 def _offset_wire(wire, distance: float, join, closed: bool):
