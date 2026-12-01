@@ -35,6 +35,9 @@ SPATIAL_WORDS = (
 KEYBOARD_ONLY = {
     ("camera", "Focal length (mm)"):
         "a property of the lens, not a distance in the scene",
+    ("stereo", "Eye separation (% of viewing distance)"):
+        "a share of the viewing distance, so the depth holds as you zoom; "
+        "not a distance in the scene",
     ("layout", "Paper width (mm)"):
         "the size of the sheet, which is not in the model at all",
     ("layout", "Paper height (mm)"):

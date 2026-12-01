@@ -3,7 +3,8 @@
 from ..core import clipping as _clipping
 from ..core import geometry as g
 from .base import (
-    FileReq, OptionReq, PointReq, SelectReq, TextReq, command, frame_sides,
+    FileReq, NumberReq, OptionReq, PointReq, SelectReq, TextReq, command,
+    frame_sides,
 )
 
 
@@ -866,6 +867,58 @@ def cmd_gumball(ctx):
         bar.refresh()
     ctx.echo(f"Gumball {'on' if gb.enabled else 'off'}.")
     yield from ()
+
+
+def _say_stereo(ctx, vp):
+    if not vp.stereo:
+        ctx.echo("Anaglyph stereo off.")
+        return
+    from ..ui import stereo
+    sep, mode = vp.stereo_settings()
+    ctx.echo(f"Anaglyph stereo on: eyes {sep:g}% of the viewing distance "
+             f"apart, {stereo.LABELS[mode]} colours, red over the left eye.")
+    if vp.display_mode == "technical":
+        ctx.echo("Technical display stays flat: its hidden lines are worked "
+                 "out for one camera. Shaded or Wireframe show the depth.")
+
+
+@command("stereo", aliases=("anaglyph",), mutates=False)
+def cmd_stereo(ctx):
+    """Red/cyan anaglyph stereo in this pane, for 3D glasses (#132).
+
+    Toggle switches it in this pane. Separation is how far apart the eyes
+    stand, in percent of the distance to the target, and Colours how the
+    two pictures share the channels; both apply to every pane and are kept
+    for next time. The lens is the Camera command's.
+    """
+    from ..ui import stereo
+    vp = _vp(ctx)
+    sep, mode = vp.stereo_settings()
+    state = "on" if vp.stereo else "off"
+    action = yield OptionReq(
+        f"Stereo ({state}, {sep:g}%, {stereo.LABELS[mode]})",
+        options=["Toggle", "Separation", "Colours"], default="Toggle")
+    cfg = getattr(vp, "config", None)
+    if action == "Toggle":
+        vp.stereo = not vp.stereo
+    elif action == "Separation":
+        lo, hi = stereo.SEPARATION_RANGE
+        value = yield NumberReq("Eye separation (% of viewing distance)",
+                                default=sep)
+        value = min(max(float(value), lo), hi)
+        if cfg is not None:
+            cfg.set("display", "stereo_separation", value)
+        vp.stereo = True
+    else:
+        labels = [stereo.LABELS[m] for m in stereo.MODES]
+        choice = yield OptionReq("Colours", options=labels,
+                                 default=stereo.LABELS[mode])
+        picked = stereo.MODES[labels.index(choice)]
+        if cfg is not None:
+            cfg.set("display", "stereo_colours", picked)
+        vp.stereo = True
+    _redraw_all(ctx)
+    _say_stereo(ctx, vp)
 
 
 _GUMBALL_ALIGNMENTS = {"CPlane": "cplane", "Object": "object",
