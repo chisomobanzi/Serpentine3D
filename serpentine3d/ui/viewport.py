@@ -1374,6 +1374,7 @@ class Viewport(QOpenGLWidget):
     popupRequested = Signal()               # middle-click without dragging
     chordActivated = Signal(str)            # a bound mouse chord: command
     displayModeChanged = Signal()           # shaded/rendered/... changed
+    cyclesWanted = Signal()                 # raytraced asked, Cycles not here
     viewChanged = Signal(str)               # named view set (top/perspective/…)
     layoutSelectionChanged = Signal()       # sheet items picked or dropped
     detailEntered = Signal(object)           # stepped into a detail mid-command
@@ -4650,6 +4651,8 @@ class Viewport(QOpenGLWidget):
         if source is None:
             self.live_refusal = (raytrace.why_unavailable()
                                  or "Raytraced mode is not available.")
+            if raytrace.offers_download():
+                self.cyclesWanted.emit()
             return False
         self.live_refusal = ""
         self._live_source = source

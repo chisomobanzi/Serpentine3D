@@ -218,6 +218,9 @@ class MainWindow(QMainWindow):
         # modeless window only when requested, leaving this column for
         # Properties and Layers.
         self._display_settings = None
+        # The Cycles download, when offered, and the panes waiting on it.
+        self._cycles_dialog = None
+        self._cycles_panes: list = []
 
         # The panels a field's Enter must stay in, and whose splitter the
         # user drags: see eventFilter.
@@ -720,6 +723,35 @@ class MainWindow(QMainWindow):
             self.scene, plane_id, view, on,
             before=lambda: self.history.checkpoint("clipping plane views"))
 
+    def offer_cycles_download(self, pane=None):
+        """Raytraced mode was asked for and there is no Cycles build to
+        load, but there is a download: say what it is, fetch it if wanted,
+        and switch ``pane`` over once it is in. Not while the window is
+        unseen (tests, scripts): there is nobody to ask."""
+        if not self.isVisible():
+            return
+        if pane is not None and pane not in self._cycles_panes:
+            self._cycles_panes.append(pane)
+        dialog = self._cycles_dialog
+        if dialog is None:
+            from .ui.cycles_download import CyclesDownloadDialog
+            dialog = self._cycles_dialog = CyclesDownloadDialog(self)
+            dialog.installed.connect(self._cycles_installed)
+            dialog.rejected.connect(self._cycles_panes.clear)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _cycles_installed(self, prefix: str):
+        import shiboken6
+        panes, self._cycles_panes = self._cycles_panes, []
+        for vp in panes:
+            if shiboken6.isValid(vp):
+                vp.set_display_mode("raytraced")
+        # After the switch, which rewrites the status line.
+        self.statusBar().showMessage(
+            f"The Cycles renderer is installed in {prefix}.", 8000)
+
     def _show_display_settings(self, vp):
         """Open one set of controls for the pane whose menu was used."""
         dialog = self._display_settings
@@ -748,6 +780,8 @@ class MainWindow(QMainWindow):
         vp.setAcceptDrops(True)
         vp.installEventFilter(self)
         vp.displayModeChanged.connect(self._update_status)
+        vp.cyclesWanted.connect(
+            lambda pane=vp: self.offer_cycles_download(pane))
         vp.layoutSelectionChanged.connect(self._update_status)
         vp.layoutSelectionChanged.connect(self.properties.refresh)
         vp.history = self.history

@@ -8,7 +8,9 @@ Nothing in here draws: the viewport draws, the source renders.
 PNG for the `render` command and scripts.
 
 The only source so far is Cycles (``cycles.py``), loaded from a build that
-lives outside the wheel; ``open_source`` says why when there is none.
+lives outside the wheel and comes as a download (``download.py``);
+``why_unavailable`` says why when there is none, and ``offers_download``
+whether fetching it would help.
 """
 from __future__ import annotations
 
@@ -20,10 +22,11 @@ import numpy as np
 Vec3 = tuple[float, float, float]
 
 # Where the Cycles build lives: a prefix holding ``serpcycles/_serpcycles*.so``
-# and the ``lib/`` it loads beside itself. An optional download lands in the
-# default; the env var points a dev build at a checkout.
+# and the ``lib/`` it loads beside itself. The env var names one (a dev build
+# in a checkout); otherwise the download, otherwise a build of your own put
+# in OWN_BUILD_DIR.
 CYCLES_DIR_ENV = "SERP3D_CYCLES_DIR"
-DEFAULT_CYCLES_DIR = os.path.expanduser("~/.serpentine3d/cycles")
+OWN_BUILD_DIR = os.path.expanduser("~/.serpentine3d/cycles")
 
 
 class FrameSource(Protocol):
@@ -54,18 +57,45 @@ class FrameSource(Protocol):
         """Stop rendering and free the device. Safe to call twice."""
 
 
-def cycles_dir() -> str:
-    return os.environ.get(CYCLES_DIR_ENV) or DEFAULT_CYCLES_DIR
+def _has_module(prefix: str) -> bool:
+    return os.path.isdir(os.path.join(prefix, "serpcycles"))
+
+
+def cycles_dir() -> str | None:
+    """The Cycles build to load, or None when there is none: the one
+    SERP3D_CYCLES_DIR names, else the download, else a build of your own."""
+    named = os.environ.get(CYCLES_DIR_ENV)
+    if named:
+        return named if _has_module(named) else None
+    from . import download
+    prefix = download.status().prefix
+    if prefix is not None:
+        return prefix
+    return OWN_BUILD_DIR if _has_module(OWN_BUILD_DIR) else None
 
 
 def why_unavailable() -> str | None:
     """None when a Cycles build is there to load, else a sentence for the
     status bar saying what is missing."""
-    prefix = cycles_dir()
-    if not os.path.isdir(os.path.join(prefix, "serpcycles")):
-        return (f"Raytraced mode needs the Cycles add-on: nothing at {prefix} "
-                f"(set {CYCLES_DIR_ENV} to a build).")
-    return None
+    named = os.environ.get(CYCLES_DIR_ENV)
+    if named:
+        return None if _has_module(named) else (
+            f"Raytraced mode needs the Cycles renderer: nothing at {named} "
+            f"(where {CYCLES_DIR_ENV} says it is).")
+    if cycles_dir() is not None:
+        return None
+    from . import download
+    return download.status().reason
+
+
+def offers_download() -> bool:
+    """True when there is no Cycles build to load but there is a download
+    of it for this computer. Never when SERP3D_CYCLES_DIR names a build:
+    that one is wanted, not another."""
+    if os.environ.get(CYCLES_DIR_ENV) or cycles_dir() is not None:
+        return False
+    from . import download
+    return download.status().build is not None
 
 
 def open_source(scene, width: int, height: int) -> FrameSource | None:

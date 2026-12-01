@@ -124,7 +124,7 @@ _clock = time.monotonic
 _module = None
 
 
-def _load_module(prefix: str):
+def _load_module(prefix: str | None):
     """The compiled binding, set up once per process.
 
     The .so stays in ``<prefix>/serpcycles``: it finds Blender's libraries
@@ -132,6 +132,9 @@ def _load_module(prefix: str):
     """
     global _module
     if _module is None:
+        if prefix is None:
+            from . import why_unavailable
+            raise RuntimeError(why_unavailable() or "No Cycles build to load.")
         path = os.path.join(prefix, "serpcycles")
         if path not in sys.path:
             sys.path.insert(0, path)

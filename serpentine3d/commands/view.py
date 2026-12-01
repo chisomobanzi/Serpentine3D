@@ -562,6 +562,11 @@ def cmd_render(ctx):
     why = raytrace.why_unavailable()
     if why is not None or vp is None:
         ctx.echo(why or "Render needs a view to render.")
+        offer = getattr(getattr(ctx, "window", None),
+                        "offer_cycles_download", None)
+        if why is not None and offer is not None \
+                and raytrace.offers_download():
+            offer()
         return
     samples = yield IntReq("Samples", default=256, minimum=1)
     scale = yield NumberReq("Size, as a multiple of the view's",

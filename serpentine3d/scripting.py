@@ -114,9 +114,10 @@ class Document:
     def render(self, path: str, width: int = 1920, height: int = 1080,
                samples: int = 256, camera=None,
                timeout: float | None = None) -> dict:
-        """Render the model with Cycles to a PNG (needs the Cycles add-on):
-        the whole model framed in perspective, or `camera` as
-        SerpApi.render takes it."""
+        """Render the model with Cycles to a PNG: the whole model framed in
+        perspective, or `camera` as SerpApi.render takes it. Needs the
+        Cycles renderer, which `serpentine3d.raytrace.download.install()`
+        fetches."""
         from .raytrace import still
         view = still.view_for(self.scene, width, height, camera)
         return still.render_to_file(self.scene, path, width, height, view,
