@@ -5219,6 +5219,20 @@ def make_cylinder(base: Point, radius: float, height: float,
     return BRepPrimAPI_MakeCylinder(ax, float(radius), abs(float(height))).Shape()
 
 
+def make_tube(base: Point, radius1: float, radius2: float, height: float,
+              axis: Point = (0, 0, 1)) -> TopoDS_Shape:
+    """Create a hollow cylindrical tube between two concentric radii."""
+    r_a, r_b, h = float(radius1), float(radius2), abs(float(height))
+    r_inner, r_outer = sorted((r_a, r_b))
+    if r_inner <= 0 or h < 1e-9 or abs(r_outer - r_inner) < 1e-9:
+        raise GeometryError(
+            "Tube needs two distinct positive radii and non-zero height"
+        )
+    outer = make_cylinder(base, r_outer, h, axis)
+    inner = make_cylinder(base, r_inner, h, axis)
+    return boolean_difference(outer, inner)
+
+
 def make_cone(base: Point, radius1: float, radius2: float, height: float,
               axis: Point = (0, 0, 1)) -> TopoDS_Shape:
     ax = gp_Ax2(_pnt(base), _dir(axis))
