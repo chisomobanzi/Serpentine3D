@@ -6561,7 +6561,24 @@ class Viewport(QOpenGLWidget):
                 and ev.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)):
             self.tabPressed.emit()
             return True
+        # A live drag answers its own keys ahead of any shortcut bound to
+        # them, or Backspace, there to take back a typed digit, would
+        # delete what is being dragged (#211).
+        if (ev.type() == ev.Type.ShortcutOverride
+                and self._drag_answers_key(ev)):
+            ev.accept()
+            return True
         return super().event(ev)
+
+    def _drag_answers_key(self, ev) -> bool:
+        gb = self._live_gumball()
+        if gb.drag is None:
+            return False
+        if ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter,
+                        Qt.Key.Key_Escape, Qt.Key.Key_Backspace):
+            return True
+        return bool(ev.text()) and ev.text() in "0123456789.-" \
+            and gb.accepts_typing()
 
     def keyPressEvent(self, ev):
         # while a gumball drag is live, type an exact distance/angle/factor
@@ -6577,9 +6594,11 @@ class Viewport(QOpenGLWidget):
                 self.update()
                 return
             elif key == Qt.Key.Key_Backspace:
+                # Mid-drag it only ever edits the typed value: passed on,
+                # the window would take it for Delete.
                 if gb.type_char("back"):
                     self.update()
-                    return
+                return
             elif ev.text() in "0123456789.-" and ev.text() \
                     and gb.accepts_typing():
                 gb.type_char(ev.text())

@@ -55,7 +55,7 @@ class CommandInput(QLineEdit):
         modifiers = ev.modifiers()
         return (modifiers == Qt.KeyboardModifier.NoModifier
                 and ev.key() in (Qt.Key.Key_Home, Qt.Key.Key_End,
-                                 Qt.Key.Key_Delete)) or (
+                                 Qt.Key.Key_Delete, Qt.Key.Key_Backspace)) or (
             modifiers & Qt.KeyboardModifier.ControlModifier
             and ev.key() in (Qt.Key.Key_C, Qt.Key.Key_V, Qt.Key.Key_A,
                              Qt.Key.Key_Z, Qt.Key.Key_Y, Qt.Key.Key_H))
