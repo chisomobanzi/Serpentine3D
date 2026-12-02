@@ -3,7 +3,7 @@ fetching it.
 
 Raytraced mode renders with serpcycles (our Cycles binding,
 github.com/chisomobanzi/serpcycles), which lives outside the wheel: about
-80 MB that only people who use the mode should have to fetch. This version
+90 MB that only people who use the mode should have to fetch. This version
 of Serpentine works with one build of it, pinned below by version and
 SHA-256, so the only file it will ever unpack is that one, wherever it came
 from (SERP3D_CYCLES_URL fetches it from somewhere else, as QA does).
@@ -86,10 +86,16 @@ class Build(NamedTuple):
 #: The builds this version of Serpentine works with, by platform.
 BUILDS = {
     "linux-x86_64": Build(
-        version="0.1.0", platform="linux-x86_64",
-        sha256="8bf66a5c5ce8948baa17d02db9337f0c"
-               "2df5059bcef49b3c3c0377fc17c347ea",
-        size=91_728_696, unpacked=214_636_009,
+        version="0.2.0", platform="linux-x86_64",
+        sha256="89c98de3ebe113a8db8a384fbb9e5585"
+               "dccf0be96493dd69e2bf36a61887947c",
+        size=91_728_640, unpacked=214_636_272,
+        pythons=("3.10", "3.11", "3.12", "3.13", "3.14")),
+    "windows-x86_64": Build(
+        version="0.2.0", platform="windows-x86_64",
+        sha256="26f1391ec04b451361e632ffb04212ed"
+               "bb07b2a6f0fa48d7cf2146cb9b0d226a",
+        size=83_553_136, unpacked=195_992_222,
         pythons=("3.10", "3.11", "3.12", "3.13", "3.14")),
 }
 
