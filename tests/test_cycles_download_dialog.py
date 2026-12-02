@@ -9,6 +9,7 @@ build is in, the pane that asked switches over.
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 
@@ -55,6 +56,34 @@ def test_it_says_what_the_download_is_before_fetching(_qapp):
         assert calls == []
     finally:
         d.deleteLater()
+
+
+def _says_it_goes_in(monkeypatch, platform, home, root):
+    monkeypatch.setattr("sys.platform", platform)
+    monkeypatch.setattr("os.path.expanduser",
+                        lambda p: home if p == "~" else p)
+    monkeypatch.setattr(download, "ROOT", root)
+    d = _dialog(lambda **kw: None)
+    try:
+        return " ".join(label.text() for label in d.findChildren(
+            type(d.note)))
+    finally:
+        d.deleteLater()
+
+
+def test_it_says_where_the_download_goes_as_home_on_linux(_qapp,
+                                                          monkeypatch):
+    text = _says_it_goes_in(monkeypatch, "linux", "/home/ada",
+                            "/home/ada/.serpentine3d/serpcycles")
+    assert "It goes in ~/.serpentine3d/serpcycles." in text
+
+
+def test_it_names_the_whole_folder_on_windows(_qapp, monkeypatch):
+    """Windows has no ~ for the home folder, so the path is given whole."""
+    home = os.path.join(os.sep, "Users", "Ada")
+    root = os.path.join(home, ".serpentine3d", "serpcycles")
+    text = _says_it_goes_in(monkeypatch, "win32", home, root)
+    assert f"It goes in {root}." in text
 
 
 def test_it_fetches_says_how_far_and_says_installed(_qapp):
