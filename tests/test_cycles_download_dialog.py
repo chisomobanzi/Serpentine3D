@@ -73,9 +73,10 @@ def _says_it_goes_in(monkeypatch, platform, home, root):
 
 def test_it_says_where_the_download_goes_as_home_on_linux(_qapp,
                                                           monkeypatch):
-    text = _says_it_goes_in(monkeypatch, "linux", "/home/ada",
-                            "/home/ada/.serpentine3d/serpcycles")
-    assert "It goes in ~/.serpentine3d/serpcycles." in text
+    home = os.path.join(os.sep, "home", "ada")
+    root = os.path.join(home, ".serpentine3d", "serpcycles")
+    text = _says_it_goes_in(monkeypatch, "linux", home, root)
+    assert f"It goes in ~{root[len(home):]}." in text
 
 
 def test_it_names_the_whole_folder_on_windows(_qapp, monkeypatch):
