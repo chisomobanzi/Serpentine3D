@@ -10,6 +10,7 @@ can switch the panes that asked.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 import time
 
@@ -61,7 +62,8 @@ class CyclesDownloadDialog(QDialog):
         body.setWordWrap(True)
         home = os.path.expanduser("~")
         root = download.ROOT
-        if root.startswith(home + os.sep):
+        # Windows has no ~ for the home folder, so it gets the whole path.
+        if sys.platform != "win32" and root.startswith(home + os.sep):
             root = "~" + root[len(home):]
         source = QLabel(
             f"serpcycles {build.version}, Apache-2.0, from "
