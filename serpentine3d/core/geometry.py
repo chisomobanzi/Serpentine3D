@@ -5233,6 +5233,44 @@ def make_torus(center: Point, major_radius: float, minor_radius: float,
                                  float(minor_radius)).Shape()
 
 
+def make_pyramid_from_wire(base_wire, apex: Point) -> TopoDS_Shape:
+    """Create a solid pyramid from a closed planar polygon wire and an apex."""
+    import numpy as np
+    if not is_closed_curve(base_wire) or base_wire.ShapeType() != occ.WIRE:
+        raise GeometryError("Pyramid base must be a closed wire")
+    face = planar_face(base_wire)
+    normal = np.asarray(face_normal(face), dtype=float)
+    p0 = np.asarray(centroid(face), dtype=float)
+    if abs(float(np.dot(np.asarray(apex, dtype=float) - p0, normal))) < 1e-9:
+        raise GeometryError("Pyramid apex must not lie on the base plane")
+    lofter = BRepOffsetAPI_ThruSections(True, True)
+    lofter.AddWire(occ.to_wire(base_wire))
+    lofter.AddVertex(BRepBuilderAPI_MakeVertex(_pnt(apex)).Vertex())
+    lofter.Build()
+    if not lofter.IsDone():
+        raise GeometryError("Pyramid construction failed")
+    return lofter.Shape()
+
+
+def make_pyramid(center: Point, radius_point: Point, height: float,
+                 sides: int = 4, axis: Point = (0, 0, 1),
+                 circumscribed: bool = False) -> TopoDS_Shape:
+    """Create an N-sided regular pyramid along `axis`."""
+    import numpy as np
+    h = float(height)
+    if abs(h) < 1e-9:
+        raise GeometryError("Pyramid height must be non-zero")
+    n = np.asarray(axis, dtype=float)
+    norm = float(np.linalg.norm(n))
+    if norm < 1e-9:
+        raise GeometryError("Pyramid axis must be non-zero")
+    u_axis = tuple(float(x / norm) for x in n)
+    base = make_polygon(center, radius_point, sides=sides,
+                        normal=u_axis, circumscribed=circumscribed)
+    apex = tuple(float(c + h * a) for c, a in zip(center, u_axis))
+    return make_pyramid_from_wire(base, apex)
+
+
 # --- booleans ---------------------------------------------------------------
 
 def _boolean(op_cls, a, b, name: str) -> TopoDS_Shape:
@@ -5699,6 +5737,41 @@ def bbox(shape) -> tuple[Point, Point]:
         return ((0, 0, 0), (0, 0, 0))
     xmin, ymin, zmin, xmax, ymax, zmax = box.Get()
     return ((xmin, ymin, zmin), (xmax, ymax, zmax))
+
+
+def extent_along(shape, direction: Point) -> tuple[float, float]:
+    """Where `shape` begins and ends along the unit vector `direction`,
+    measured from the origin.
+
+    The shape's own extent, however it is turned. Reading the world box's
+    corners along `direction` instead would measure a turned object by the
+    square box around it: a bar 20 long at 45 degrees comes out 21.
+    """
+    from .mesh import MeshShape
+    from .pointcloud import PointCloudShape
+    if shape is None:
+        raise GeometryError("This object has no geometry to measure")
+    if isinstance(shape, (MeshShape, PointCloudShape)):
+        import numpy as np
+        d = np.asarray(direction, np.float64)
+        if isinstance(shape, MeshShape):
+            along = shape.vertices @ d
+        else:
+            along = shape.local.astype(np.float64) @ d + shape.origin @ d
+        if not len(along):
+            return 0.0, 0.0
+        return float(along.min()), float(along.max())
+    # Turned so that `direction` is the Z axis, where the B-rep's own tight
+    # box gives the answer.
+    from OCP.gp import gp_Ax3
+    trsf = gp_Trsf()
+    trsf.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), _dir(direction)))
+    box = Bnd_Box()
+    occ.bbox_add(shape.Moved(TopLoc_Location(trsf)), box)
+    if box.IsVoid():
+        return 0.0, 0.0
+    _x0, _y0, z0, _x1, _y1, z1 = box.Get()
+    return float(z0), float(z1)
 
 
 def curve_length(shape) -> float:

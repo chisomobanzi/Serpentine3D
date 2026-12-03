@@ -5,13 +5,14 @@
 ### Added
 
 - Raytraced display mode: a live path-traced view of the model, powered by
-  Blender's Cycles. Cycles is a separate download (92 MB, Linux on x86-64
-  for now), offered the first time you pick the mode, and renders on an
-  NVIDIA card from the GTX 10 series onwards or on the processor. A
-  download that stops picks up where it left off, and only the exact build
-  this version expects (checked by SHA-256) is ever unpacked. Not yet:
-  parallel views (Top, Front and the rest) render in perspective, and a
-  selected object isn't highlighted, though its gumball shows.
+  Blender's Cycles. Cycles is a separate download (92 MB on Linux, 84 MB on
+  Windows, both on x86-64 for now), offered the first time you pick the
+  mode, and renders on an NVIDIA card from the GTX 10 series onwards or on
+  the processor. A download that stops picks up where it left off, and only
+  the exact build this version expects (checked by SHA-256) is ever
+  unpacked. Not yet: parallel views (Top, Front and the rest) render in
+  perspective, and a selected object isn't highlighted, though its gumball
+  shows.
 - Material presets for jewellery and product shots: Gold, Rose gold, White
   gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
   Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
@@ -70,6 +71,21 @@
   copies of the selection on a layer, made if missing, and leaves the
   originals where they are and selected. A layer's right-click menu offers
   the same as "Copy N objects to <layer>", beside Move.
+- **Distribute**, as in Rhino (#222, thanks LCmaster): `Distribute` spaces
+  three or more objects evenly along the construction plane's X, Y or Z axis
+  or a direction you pick, with equal gaps between them or equal distances
+  between their centres (`Mode=Gap/Centers`). A group moves as one, and each
+  object is measured by its own extent, however it is turned.
+- **Align**, as in Rhino (#220, thanks LCmaster): `Align` lines up the
+  selection's left, right, top or bottom edges in the construction plane,
+  centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
+  point (`Concentric`), against the selection's own extent or a point you
+  pick. A group moves as one, and the preview shows where everything lands.
+- **Pyramid**, as in Rhino (#219, thanks LCmaster): `Pyramid` makes a solid
+  on a regular base of any number of sides (`NumSides`), with its corners or
+  the midpoints of its sides on the circle you draw (`Mode=Inscribed/
+  Circumscribed`), or on one edge you draw (`Edge`, with `Flip`). Its apex
+  stands straight up from the construction plane or below it, picked or typed.
 
 ### Changed
 
@@ -81,6 +97,18 @@
 
 ### Fixed
 
+- **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
+  With "Turnip + Zink" graphics on, the Linux ARM build crashed as its
+  first window came up: Mesa's Zink driver crashes when it shows a
+  multisampled window, and every window was. Only the 3D views ask for
+  antialiasing now, so they look as they did.
+- **The Linux AppImages open a window where Qt's X11 libraries are
+  missing.** Qt 6.5 and later need libxcb-cursor and a few other small
+  X11 libraries that minimal installs and containers often lack (found
+  with #224), and without them the app ran with no window at all. The
+  AppImages now carry copies, used only where the system has none.
+  When no window can open, over SSH with no display say, the app stops
+  and says why instead of running unseen.
 - **A copy is what it was copied from.** Copy, Copy=Yes on Rotate, Scale,
   Mirror and Orient, the arrays and CopyToLayer kept a copy's colour and
   material but dropped its linetype and draw order, its name, a clipping
@@ -90,6 +118,7 @@
   copies up as well; copies of a group now make a group of their own, one
   per copy. Pieces from Split, Explode and Trim keep the linetype and draw
   order too.
+
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
   anything, so Mac users had to type `delete`. Backspace now deletes too,

@@ -336,14 +336,28 @@ def copies_of(meshes, offsets, budget=None) -> DisplayMesh | None:
     shifts = np.asarray(offsets, np.float64).reshape(-1, 1, 3)
     if not len(shifts):
         return None
+    return _shifted([(dm, shifts) for dm in meshes], budget)
+
+
+def each_moved(meshes, offsets, budget=None) -> DisplayMesh:
+    """`meshes`, each moved by its own one of `offsets`, as one mesh for a
+    ghost to draw: objects going different distances, Distribute's, with
+    the triangles they already have. Past `budget` as `copies_of`."""
+    return _shifted([(dm, np.asarray(off, np.float64).reshape(1, 1, 3))
+                     for dm, off in zip(meshes, offsets)], budget)
+
+
+def _shifted(moves, budget) -> DisplayMesh:
+    """One mesh of every (mesh, shifts) in `moves`, the mesh repeated at
+    each of its shifts, the heaviest boxed once past `budget`."""
     budget = GHOST_BUDGET if budget is None else budget
     whole, boxed = [], []
-    for dm in sorted(meshes, key=_weight):
+    for dm, shifts in sorted(moves, key=lambda m: _weight(m[0])):
         budget -= _weight(dm) * len(shifts)
-        (whole if budget >= 0 else boxed).append(dm)
+        (whole if budget >= 0 else boxed).append((dm, shifts))
     verts, tris, edges, points = [], [], [], []
     base = 0
-    for dm in whole:
+    for dm, shifts in whole:
         if dm.has_faces:
             n = len(dm.local)
             verts.append((dm.vertices + shifts).reshape(-1, 3))
@@ -355,7 +369,7 @@ def copies_of(meshes, offsets, budget=None) -> DisplayMesh | None:
                          .reshape(-1, 2, 3))
         if len(dm.local_points):
             points.append((dm.points + shifts).reshape(-1, 3))
-    for dm in boxed:
+    for dm, shifts in boxed:
         if dm.bounds() is not None:
             edges.append((box_segments(*dm.bounds()) + shifts)
                          .reshape(-1, 2, 3))

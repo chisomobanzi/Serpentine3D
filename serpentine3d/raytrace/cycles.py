@@ -133,8 +133,10 @@ _module = None
 def _load_module(prefix: str | None):
     """The compiled binding, set up once per process.
 
-    The .so stays in ``<prefix>/serpcycles``: it finds Blender's libraries
-    through ``$ORIGIN/../lib``, so it cannot be copied anywhere else.
+    The module stays in ``<prefix>/serpcycles``, so it cannot be copied
+    anywhere else: on Linux it finds Blender's libraries through
+    ``$ORIGIN/../lib``, and on Windows its DLLs sit beside it, where
+    Python's loader looks.
     """
     global _module
     if _module is None:

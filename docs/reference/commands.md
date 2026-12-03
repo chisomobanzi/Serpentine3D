@@ -288,6 +288,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `box` | Box from a base and height; Center spreads the base evenly. |
 | `cone` | Cone |
 | `cylinder` (`cyl`) | Cylinder |
+| `pyramid` | N-sided regular pyramid; NumSides, Inscribed/Circumscribed, or Edge. |
 | `sphere` (`sph`) | Sphere from center and radius; 2Point spans a diameter instead. |
 | `torus` | Torus |
 
@@ -324,10 +325,12 @@ Commands that need a file open a filtered chooser by default. Append
 
 | Command | Does |
 |---|---|
+| `align` | Align objects' bounding boxes in the CPlane (`Left`, `Right`, `Top`, `Bottom`, `HorizCenter`, `VertCenter`, `Concentric`), to the selection or a picked point; a group moves as one. |
 | `array` | Array |
 | `arraypath` (`arraycrv`) | Arraypath |
 | `arraypolar` | Arraypolar |
 | `copy` (`co`, `cp`) | Copy objects; Vertical constrains copies along the CPlane normal. |
+| `distribute` | Space 3+ objects evenly along a CPlane axis (`XAxis`, `YAxis`, `ZAxis`) or a picked `Direction`, by equal gaps or equal centres (`Mode=Gap/Centers`); a group moves as one. |
 | `mirror` (`mi`) | Mirror (`Copy=Yes/No`). |
 | `move` (`m`) | Move objects or held parts; Vertical constrains movement along the CPlane normal. |
 | `orient` (`o2`) | Remap objects from two reference points to two target points (`Copy=No/Yes`, `Scale=No/Yes`). |
