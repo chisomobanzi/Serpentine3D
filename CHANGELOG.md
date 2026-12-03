@@ -97,12 +97,33 @@
 
 ### Fixed
 
+- **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
+  With "Turnip + Zink" graphics on, the Linux ARM build crashed as its
+  first window came up: Mesa's Zink driver crashes when it shows a
+  multisampled window, and every window was. Only the 3D views ask for
+  antialiasing now, so they look as they did.
+- **The Linux AppImages open a window where Qt's X11 libraries are
+  missing.** Qt 6.5 and later need libxcb-cursor and a few other small
+  X11 libraries that minimal installs and containers often lack (found
+  with #224), and without them the app ran with no window at all. The
+  AppImages now carry copies, used only where the system has none.
+  When no window can open, over SSH with no display say, the app stops
+  and says why instead of running unseen.
 - **An OpenGL too old to draw with is named, not a wall of tracebacks.**
   With Virgl acceleration in an Android Linux container such as Tiny
   Computer, the graphics driver offers OpenGL 2.1 (found with #224). The
   app quit after hundreds of lines of errors that never mentioned
   OpenGL. Now a driver that refuses the viewport's shaders gets a message
   saying it needs OpenGL 3.3, what the system has, and what to switch to.
+- **A copy is what it was copied from.** Copy, Copy=Yes on Rotate, Scale,
+  Mirror and Orient, the arrays and CopyToLayer kept a copy's colour and
+  material but dropped its linetype and draw order, its name, a clipping
+  plane's role and a block instance's block. They keep them now, and a
+  name ending in a number is numbered on ("Bolt 03" to "Bolt 04"). A copy
+  also joined its original's group, so clicking the original picked its
+  copies up as well; copies of a group now make a group of their own, one
+  per copy. Pieces from Split, Explode and Trim keep the linetype and draw
+  order too.
 
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted

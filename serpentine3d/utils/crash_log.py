@@ -39,6 +39,16 @@ def enable() -> Path | None:
     return path
 
 
+def record_message(text: str):
+    """Save why the app stopped, for a launch with no terminal to show it."""
+    if _stream is not None:
+        try:
+            _stream.write(f"{text}\n")
+            _stream.flush()
+        except OSError:
+            pass
+
+
 def record_exception():
     """Save a caught paint failure as well as printing it to stderr."""
     if _stream is not None:
