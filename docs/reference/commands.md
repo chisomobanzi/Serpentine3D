@@ -324,7 +324,7 @@ Commands that need a file open a filtered chooser by default. Append
 
 | Command | Does |
 |---|---|
-| `align` | Align objects' bounding boxes in the CPlane (`Left`, `Right`, `Top`, `Bottom`, `HorizCenter`, `VertCenter`, `Concentric`). |
+| `align` | Align objects' bounding boxes in the CPlane (`Left`, `Right`, `Top`, `Bottom`, `HorizCenter`, `VertCenter`, `Concentric`), to the selection or a picked point; a group moves as one. |
 | `array` | Array |
 | `arraypath` (`arraycrv`) | Arraypath |
 | `arraypolar` | Arraypolar |
