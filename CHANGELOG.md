@@ -109,6 +109,15 @@
   AppImages now carry copies, used only where the system has none.
   When no window can open, over SSH with no display say, the app stops
   and says why instead of running unseen.
+- **A copy is what it was copied from.** Copy, Copy=Yes on Rotate, Scale,
+  Mirror and Orient, the arrays and CopyToLayer kept a copy's colour and
+  material but dropped its linetype and draw order, its name, a clipping
+  plane's role and a block instance's block. They keep them now, and a
+  name ending in a number is numbered on ("Bolt 03" to "Bolt 04"). A copy
+  also joined its original's group, so clicking the original picked its
+  copies up as well; copies of a group now make a group of their own, one
+  per copy. Pieces from Split, Explode and Trim keep the linetype and draw
+  order too.
 
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
