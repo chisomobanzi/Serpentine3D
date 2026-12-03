@@ -76,6 +76,11 @@
   or a direction you pick, with equal gaps between them or equal distances
   between their centres (`Mode=Gap/Centers`). A group moves as one, and each
   object is measured by its own extent, however it is turned.
+- **Align**, as in Rhino (#220, thanks LCmaster): `Align` lines up the
+  selection's left, right, top or bottom edges in the construction plane,
+  centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
+  point (`Concentric`), against the selection's own extent or a point you
+  pick. A group moves as one, and the preview shows where everything lands.
 
 ### Changed
 

@@ -1395,9 +1395,9 @@ def _drawn_extent(dm, axis_unit) -> tuple[float, float] | None:
             float(max(a.max() for a in along)))
 
 
-def _distribute_units(objs):
-    """The things Distribute spaces out: a group is one, its members moving
-    together, and every other object is one of its own."""
+def _move_units(objs):
+    """The things Distribute and Align move: a group is one, its members
+    moving together, and every other object is one of its own."""
     units: dict = {}
     for o in objs:
         key = ("group", o.group_id) if o.group_id else ("object", o.id)
@@ -1405,10 +1405,48 @@ def _distribute_units(objs):
     return list(units.values())
 
 
+def _exact_extent(o, axis_unit) -> tuple[float, float]:
+    """Where object `o` begins and ends along `axis_unit`, exactly. Along a
+    world axis that is its own box, kept on the object and most likely read
+    already (the gumball reads it); any other way the B-rep is measured
+    turned, which takes most of a second for a hundred filleted solids."""
+    k = max(range(3), key=lambda i: abs(axis_unit[i]))
+    if all(abs(axis_unit[i]) < 1e-12 for i in range(3) if i != k):
+        mn, mx = o.bbox()
+        return ((float(mn[k]), float(mx[k])) if axis_unit[k] > 0
+                else (-float(mx[k]), -float(mn[k])))
+    return g.extent_along(o.shape, axis_unit)
+
+
+def _quick_extent(o, axis_unit) -> tuple[float, float]:
+    """Where `o` begins and ends along `axis_unit` by what is drawn, quick
+    enough for every move of the mouse; exactly when nothing is drawn."""
+    return _drawn_extent(o.mesh, axis_unit) or _exact_extent(o, axis_unit)
+
+
+def _move_each(ctx, objs, deltas) -> int:
+    """Move each object by its own offset (`deltas`, by id) in one undo
+    step; returns how many moved."""
+    import math
+    moved = 0
+    with ctx.scene.batched():
+        for o in objs:
+            delta = deltas[o.id]
+            if math.hypot(*delta) < 1e-9:
+                continue
+            base = o.shape
+            ctx.scene.replace_shape(
+                o.id,
+                g.translate(base, delta),
+                moved=(base, math3d.translation(delta)),
+            )
+            moved += 1
+    return moved
+
+
 @command("distribute")
 def cmd_distribute(ctx):
     """Space 3+ objects evenly along a CPlane axis or picked direction."""
-    import math
     # One sticky Mode, offered at every prompt the command asks.
     mode_choice = {"Mode": ["Gap", "Centers"]}
     objs = yield SelectReq(
@@ -1417,7 +1455,7 @@ def cmd_distribute(ctx):
         keep=True,
         choices=mode_choice,
     )
-    units = _distribute_units(objs)
+    units = _move_units(objs)
     if len(units) < 3:
         ctx.echo(f"Distribute needs 3 things to space out, and a group "
                  f"counts as one: these are {len(units)}.")
@@ -1433,14 +1471,7 @@ def cmd_distribute(ctx):
         mode = ctx.opt("Mode", "Gap")
         return mode if mode in ("Gap", "Centers") else "Gap"
 
-    def _exact(o, axis_unit):
-        return g.extent_along(o.shape, axis_unit)
-
-    def _drawn(o, axis_unit):
-        return (_drawn_extent(o.mesh, axis_unit)
-                or g.extent_along(o.shape, axis_unit))
-
-    def _world_deltas(axis_unit, extent=_exact):
+    def _world_deltas(axis_unit, extent=_exact_extent):
         """{object id: how far it moves}, every member of a unit alike."""
         intervals = []
         for unit in units:
@@ -1455,7 +1486,7 @@ def cmd_distribute(ctx):
         # measured and drawn from the objects' own meshes, moved into
         # place as the array ghost does: nothing is built again as the
         # mouse moves, and a mesh or picture shows along with the rest
-        deltas = _world_deltas(axis_unit, _drawn)
+        deltas = _world_deltas(axis_unit, _quick_extent)
         return each_moved([o.mesh for o in objs], [deltas[o.id] for o in objs])
 
     choice = yield OptionReq(
@@ -1476,19 +1507,107 @@ def cmd_distribute(ctx):
     else:
         axis_unit = cplane_axes[choice]
 
-    deltas = _world_deltas(axis_unit)
-    moved = 0
-    with ctx.scene.batched():
-        for o in objs:
-            delta = deltas[o.id]
-            if math.hypot(*delta) < 1e-9:
-                continue
-            base = o.shape
-            ctx.scene.replace_shape(
-                o.id,
-                g.translate(base, delta),
-                moved=(base, math3d.translation(delta)),
-            )
-            moved += 1
+    moved = _move_each(ctx, objs, _world_deltas(axis_unit))
     ctx.select_result(objs)
     ctx.echo(f"Distributed {len(objs)} object(s) ({choice}, {_mode()}; {moved} moved).")
+
+
+ALIGN_MODES = [
+    "Bottom", "Concentric", "HorizCenter", "Left", "Right", "Top", "VertCenter",
+]
+
+
+def _align_deltas(
+    bounds: list[tuple[float, float, float, float]],
+    mode: str,
+    target_uv: tuple[float, float] | None = None,
+) -> list[tuple[float, float]]:
+    """Compute per-object (du, dv) CPlane shifts for `mode`."""
+    if not bounds:
+        return []
+    all_u0 = min(b[0] for b in bounds)
+    all_u1 = max(b[1] for b in bounds)
+    all_v0 = min(b[2] for b in bounds)
+    all_v1 = max(b[3] for b in bounds)
+    tu = (all_u0 + all_u1) / 2.0 if target_uv is None else float(target_uv[0])
+    tv = (all_v0 + all_v1) / 2.0 if target_uv is None else float(target_uv[1])
+
+    deltas: list[tuple[float, float]] = []
+    for u0, u1, v0, v1 in bounds:
+        uc, vc = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+        if mode == "Left":
+            ref = all_u0 if target_uv is None else tu
+            deltas.append((ref - u0, 0.0))
+        elif mode == "Right":
+            ref = all_u1 if target_uv is None else tu
+            deltas.append((ref - u1, 0.0))
+        elif mode == "Bottom":
+            ref = all_v0 if target_uv is None else tv
+            deltas.append((0.0, ref - v0))
+        elif mode == "Top":
+            ref = all_v1 if target_uv is None else tv
+            deltas.append((0.0, ref - v1))
+        elif mode == "HorizCenter":
+            deltas.append((0.0, tv - vc))
+        elif mode == "VertCenter":
+            deltas.append((tu - uc, 0.0))
+        elif mode == "Concentric":
+            deltas.append((tu - uc, tv - vc))
+        else:
+            deltas.append((0.0, 0.0))
+    return deltas
+
+
+@command("align")
+def cmd_align(ctx):
+    """Align objects' bounding boxes in the active CPlane."""
+    objs = yield SelectReq("Select objects to align", keep=True)
+    units = _move_units(objs)
+    cp = ctx.cplane
+    xdir = tuple(float(a) for a in cp.xdir)
+    ydir = tuple(float(a) for a in cp.ydir)
+
+    def _bounds(extent):
+        """(u0, u1, v0, v1) of each unit along the CPlane's X and Y, from
+        the origin, as a picked target point is read."""
+        bounds = []
+        for unit in units:
+            us = [extent(o, xdir) for o in unit]
+            vs = [extent(o, ydir) for o in unit]
+            bounds.append((min(lo for lo, _hi in us), max(hi for _lo, hi in us),
+                           min(lo for lo, _hi in vs), max(hi for _lo, hi in vs)))
+        return bounds
+
+    def _world_deltas(bounds, mode, target=None):
+        """{object id: how far it moves}, every member of a unit alike."""
+        tuv = None if target is None else (
+            sum(p * a for p, a in zip(target, xdir)),
+            sum(p * a for p, a in zip(target, ydir)))
+        return {o.id: tuple(du * x + dv * y for x, y in zip(xdir, ydir))
+                for unit, (du, dv) in zip(units, _align_deltas(bounds, mode, tuv))
+                for o in unit}
+
+    drawn = []
+
+    def _preview(mode, target=None):
+        # read from what is drawn, as Distribute's ghost is, and once: the
+        # axes stay put while the mode and the point change
+        if not drawn:
+            drawn.extend(_bounds(_quick_extent))
+        deltas = _world_deltas(drawn, mode, target)
+        return each_moved([o.mesh for o in objs], [deltas[o.id] for o in objs])
+
+    mode = yield OptionReq(
+        "Alignment type",
+        options=ALIGN_MODES,
+        default="Left",
+        preview_fn=lambda opt: _preview(opt),
+    )
+    target = yield PointReq(
+        "Alignment point (Enter to align to selection)",
+        allow_empty=True,
+        preview_fn=lambda p: _preview(mode, p),
+    )
+    moved = _move_each(ctx, objs, _world_deltas(_bounds(_exact_extent), mode, target))
+    ctx.select_result(objs)
+    ctx.echo(f"Aligned {len(objs)} object(s) ({mode}; {moved} moved).")
