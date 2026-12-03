@@ -288,6 +288,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `box` | Box from a base and height; Center spreads the base evenly. |
 | `cone` | Cone |
 | `cylinder` (`cyl`) | Cylinder |
+| `pyramid` | N-sided regular pyramid; NumSides, Inscribed/Circumscribed, or Edge. |
 | `sphere` (`sph`) | Sphere from center and radius; 2Point spans a diameter instead. |
 | `torus` | Torus |
 

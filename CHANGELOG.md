@@ -81,6 +81,11 @@
   centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
   point (`Concentric`), against the selection's own extent or a point you
   pick. A group moves as one, and the preview shows where everything lands.
+- **Pyramid**, as in Rhino (#219, thanks LCmaster): `Pyramid` makes a solid
+  on a regular base of any number of sides (`NumSides`), with its corners or
+  the midpoints of its sides on the circle you draw (`Mode=Inscribed/
+  Circumscribed`), or on one edge you draw (`Edge`, with `Flip`). Its apex
+  stands straight up from the construction plane or below it, picked or typed.
 
 ### Changed
 
@@ -92,6 +97,11 @@
 
 ### Fixed
 
+- **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
+  With "Turnip + Zink" graphics on, the Linux ARM build crashed as its
+  first window came up: Mesa's Zink driver crashes when it shows a
+  multisampled window, and every window was. Only the 3D views ask for
+  antialiasing now, so they look as they did.
 - **The Linux AppImages open a window where Qt's X11 libraries are
   missing.** Qt 6.5 and later need libxcb-cursor and a few other small
   X11 libraries that minimal installs and containers often lack (found

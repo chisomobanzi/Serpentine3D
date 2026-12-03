@@ -8,6 +8,7 @@ def _dist(a, b) -> float:
 
 from ..core import geometry as g
 from .base import PointReq, command, quadrant
+from .curves import _ask_polygon_sides, _sync_polygon_state
 from .typed_measure import pick_radius
 
 
@@ -298,3 +299,134 @@ def cmd_torus(ctx):
         return
     obj = ctx.scene.add(shape)
     ctx.echo(f"Created {obj.name} (R={r1:g}, r={_dist(ring, tp):g}).")
+
+
+def _finish_pyramid(ctx, base_wire, base_center, cp, sides: int):
+    """Ask for apex height with live pyramid preview and add the solid."""
+    up = tuple(float(a) for a in cp.normal)
+    u0, v0, w0 = cp.from_world(base_center)
+
+    def _pyramid_to(p):
+        h = cp.from_world(p)[2] - w0
+        if abs(h) < 1e-9:
+            return None
+        apex = cp.to_world(u0, v0, w0 + h)
+        try:
+            return g.make_pyramid_from_wire(base_wire, apex)
+        except g.GeometryError:
+            return None
+
+    hp = yield PointReq("Apex height (click, or type a number)",
+                        axis_lock=(base_center, up),
+                        number_from=(base_center, up),
+                        preview_fn=_pyramid_to)
+    shape = _pyramid_to(hp)
+    if shape is None:
+        ctx.echo("Zero height — no pyramid created.")
+        return
+    obj = ctx.scene.add(shape)
+    ctx.echo(f"Created {obj.name} ({sides}-sided pyramid).")
+
+
+def _pyramid_from_edge(ctx, state: dict):
+    """Build a regular pyramid from one base edge and apex height."""
+    while True:
+        a = yield PointReq(
+            "Start of edge",
+            extra_options=("NumSides",),
+            choices={"NumSides": [str(state["sides"])], "Flip": ["No", "Yes"]},
+            option_changed=lambda: _sync_polygon_state(ctx, state),
+        )
+        if a == "NumSides":
+            yield from _ask_polygon_sides(ctx, state)
+            continue
+        break
+    cp = ctx.cplane
+    normal = tuple(float(x) for x in cp.normal)
+    xdir = tuple(float(x) for x in cp.xdir)
+    flip = ctx.opt("Flip", "No") == "Yes"
+
+    def _sync_edge():
+        nonlocal flip
+        if _sync_polygon_state(ctx, state) is False:
+            return False
+        flip = ctx.opt("Flip", "No") == "Yes"
+        return True
+
+    def _edge_to(p):
+        try:
+            return g.make_polygon_edge(
+                a, p, sides=state["sides"], normal=normal, flip=flip)
+        except g.GeometryError:
+            return None
+
+    b = yield PointReq(
+        "End of edge (click, or type a number)",
+        number_from=(a, xdir),
+        number_any_way=True,
+        rubber_from=a,
+        preview_fn=_edge_to,
+        choices={"NumSides": [str(state["sides"])], "Flip": ["No", "Yes"]},
+        option_changed=_sync_edge,
+    )
+    base_wire = _edge_to(b)
+    if base_wire is None:
+        ctx.echo("Zero edge length — no pyramid created.")
+        return
+    base_center = g.centroid(g.planar_face(base_wire))
+    yield from _finish_pyramid(ctx, base_wire, base_center, cp, state["sides"])
+
+
+@command("pyramid", per_run_options=("Flip",))
+def cmd_pyramid(ctx):
+    """N-sided regular pyramid; Inscribed, Circumscribed, or Edge."""
+    state = {
+        "sides": max(3, int(round(float(ctx.opt("NumSides", "4"))))),
+        "mode": ctx.opt("Mode", "Inscribed"),
+    }
+    if state["mode"] not in ("Inscribed", "Circumscribed"):
+        state["mode"] = "Inscribed"
+
+    while True:
+        center = yield PointReq(
+            "Center of base",
+            extra_options=("NumSides", "Edge"),
+            choices={"NumSides": [str(state["sides"])],
+                     "Mode": ["Inscribed", "Circumscribed"]},
+            option_changed=lambda: _sync_polygon_state(
+                ctx, state, include_mode=True),
+        )
+        if center == "NumSides":
+            yield from _ask_polygon_sides(ctx, state)
+            continue
+        if center == "Edge":
+            yield from _pyramid_from_edge(ctx, state)
+            return
+        break
+
+    cp = ctx.cplane
+    up = tuple(float(a) for a in cp.normal)
+    xdir = tuple(float(a) for a in cp.xdir)
+
+    def _base_to(p):
+        try:
+            return g.make_polygon(
+                center, p, sides=state["sides"], normal=up,
+                circumscribed=(state["mode"] == "Circumscribed"))
+        except g.GeometryError:
+            return None
+
+    rp = yield from pick_radius(
+        ctx, center, xdir, _base_to,
+        radius_prompt="Corner or midpoint of base (click, or type a number)",
+        diameter_prompt="Base diameter (click, or type a number)",
+        choices={"NumSides": [str(state["sides"])],
+                 "Mode": ["Inscribed", "Circumscribed"]},
+        option_changed=lambda: _sync_polygon_state(
+            ctx, state, include_mode=True),
+    )
+    base_wire = _base_to(rp)
+    if base_wire is None:
+        ctx.echo("Zero radius — no pyramid created.")
+        return
+    yield from _finish_pyramid(ctx, base_wire, center, cp, state["sides"])

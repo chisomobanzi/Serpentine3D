@@ -29,6 +29,7 @@ from ..utils import units as _units
 # Lives in utils so the launcher can set it without importing this
 # module (and the kernel behind it); re-exported here for old callers.
 from ..utils.glsetup import set_default_gl_format  # noqa: F401
+from ..utils.glsetup import viewport_gl_format
 from . import section_caps as _caps
 from ..utils.math3d import (ANCHOR_NEAR, normalize,
                             ray_line_parameter, ray_plane, ray_plane_any,
@@ -1390,6 +1391,9 @@ class Viewport(QOpenGLWidget):
 
     def __init__(self, scene, selection, config=None, parent=None):
         super().__init__(parent)
+        # Antialiased here rather than on the default format, which every
+        # window takes: see glsetup.set_default_gl_format.
+        self.setFormat(viewport_gl_format())
         self.scene = scene
         self.selection = selection
         self.config = config
