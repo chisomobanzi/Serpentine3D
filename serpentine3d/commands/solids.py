@@ -418,7 +418,7 @@ def cmd_pyramid(ctx):
 
     rp = yield from pick_radius(
         ctx, center, xdir, _base_to,
-        radius_prompt="Corner of base (click, or type a number)",
+        radius_prompt="Corner or midpoint of base (click, or type a number)",
         diameter_prompt="Base diameter (click, or type a number)",
         choices={"NumSides": [str(state["sides"])],
                  "Mode": ["Inscribed", "Circumscribed"]},

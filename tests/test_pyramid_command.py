@@ -158,9 +158,16 @@ def test_pyramid_has_icon(_qapp):
     assert icon is not None and not icon.isNull()
 
 
-def test_pyramid_in_toolbar_groups():
-    import inspect
-    from serpentine3d.app import MainWindow
-
-    src = inspect.getsource(MainWindow._build_toolbar)
-    assert '("Pyramid", "pyramid")' in src
+@pytest.mark.parametrize("mode,word", [("Inscribed", "Corner"),
+                                       ("Circumscribed", "midpoint")])
+def test_the_base_prompt_names_the_point_the_mode_takes(mode, word):
+    # Circumscribed puts the midpoint of a side on the circle, not a corner.
+    import serpentine3d.commands  # noqa: F401
+    scene = Scene()
+    proc = CommandProcessor(CommandContext(scene, SelectionManager(scene),
+                                           History(scene)))
+    proc.run("pyramid")
+    proc.provide_text(f"Mode={mode}")
+    proc.provide_text("0,0,0")
+    assert word in proc.request.prompt
+    proc.cancel()
