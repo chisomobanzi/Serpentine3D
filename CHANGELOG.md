@@ -97,6 +97,13 @@
 
 ### Fixed
 
+- **An OpenGL too old to draw with is named, not a wall of tracebacks.**
+  With Virgl acceleration in an Android Linux container such as Tiny
+  Computer, the graphics driver offers OpenGL 2.1 (found with #224). The
+  app quit after hundreds of lines of errors that never mentioned
+  OpenGL. Now a driver that refuses the viewport's shaders gets a message
+  saying it needs OpenGL 3.3, what the system has, and what to switch to.
+
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
   anything, so Mac users had to type `delete`. Backspace now deletes too,
