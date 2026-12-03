@@ -328,7 +328,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `arraypath` (`arraycrv`) | Arraypath |
 | `arraypolar` | Arraypolar |
 | `copy` (`co`, `cp`) | Copy objects; Vertical constrains copies along the CPlane normal. |
-| `distribute` | Space 3+ objects evenly along a CPlane axis (`XAxis`, `YAxis`, `ZAxis`) or picked `Direction`, by equal `Gap` or `Centers`. |
+| `distribute` | Space 3+ objects evenly along a CPlane axis (`XAxis`, `YAxis`, `ZAxis`) or a picked `Direction`, by equal gaps or equal centres (`Mode=Gap/Centers`); a group moves as one. |
 | `mirror` (`mi`) | Mirror (`Copy=Yes/No`). |
 | `move` (`m`) | Move objects or held parts; Vertical constrains movement along the CPlane normal. |
 | `orient` (`o2`) | Remap objects from two reference points to two target points (`Copy=No/Yes`, `Scale=No/Yes`). |

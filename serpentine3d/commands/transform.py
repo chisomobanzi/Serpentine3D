@@ -1,7 +1,7 @@
 """Transform commands: move, copy, rotate, scale, mirror, array."""
 
 from ..core import geometry as g
-from ..core.tessellate import copies_of
+from ..core.tessellate import copies_of, each_moved
 from ..utils import math3d
 from .base import (
     IntReq, NumberReq, OptionReq, PointReq, SelectReq, command,
@@ -1312,19 +1312,6 @@ def cmd_scale2d(ctx):
         copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
-def _axis_interval(shape, axis_unit: tuple[float, float, float]) -> tuple[float, float]:
-    """Return (t_min, t_max) of `shape`'s bounding box projected onto `axis_unit`."""
-    mn, mx = g.bbox(shape)
-    ux, uy, uz = axis_unit
-    ts = [
-        x * ux + y * uy + z * uz
-        for x in (mn[0], mx[0])
-        for y in (mn[1], mx[1])
-        for z in (mn[2], mx[2])
-    ]
-    return float(min(ts)), float(max(ts))
-
-
 def _distribute_shifts(
     intervals: list[tuple[float, float]],
     mode: str = "Gap",
@@ -1362,10 +1349,10 @@ def _distribute_shifts(
     return shifts
 
 
-def _pick_direction_axis(ctx, preview_for_axis):
+def _pick_direction_axis(preview_for_axis, choices):
     """Pick two points to define a unit distribution direction vector."""
     import math
-    p1 = yield PointReq("Start of direction axis")
+    p1 = yield PointReq("Start of direction axis", choices=choices)
 
     def _axis_from(p2):
         v = tuple(b - a for a, b in zip(p1, p2))
@@ -1382,20 +1369,59 @@ def _pick_direction_axis(ctx, preview_for_axis):
         "End of direction axis",
         rubber_from=p1,
         preview_fn=_preview,
+        choices=choices,
     )
     return _axis_from(p2)
+
+
+def _drawn_extent(dm, axis_unit) -> tuple[float, float] | None:
+    """Where a display mesh begins and ends along `axis_unit`: the object's
+    own extent to within its meshing tolerance, and quick enough to measure
+    again with every move of the mouse, where the B-rep's exact extent can
+    take most of a second for a hundred filleted solids. None if nothing is
+    drawn."""
+    import numpy as np
+    d = np.asarray(axis_unit, np.float64)
+    along = []
+    if len(dm.local):
+        along.append(dm.vertices @ d)
+    if len(dm.local_edges):
+        along.append(dm.edge_segments.reshape(-1, 3) @ d)
+    if len(dm.local_points):
+        along.append(dm.points.reshape(-1, 3) @ d)
+    if not along:
+        return None
+    return (float(min(a.min() for a in along)),
+            float(max(a.max() for a in along)))
+
+
+def _distribute_units(objs):
+    """The things Distribute spaces out: a group is one, its members moving
+    together, and every other object is one of its own."""
+    units: dict = {}
+    for o in objs:
+        key = ("group", o.group_id) if o.group_id else ("object", o.id)
+        units.setdefault(key, []).append(o)
+    return list(units.values())
 
 
 @command("distribute")
 def cmd_distribute(ctx):
     """Space 3+ objects evenly along a CPlane axis or picked direction."""
     import math
+    # One sticky Mode, offered at every prompt the command asks.
+    mode_choice = {"Mode": ["Gap", "Centers"]}
     objs = yield SelectReq(
         "Select objects to distribute",
         min_count=3,
         keep=True,
-        choices={"Mode": ["Gap", "Centers"]},
+        choices=mode_choice,
     )
+    units = _distribute_units(objs)
+    if len(units) < 3:
+        ctx.echo(f"Distribute needs 3 things to space out, and a group "
+                 f"counts as one: these are {len(units)}.")
+        return
     cp = ctx.cplane
     cplane_axes = {
         "XAxis": tuple(float(a) for a in cp.xdir),
@@ -1403,50 +1429,58 @@ def cmd_distribute(ctx):
         "ZAxis": tuple(float(a) for a in cp.normal),
     }
 
-    def _world_deltas(axis_unit, mode: str):
-        intervals = [_axis_interval(o.shape, axis_unit) for o in objs]
-        shifts = _distribute_shifts(intervals, mode=mode)
-        return [tuple(s * a for a in axis_unit) for s in shifts]
+    def _mode():
+        mode = ctx.opt("Mode", "Gap")
+        return mode if mode in ("Gap", "Centers") else "Gap"
 
-    def _preview(axis_unit, mode: str):
-        deltas = _world_deltas(axis_unit, mode)
-        shapes = [
-            g.translate(o.shape, d) if math.hypot(*d) >= 1e-9 else o.shape
-            for o, d in zip(objs, deltas)
-        ]
-        return g.make_compound(shapes) if shapes else None
+    def _exact(o, axis_unit):
+        return g.extent_along(o.shape, axis_unit)
 
-    mode = ctx.opt("Mode", "Gap")
-    if mode not in ("Gap", "Centers"):
-        mode = "Gap"
-    while True:
-        other_mode = "Centers" if mode == "Gap" else "Gap"
-        choice = yield OptionReq(
-            f"Direction (Mode={mode})",
-            options=["XAxis", "YAxis", "ZAxis", "Direction", other_mode],
-            default="XAxis",
-            preview_fn=lambda opt, m=mode: (
-                _preview(cplane_axes[opt], m) if opt in cplane_axes else None
-            ),
-        )
-        if choice in ("Gap", "Centers"):
-            mode = choice
-            continue
-        break
+    def _drawn(o, axis_unit):
+        return (_drawn_extent(o.mesh, axis_unit)
+                or g.extent_along(o.shape, axis_unit))
+
+    def _world_deltas(axis_unit, extent=_exact):
+        """{object id: how far it moves}, every member of a unit alike."""
+        intervals = []
+        for unit in units:
+            ends = [extent(o, axis_unit) for o in unit]
+            intervals.append((min(lo for lo, _hi in ends),
+                              max(hi for _lo, hi in ends)))
+        shifts = _distribute_shifts(intervals, mode=_mode())
+        return {o.id: tuple(s * a for a in axis_unit)
+                for unit, s in zip(units, shifts) for o in unit}
+
+    def _preview(axis_unit):
+        # measured and drawn from the objects' own meshes, moved into
+        # place as the array ghost does: nothing is built again as the
+        # mouse moves, and a mesh or picture shows along with the rest
+        deltas = _world_deltas(axis_unit, _drawn)
+        return each_moved([o.mesh for o in objs], [deltas[o.id] for o in objs])
+
+    choice = yield OptionReq(
+        "Space them along",
+        options=["XAxis", "YAxis", "ZAxis", "Direction"],
+        default="XAxis",
+        choices=mode_choice,
+        preview_fn=lambda opt: (
+            _preview(cplane_axes[opt]) if opt in cplane_axes else None
+        ),
+    )
 
     if choice == "Direction":
-        axis_unit = yield from _pick_direction_axis(
-            ctx, lambda ax: _preview(ax, mode))
+        axis_unit = yield from _pick_direction_axis(_preview, mode_choice)
         if axis_unit is None:
             ctx.echo("Zero direction length — cancelled.")
             return
     else:
         axis_unit = cplane_axes[choice]
 
-    deltas = _world_deltas(axis_unit, mode)
+    deltas = _world_deltas(axis_unit)
     moved = 0
     with ctx.scene.batched():
-        for o, delta in zip(objs, deltas):
+        for o in objs:
+            delta = deltas[o.id]
             if math.hypot(*delta) < 1e-9:
                 continue
             base = o.shape
@@ -1457,4 +1491,4 @@ def cmd_distribute(ctx):
             )
             moved += 1
     ctx.select_result(objs)
-    ctx.echo(f"Distributed {len(objs)} object(s) ({choice}, {mode}; {moved} moved).")
+    ctx.echo(f"Distributed {len(objs)} object(s) ({choice}, {_mode()}; {moved} moved).")
