@@ -234,7 +234,8 @@ RHINO_COMMAND_MAP = {
     "sphere": "sphere", "cylinder": "cylinder", "cone": "cone",
     "torus": "torus", "move": "move", "copy": "copy", "rotate": "rotate",
     "rotate3d": "rotate", "scale": "scale", "scalenu": "scalenu",
-    "mirror": "mirror", "align": "align", "arraypolar": "arraypolar", "array": "array",
+    "mirror": "mirror", "align": "align", "distribute": "distribute",
+    "arraypolar": "arraypolar", "array": "array",
     "booleanunion": "booleanunion", "booleandifference": "booleandifference",
     "booleanintersection": "booleanintersection", "trim": "trim",
     "split": "split", "join": "join", "explode": "explode",
@@ -253,7 +254,7 @@ RHINO_COMMAND_MAP = {
     "perspective": "perspective", "shade": "shaded", "shaded": "shaded",
     "wireframe": "wireframe", "ghosted": "ghosted", "grid": "grid",
     "new": "new", "open": "open", "save": "save", "import": "import",
-    "export": "export", "layer": "layer",
+    "export": "export", "layer": "layer", "copytolayer": "copytolayer",
 }
 
 

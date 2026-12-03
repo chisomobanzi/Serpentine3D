@@ -5701,6 +5701,41 @@ def bbox(shape) -> tuple[Point, Point]:
     return ((xmin, ymin, zmin), (xmax, ymax, zmax))
 
 
+def extent_along(shape, direction: Point) -> tuple[float, float]:
+    """Where `shape` begins and ends along the unit vector `direction`,
+    measured from the origin.
+
+    The shape's own extent, however it is turned. Reading the world box's
+    corners along `direction` instead would measure a turned object by the
+    square box around it: a bar 20 long at 45 degrees comes out 21.
+    """
+    from .mesh import MeshShape
+    from .pointcloud import PointCloudShape
+    if shape is None:
+        raise GeometryError("This object has no geometry to measure")
+    if isinstance(shape, (MeshShape, PointCloudShape)):
+        import numpy as np
+        d = np.asarray(direction, np.float64)
+        if isinstance(shape, MeshShape):
+            along = shape.vertices @ d
+        else:
+            along = shape.local.astype(np.float64) @ d + shape.origin @ d
+        if not len(along):
+            return 0.0, 0.0
+        return float(along.min()), float(along.max())
+    # Turned so that `direction` is the Z axis, where the B-rep's own tight
+    # box gives the answer.
+    from OCP.gp import gp_Ax3
+    trsf = gp_Trsf()
+    trsf.SetTransformation(gp_Ax3(gp_Pnt(0, 0, 0), _dir(direction)))
+    box = Bnd_Box()
+    occ.bbox_add(shape.Moved(TopLoc_Location(trsf)), box)
+    if box.IsVoid():
+        return 0.0, 0.0
+    _x0, _y0, z0, _x1, _y1, z1 = box.Get()
+    return float(z0), float(z1)
+
+
 def curve_length(shape) -> float:
     return occ.linear_properties(shape).Mass()
 
