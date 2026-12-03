@@ -2,17 +2,29 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.14.0 (2026-12-03)
+
 ### Added
 
-- Raytraced display mode: a live path-traced view of the model, powered by
-  Blender's Cycles. Cycles is a separate download (92 MB on Linux, 84 MB on
-  Windows, both on x86-64 for now), offered the first time you pick the
+- **Raytraced display mode**: a live path-traced view of the model, powered
+  by Blender's Cycles. Cycles is a separate download (92 MB on Linux, 84 MB
+  on Windows, both on x86-64 for now), offered the first time you pick the
   mode, and renders on an NVIDIA card from the GTX 10 series onwards or on
   the processor. A download that stops picks up where it left off, and only
   the exact build this version expects (checked by SHA-256) is ever
-  unpacked. Not yet: parallel views (Top, Front and the rest) render in
-  perspective, and a selected object isn't highlighted, though its gumball
-  shows.
+  unpacked. On macOS and ARM Linux the mode says plainly that it isn't
+  there yet. Not yet: parallel views (Top, Front and the rest) render in
+  perspective, a selected object isn't highlighted, though its gumball
+  shows, and glass resting on the floor renders black where the floor
+  shows through it.
 - Material presets for jewellery and product shots: Gold, Rose gold, White
   gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
   Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
@@ -87,14 +99,6 @@
   Circumscribed`), or on one edge you draw (`Edge`, with `Flip`). Its apex
   stands straight up from the construction plane or below it, picked or typed.
 
-### Changed
-
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
-
 ### Fixed
 
 - **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
@@ -124,7 +128,6 @@
   copies up as well; copies of a group now make a group of their own, one
   per copy. Pieces from Split, Explode and Trim keep the linetype and draw
   order too.
-
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
   anything, so Mac users had to type `delete`. Backspace now deletes too,
