@@ -5,13 +5,14 @@
 ### Added
 
 - Raytraced display mode: a live path-traced view of the model, powered by
-  Blender's Cycles. Cycles is a separate download (92 MB, Linux on x86-64
-  for now), offered the first time you pick the mode, and renders on an
-  NVIDIA card from the GTX 10 series onwards or on the processor. A
-  download that stops picks up where it left off, and only the exact build
-  this version expects (checked by SHA-256) is ever unpacked. Not yet:
-  parallel views (Top, Front and the rest) render in perspective, and a
-  selected object isn't highlighted, though its gumball shows.
+  Blender's Cycles. Cycles is a separate download (92 MB on Linux, 84 MB on
+  Windows, both on x86-64 for now), offered the first time you pick the
+  mode, and renders on an NVIDIA card from the GTX 10 series onwards or on
+  the processor. A download that stops picks up where it left off, and only
+  the exact build this version expects (checked by SHA-256) is ever
+  unpacked. Not yet: parallel views (Top, Front and the rest) render in
+  perspective, and a selected object isn't highlighted, though its gumball
+  shows.
 - Material presets for jewellery and product shots: Gold, Rose gold, White
   gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
   Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
@@ -66,6 +67,20 @@
   pane without ending the command you are in, and replaces the Display
   settings window the pane menu used to open. Each pane's title now gives
   its lens, and says when it is in stereo.
+- **CopyToLayer**, as in Rhino (#217, thanks LCmaster): `CopyToLayer` puts
+  copies of the selection on a layer, made if missing, and leaves the
+  originals where they are and selected. A layer's right-click menu offers
+  the same as "Copy N objects to <layer>", beside Move.
+- **Distribute**, as in Rhino (#222, thanks LCmaster): `Distribute` spaces
+  three or more objects evenly along the construction plane's X, Y or Z axis
+  or a direction you pick, with equal gaps between them or equal distances
+  between their centres (`Mode=Gap/Centers`). A group moves as one, and each
+  object is measured by its own extent, however it is turned.
+- **Align**, as in Rhino (#220, thanks LCmaster): `Align` lines up the
+  selection's left, right, top or bottom edges in the construction plane,
+  centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
+  point (`Concentric`), against the selection's own extent or a point you
+  pick. A group moves as one, and the preview shows where everything lands.
 
 ### Changed
 
