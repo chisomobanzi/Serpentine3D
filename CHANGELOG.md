@@ -97,6 +97,12 @@
 
 ### Fixed
 
+- **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
+  With "Turnip + Zink" graphics on, the Linux ARM build crashed as its
+  first window came up: Mesa's Zink driver crashes when it shows a
+  multisampled window, and every window was. Only the 3D views ask for
+  antialiasing now, so they look as they did.
+
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
   anything, so Mac users had to type `delete`. Backspace now deletes too,
