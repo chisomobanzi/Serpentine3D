@@ -97,5 +97,20 @@ offered = asset_for_platform(assets, "Linux", platform.machine())
 check("the update check offers this machine's AppImage",
       offered == platform.machine(), offered)
 
+# the X11 libraries it carries for systems without them load, by path, as
+# the launcher would load them on such a system
+import ctypes  # noqa: E402
+
+from serpentine3d.utils.fallback_libs import FALLBACK_DIR, XCB_LIBS  # noqa: E402
+
+unloadable = []
+for name in XCB_LIBS:
+    try:
+        ctypes.CDLL(os.path.join(appdir, FALLBACK_DIR, name))
+    except OSError as exc:
+        unloadable.append(f"{name}: {exc}")
+check("the fallback X11 libraries load", not unloadable,
+      "; ".join(unloadable) or f"{len(XCB_LIBS)} libraries")
+
 print(f"{'FAILED: ' + ', '.join(failures) if failures else 'SMOKE OK'}")
 sys.exit(1 if failures else 0)

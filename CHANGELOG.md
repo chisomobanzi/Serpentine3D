@@ -92,6 +92,14 @@
 
 ### Fixed
 
+- **The Linux AppImages open a window where Qt's X11 libraries are
+  missing.** Qt 6.5 and later need libxcb-cursor and a few other small
+  X11 libraries that minimal installs and containers often lack (found
+  with #224), and without them the app ran with no window at all. The
+  AppImages now carry copies, used only where the system has none.
+  When no window can open, over SSH with no display say, the app stops
+  and says why instead of running unseen.
+
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
   anything, so Mac users had to type `delete`. Backspace now deletes too,

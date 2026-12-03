@@ -109,8 +109,40 @@ fi
 # it from scratch costs a second and removes the whole class of problem.
 rm -rf "$ROOT/build"
 
+# Qt's X11 plugin needs libxcb-cursor and the rest of the xcb-util family,
+# which minimal systems often lack, and without them Qt quietly draws
+# offscreen: an app with no window. The AppImage carries this machine's
+# copies in $APPDIR/fallback-libs, and the launcher loads one only when the
+# running system lacks it, since these may need a newer glibc than the
+# AppImage promises (serpentine3d/utils/fallback_libs.py has the list).
+FALLBACK="$DIST/fallback-libs"
+rm -rf "$FALLBACK"
+mkdir -p "$FALLBACK"
+for LIB in $(python3 "$ROOT/serpentine3d/utils/fallback_libs.py"); do
+    SRC=""
+    for DIR in "/usr/lib/$ARCH-linux-gnu" "/lib/$ARCH-linux-gnu" /usr/lib64 /usr/lib; do
+        if [ -e "$DIR/$LIB" ]; then SRC="$DIR/$LIB"; break; fi
+    done
+    if [ -z "$SRC" ]; then
+        echo "ERROR: $LIB is not installed here, so the AppImage cannot carry" \
+             "it. On Debian or Ubuntu: apt install libxcb-cursor0" \
+             "libxcb-icccm4 libxcb-image0 libxcb-keysyms1" \
+             "libxcb-render-util0 libxkbcommon-x11-0" >&2
+        exit 1
+    fi
+    cp -L "$SRC" "$FALLBACK/$LIB"
+    # MIT/X11 licensed: the notice travels with the copy
+    if command -v dpkg > /dev/null 2>&1; then
+        PKG="$(dpkg -S "$(readlink -f "$SRC")" 2>/dev/null | head -1 | cut -d: -f1)"
+        if [ -n "$PKG" ] && [ -f "/usr/share/doc/$PKG/copyright" ]; then
+            cp "/usr/share/doc/$PKG/copyright" "$FALLBACK/$LIB.copyright"
+        fi
+    fi
+done
+echo "Fallback X11 libraries: $(ls "$FALLBACK" | grep -vc copyright)"
+
 cd "$DIST"
-"${BUILDER[@]}" build app --python-version "$PYVER" "$RECIPE"
+"${BUILDER[@]}" build app --python-version "$PYVER" -x "$FALLBACK" -- "$RECIPE"
 
 BUILT="$(ls "$DIST"/Serpentine3D-*.AppImage 2>/dev/null | head -1)"
 ls -lh "$BUILT"
@@ -135,6 +167,13 @@ if [ -n "$BUILT" ]; then
         echo "Stale setuptools staging, or a rename that left a tree behind." >&2
         exit 1
     fi
+
+    for LIB in $(python3 "$ROOT/serpentine3d/utils/fallback_libs.py"); do
+        if [ ! -f "$PROBE/squashfs-root/fallback-libs/$LIB" ]; then
+            echo "ERROR: the bundle has no fallback copy of $LIB" >&2
+            exit 1
+        fi
+    done
 
     "$PROBE/squashfs-root/usr/bin/python$PYVER" -P - << 'PY'
 import serpentine3d.app
