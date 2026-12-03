@@ -78,6 +78,9 @@ def _pane(monkeypatch, version, compiles):
     pane._reset_gl_state = lambda: None
     seen = {"boxes": [], "compiled": [], "exit": []}
     monkeypatch.setattr(GL, "glGetString", lambda name: version)
+    # a context with shader entry points; with no context at all, as on
+    # the Windows CI runner, PyOpenGL's is null
+    monkeypatch.setattr(GL, "glCreateProgram", lambda: 1)
     monkeypatch.setattr(QMessageBox, "critical",
                         staticmethod(lambda *a: seen["boxes"].append(a)))
 
