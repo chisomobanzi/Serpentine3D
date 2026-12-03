@@ -19,7 +19,7 @@ page maps your habits over and is honest about the gaps.
   in Rhino: `arc` offers *Center* and *StartEnd*, `circle` offers *2Point*,
   *3Point* and *Diameter*, `rectangle` *Center* and *3Point*, `polygon`
   *NumSides*, *Mode*, *Edge* and *Star*, `line` *BothSides*, `box`
-  *Center*, `sphere` *2Point*, `offset` *BothSides* and *Cap*, and the
+  *Center*, `sphere` *2Point*, `pyramid` *NumSides*, *Mode* and *Edge*, `offset` *BothSides* and *Cap*, and the
   transforms (`rotate`, `rotate3d`, `scale`, `scale1d`, `scale2d`,
   `scalenu`, `mirror`, `orient`, `orient3pt`) *Copy*. Type the word (a
   prefix is enough) or click its chip beside the command line.

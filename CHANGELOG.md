@@ -81,6 +81,11 @@
   centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
   point (`Concentric`), against the selection's own extent or a point you
   pick. A group moves as one, and the preview shows where everything lands.
+- **Pyramid**, as in Rhino (#219, thanks LCmaster): `Pyramid` makes a solid
+  on a regular base of any number of sides (`NumSides`), with its corners or
+  the midpoints of its sides on the circle you draw (`Mode=Inscribed/
+  Circumscribed`), or on one edge you draw (`Edge`, with `Flip`). Its apex
+  stands straight up from the construction plane or below it, picked or typed.
 
 ### Changed
 
