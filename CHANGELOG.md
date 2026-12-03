@@ -113,6 +113,12 @@
   AppImages now carry copies, used only where the system has none.
   When no window can open, over SSH with no display say, the app stops
   and says why instead of running unseen.
+- **An OpenGL too old to draw with is named, not a wall of tracebacks.**
+  With Virgl acceleration in an Android Linux container such as Tiny
+  Computer, the graphics driver offers OpenGL 2.1 (found with #224). The
+  app quit after hundreds of lines of errors that never mentioned
+  OpenGL. Now a driver that refuses the viewport's shaders gets a message
+  saying it needs OpenGL 3.3, what the system has, and what to switch to.
 - **A copy is what it was copied from.** Copy, Copy=Yes on Rotate, Scale,
   Mirror and Orient, the arrays and CopyToLayer kept a copy's colour and
   material but dropped its linetype and draw order, its name, a clipping
