@@ -234,7 +234,7 @@ RHINO_COMMAND_MAP = {
     "sphere": "sphere", "cylinder": "cylinder", "cone": "cone",
     "torus": "torus", "move": "move", "copy": "copy", "rotate": "rotate",
     "rotate3d": "rotate", "scale": "scale", "scalenu": "scalenu",
-    "mirror": "mirror", "arraypolar": "arraypolar", "array": "array",
+    "mirror": "mirror", "distribute": "distribute", "arraypolar": "arraypolar", "array": "array",
     "booleanunion": "booleanunion", "booleandifference": "booleandifference",
     "booleanintersection": "booleanintersection", "trim": "trim",
     "split": "split", "join": "join", "explode": "explode",

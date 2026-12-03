@@ -71,6 +71,11 @@
   copies of the selection on a layer, made if missing, and leaves the
   originals where they are and selected. A layer's right-click menu offers
   the same as "Copy N objects to <layer>", beside Move.
+- **Distribute**, as in Rhino (#222, thanks LCmaster): `Distribute` spaces
+  three or more objects evenly along the construction plane's X, Y or Z axis
+  or a direction you pick, with equal gaps between them or equal distances
+  between their centres (`Mode=Gap/Centers`). A group moves as one, and each
+  object is measured by its own extent, however it is turned.
 
 ### Changed
 
