@@ -2878,6 +2878,17 @@ class Viewport(QOpenGLWidget):
                 max_workers=3, thread_name_prefix="serp-tess")
         return self._tess_pool
 
+    def stop_workers(self):
+        """Stop the pane's background work with its window: what is queued
+        is dropped, and finer meshes stop at their next face. Python waits
+        for every worker at exit, so left to finish they held a closed
+        window's process open for as long as a minute (#232)."""
+        self._refine.stop()
+        if self._tess_pool is not None:
+            self._tess_pool.shutdown(wait=False, cancel_futures=True)
+            self._tess_pool = None
+        self._tess_pending.clear()
+
     def _warm_pick_index(self, mesh):
         """Build a big mesh's pick indexes now, off the thread that clicks.
 
