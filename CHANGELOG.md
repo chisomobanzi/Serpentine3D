@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
+  LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
+  curves, leaving out text and block instances. A curve made of several
+  pieces, such as an offset to both sides, is closed only when every piece
+  is. `SelColor` selects everything the same colour as the objects you pick,
+  whether that colour is their own or their layer's.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
