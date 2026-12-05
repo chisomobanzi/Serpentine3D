@@ -15,8 +15,10 @@
   sets how present it is: always open, shrinking out of the way while you
   orbit, pan or zoom (the default), minimised to a sliver you click to open
   (gold while a command waits behind it), or off. The tool strip stays, and
-  is switched on and off on its own. The capsule can be dragged to the top
-  of the view.
+  is switched on and off on its own. The capsule sits at the bottom of the
+  view, or on its left, right or top edge: drag it there, or choose under
+  Position. On a side it stands upright, a column of commands, with the
+  running command's question written out in full.
 - **Prompts offer your last value**, as in Rhino: fillet at 2.5 once and the
   next fillet offers 2.5, and Enter takes it. Every number a command asks
   for is kept, including a distance you could also drag (extrude, offset,

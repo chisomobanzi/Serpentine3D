@@ -63,14 +63,15 @@ def _choose(window, label):
 
 
 def _full_height(window):
-    return window.capsule._content_height
+    return window.capsule._size.height()
 
 
 def test_the_view_menu_offers_four_ways_and_the_strip(windows):
     window = windows()
     actions = [a for a in _capsule_menu(window).actions()
                if not a.isSeparator()]
-    assert [a.text() for a in actions] == MODES
+    assert [a.text() for a in actions] == MODES + ["Position"]
+    actions = actions[:4]
     assert all(a.isCheckable() for a in actions)
     assert [a.text() for a in actions if a.isChecked()] == [
         "Shrinks while you orbit"]
@@ -156,7 +157,7 @@ def test_right_click_offers_the_same_choices_and_the_strip(windows):
     texts = [a.text() for a in menu.actions() if not a.isSeparator()]
     assert texts[:4] == MODES
     assert "Tools Toolbar" in texts
-    assert "Move to top" in texts
+    assert "Position" in texts
     strip, = [a for a in menu.actions() if a.text() == "Tools Toolbar"]
     strip.trigger()
     QApplication.processEvents()

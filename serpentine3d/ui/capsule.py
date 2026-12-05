@@ -5,6 +5,8 @@ that can take it; while a command runs, that command's question, at
 clicking size and where you are already looking. It shrinks to a sliver
 while the view moves, so it never sits on what you are turning; or stays
 open, or stays a sliver until clicked, or is off, as you choose (`MODES`).
+It keeps to the bottom edge of the pane, or the left, right or top
+(`EDGES`); on a side it stands upright, a column rather than a row.
 
 What it shows is decided in `capsule_model`. This module draws it and
 routes its clicks through the same paths typing takes: a command button
@@ -21,12 +23,14 @@ pane it was on has gone.
 from __future__ import annotations
 
 import shiboken6
-from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QRectF,
-                            QSize, Qt, QTimer, QVariantAnimation)
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QRect,
+                            QRectF, QSize, QSizeF, Qt, QTimer,
+                            QVariantAnimation)
 from PySide6.QtGui import QAction, QActionGroup, QColor, QPainter, \
     QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
-                               QMenu, QSizePolicy, QToolButton, QWidget)
+                               QMenu, QSizePolicy, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from ..commands.base import resolve
 from . import capsule_model as cm
@@ -40,6 +44,7 @@ SLIVER = QSize(56, 6)  # what is left of it while the view moves
 NEAR = QSize(72, 8)   # the sliver with the mouse on it, minimised
 HIT = QSize(104, 26)  # where a click on the minimised sliver lands
 PROMPT_MAX = 340      # widest a running command's prompt gets
+SIDE = 200            # how wide a running command is, upright on a side
 
 OPEN_MS = 200
 CLOSE_MS = 120
@@ -53,6 +58,18 @@ MODES = (("open", "Always open"),
          ("auto", "Shrinks while you orbit"),
          ("minimised", "Minimised"),
          ("off", "Off"))
+
+# Where it keeps to, as the menus list them; on a side it stands upright.
+EDGES = (("bottom", "Bottom"),
+         ("left", "Left"),
+         ("right", "Right"),
+         ("top", "Top"))
+
+
+def nearest_edge(width, height, x, y) -> str:
+    """The edge of a `width` by `height` pane nearest (x, y)."""
+    gaps = {"top": y, "bottom": height - y, "left": x, "right": width - x}
+    return min(gaps, key=gaps.get)
 
 _STYLE = """
 QWidget#capsuleRow { background: transparent; }
@@ -198,6 +215,7 @@ class CapsuleWidget(QWidget):
         self.setStyleSheet(_STYLE)
         self.row: QWidget | None = None
         self._press: QPoint | None = None
+        self._grab = QPoint()            # where on the pill the drag took it
         self._dragging = False
 
     def set_row(self, row: QWidget):
@@ -217,7 +235,9 @@ class CapsuleWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         pill = self.capsule.pill
-        radius = pill.height() / 2
+        # round ends on a row or a column of buttons; a wider column, a
+        # running command on a side, keeps a button's curve at its corners
+        radius = min(pill.width(), pill.height(), BUTTON + 2 * PAD) / 2
         if t > 0.02:
             # a soft shadow, as rings fading outward
             for i in range(1, 6):
@@ -241,11 +261,12 @@ class CapsuleWidget(QWidget):
             p.setPen(QPen(QColor(255, 255, 255, 30), 1))
             p.drawPath(path)
 
-    # -- drag it to the other edge --
+    # -- drag it to another edge --
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._press = event.globalPosition().toPoint()
+            self._grab = event.position().toPoint()
             self._dragging = False
         event.accept()
 
@@ -253,23 +274,26 @@ class CapsuleWidget(QWidget):
         if self._press is None:
             return
         at = event.globalPosition().toPoint()
-        if not self._dragging and abs(at.y() - self._press.y()) > DRAG_SLOP:
+        if (not self._dragging
+                and (at - self._press).manhattanLength() > DRAG_SLOP):
             self._dragging = True
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
         if self._dragging:
             pane = self.parentWidget()
-            y = pane.mapFromGlobal(at).y() - self.height() // 2
-            y = max(0, min(pane.height() - self.height(), y))
-            self.move(self.x(), y)
+            to = pane.mapFromGlobal(at) - self._grab
+            self.move(max(0, min(pane.width() - self.width(), to.x())),
+                      max(0, min(pane.height() - self.height(), to.y())))
         event.accept()
 
     def mouseReleaseEvent(self, event):
         if self._dragging:
+            # it goes to the edge the mouse let go nearest, wherever the
+            # pill itself had got to
             pane = self.parentWidget()
-            middle = self.y() + self.height() / 2
+            at = pane.mapFromGlobal(event.globalPosition().toPoint())
             self.unsetCursor()
-            self.capsule.set_edge("top" if middle < pane.height() / 2
-                                  else "bottom")
+            self.capsule.set_edge(nearest_edge(pane.width(), pane.height(),
+                                               at.x(), at.y()))
         elif self._press is not None:
             self.capsule.peek()          # a click on the sliver opens it
         self._press = None
@@ -300,6 +324,8 @@ class Capsule(QObject):
         if self.mode not in dict(MODES):
             self.mode = "auto"
         self.edge = window.cfg.get("capsule", "edge", default="bottom")
+        if self.edge not in dict(EDGES):
+            self.edge = "bottom"
         self._widget: CapsuleWidget | None = None
         self._pane = None
         self._key = None
@@ -312,9 +338,8 @@ class Capsule(QObject):
         self.near = False            # the mouse is on it
         self.pill = QRectF()         # where the pill is drawn in the widget
         self.openness = self._rest()
-        self._width = 0.0           # the pill's full width, as it morphs
-        self._target_width = 0.0
-        self._content_height = BUTTON + 2 * PAD
+        self._size = QSizeF()        # the pill's full size, as it morphs
+        self._target = QSizeF()
         self._held_down = False      # a button is down in the pane
         self._press_at: QPoint | None = None
 
@@ -324,7 +349,7 @@ class Capsule(QObject):
         self._morph = QVariantAnimation(self)
         self._morph.setDuration(MORPH_MS)
         self._morph.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._morph.valueChanged.connect(self._set_width)
+        self._morph.valueChanged.connect(self._set_size)
         self._settle = QTimer(self)
         self._settle.setSingleShot(True)
         self._settle.setInterval(SETTLE_MS)
@@ -350,6 +375,16 @@ class Capsule(QObject):
                 lambda _=False, m=mode: self.set_mode(m))
             group.addAction(action)
             self.mode_actions.append(action)
+        group = QActionGroup(self)
+        self.edge_actions: list[QAction] = []
+        for edge, label in EDGES:
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(edge == self.edge)
+            action.triggered.connect(
+                lambda _=False, e=edge: self.set_edge(e))
+            group.addAction(action)
+            self.edge_actions.append(action)
 
         window.selection.add_listener(self.refresh)
         window.processor.add_listener(self.refresh)
@@ -427,10 +462,35 @@ class Capsule(QObject):
             self._tuck_later.start()
         self._place()
 
+    @property
+    def upright(self) -> bool:
+        """On a side it is a column rather than a row."""
+        return self.edge in ("left", "right")
+
     def set_edge(self, edge: str):
+        """One of `EDGES`, kept for next time."""
+        for action, (each, _label) in zip(self.edge_actions, EDGES):
+            action.setChecked(each == edge)
+        if edge == self.edge:
+            self._place()                # a drag let go where it was
+            return
         self.edge = edge
         self.window.cfg.set("capsule", "edge", edge)
-        self._place()
+        # laid out again for the edge, at once: a row turning into a
+        # column on its way across the pane is no help to anyone
+        self._key = None
+        self._morph.stop()
+        self._size = self._target = QSizeF()
+        self.refresh_now()
+
+    def fill_menu(self, menu) -> QMenu:
+        """How present it is, then where, into `menu`; gives back the
+        Position submenu."""
+        menu.addActions(self.mode_actions)
+        menu.addSeparator()
+        where = menu.addMenu("Position")
+        where.addActions(self.edge_actions)
+        return where
 
     def collapse(self):
         """Down to a sliver while the view moves."""
@@ -449,7 +509,7 @@ class Capsule(QObject):
                 end = anim.endValue()
                 anim.stop()
                 (self._set_openness if anim is self._open_anim
-                 else self._set_width)(end)
+                 else self._set_size)(end)
 
     # -- the pane it sits on --
 
@@ -532,14 +592,19 @@ class Capsule(QObject):
     # -- what it shows --
 
     def _room(self) -> int:
+        """How long the row, or the column, may be."""
         pane = self._pane
-        return max(160, pane.width() - 2 * (GAP + SHADOW + PAD))
+        side = pane.height() if self.upright else pane.width()
+        return max(120, side - 2 * (GAP + SHADOW + PAD))
+
+    def _length(self, size: QSize) -> int:
+        return size.height() if self.upright else size.width()
 
     def _rebuild_if_changed(self):
         view = cm.running_from(self.window.processor)
         held = None if view is not None else cm.held_from(
             self.window.selection)
-        key = (view, held, self._room())
+        key = (view, held, self.edge, self._room())
         if key == self._key:
             return
         self._key = key
@@ -549,26 +614,31 @@ class Capsule(QObject):
         else:
             row = self._held_row(held)
         self.widget.set_row(row)
-        size = row.sizeHint()
-        self._content_height = size.height() + 2 * PAD
-        target = size.width() + 2 * PAD
-        if self._width <= 0:
-            self._width = self._target_width = float(target)
-        elif target != self._target_width:
-            self._target_width = float(target)
-            self._morph.stop()
-            self._morph.setStartValue(float(self._width))
-            self._morph.setEndValue(float(target))
-            self._morph.start()
+        self._resize_to(row.sizeHint())
 
-    def _new_row(self):
+    def _new_row(self, upright=None):
         row = QWidget()
         row.setObjectName("capsuleRow")
         row.setStyleSheet(_STYLE)
-        layout = QHBoxLayout(row)
+        upright = self.upright if upright is None else upright
+        layout = QVBoxLayout(row) if upright else QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         return row, layout
+
+    def _small(self, layout, widget):
+        """An icon button or a rule: in the middle of a column, upright."""
+        if self.upright:
+            layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
+        else:
+            layout.addWidget(widget)
+
+    def _wide(self, widget):
+        """Upright, a button as wide as the column it is in."""
+        if self.upright:
+            widget.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                 QSizePolicy.Policy.Fixed)
+        return widget
 
     def _button(self, name, text="", tip="", on_click=None):
         button = QToolButton()
@@ -585,7 +655,7 @@ class Capsule(QObject):
     def _rule(self):
         rule = QFrame()
         rule.setObjectName("capsuleRule")
-        rule.setFixedSize(1, 18)
+        rule.setFixedSize(QSize(18, 1) if self.upright else QSize(1, 18))
         return rule
 
     def _held_row(self, held: cm.Held) -> QWidget:
@@ -594,7 +664,7 @@ class Capsule(QObject):
         while True:
             row, layout = self._new_row()
             self._fill_held(layout, held, verbs)
-            if row.sizeHint().width() <= room or not verbs:
+            if self._length(row.sizeHint()) <= room or not verbs:
                 break
             row.setParent(None)
             row.deleteLater()
@@ -610,9 +680,9 @@ class Capsule(QObject):
         plus.setAccessibleName("Make")
         plus.clicked.connect(lambda _=False, b=plus: self._popup(
             b, self._make_menu()))
-        layout.addWidget(plus)
+        self._small(layout, plus)
         if held.kind == "nothing":
-            layout.addWidget(self._rule())
+            self._small(layout, self._rule())
             for maker in verbs:
                 button = self._button(
                     "capsuleMaker",
@@ -625,13 +695,22 @@ class Capsule(QObject):
                     button.setIconSize(QSize(22, 22))
                 else:
                     button.setText(maker.label[:2])
-                layout.addWidget(button)
+                self._small(layout, button)
             return
-        layout.addWidget(self._rule())
-        layout.addWidget(_Dot())
+        self._small(layout, self._rule())
         label = QLabel(held.label)
         label.setObjectName("capsuleHeld")
-        layout.addWidget(label)
+        if self.upright:
+            # the dot and what you hold, on a line of their own
+            head, line = self._new_row(upright=False)
+            line.addStretch(1)
+            line.addWidget(_Dot())
+            line.addWidget(label)
+            line.addStretch(1)
+            layout.addWidget(head)
+        else:
+            layout.addWidget(_Dot())
+            layout.addWidget(label)
         for verb in verbs:
             if verb.children:
                 button = self._button("capsuleVerb", verb.label + "  ▾",
@@ -646,19 +725,21 @@ class Capsule(QObject):
                 button = self._button("capsuleVerb", verb.label,
                                       _hint(verb.command),
                                       lambda c=verb.command: self._run(c))
-            layout.addWidget(button)
+            layout.addWidget(self._wide(button))
         dropped = len(verbs) < len(cm.verbs_for(held))
         if cm.more_for(held) or dropped:
-            layout.addWidget(self._rule())
+            self._small(layout, self._rule())
             more = self._button(
                 "capsuleMore", "⋯",
                 "Everything else that can take what you hold")
             more.setAccessibleName("More")
             more.clicked.connect(lambda _=False, b=more: self._popup(
                 b, self._more_menu(held)))
-            layout.addWidget(more)
+            self._small(layout, more)
 
     def _running_row(self, view: cm.RunView) -> QWidget:
+        if self.upright:
+            return self._running_column(view)
         row, layout = self._new_row()
         title = QLabel(view.title)
         title.setObjectName("capsuleTitle")
@@ -707,6 +788,57 @@ class Capsule(QObject):
             prompt.updateGeometry()
         return row
 
+    def _running_column(self, view: cm.RunView) -> QWidget:
+        """The question upright, on a side: the name and ×, then the
+        question in full, the value, the choices, and OK, one under
+        another and as wide as each other."""
+        row, layout = self._new_row()
+        head, line = self._new_row(upright=False)
+        title = QLabel(view.title)
+        title.setObjectName("capsuleTitle")
+        line.addWidget(title, 1)
+        cancel = self._button("capsuleCancel", "×", "Cancel (Esc)",
+                              self._cancel)
+        cancel.setAccessibleName("Cancel")
+        line.addWidget(cancel)
+        head.setFixedWidth(SIDE)
+        layout.addWidget(head)
+        prompt_text = view.prompt
+        if view.picked:
+            prompt_text += f" · {view.picked} picked"
+        prompt = QLabel(prompt_text)
+        prompt.setObjectName("capsulePrompt")
+        prompt.setWordWrap(True)
+        if view.detail:
+            prompt.setToolTip(view.detail)
+        layout.addWidget(prompt)
+        prompt.ensurePolished()          # the row's font, before measuring
+        prompt.setFixedSize(SIDE, prompt.heightForWidth(SIDE))
+        self._field = None
+        if view.field:
+            placeholder = view.placeholder or (
+                "click, or type" if view.field == "point" else "type")
+            self._field = _Field(placeholder, self.window.command_line.focus,
+                                 view.remembered)
+            self._field.setFixedWidth(SIDE)
+            layout.addWidget(self._field)
+        for name, value in view.options:
+            layout.addWidget(self._wide(self._button(
+                "capsuleOption", f"{name}  {value}",
+                f"Click to change {name}",
+                lambda n=name: self.window._on_option_chip(n))))
+        for word in view.answers:
+            chip = self._button(
+                "capsuleAnswer", word, f"Answer {word}",
+                lambda w=word: self.window._on_keyword_chip(w))
+            chip.setProperty("default", word == view.default_answer)
+            layout.addWidget(self._wide(chip))
+        self._accept = self._wide(self._button(
+            "capsuleAccept", view.accept or "OK", "Enter", self._enter))
+        layout.addWidget(self._accept)
+        self._typed(self.window.command_line.input.text())
+        return row
+
     def _typed(self, text: str):
         """Mirror what is typed, and offer OK once there is something."""
         if self._view is None or self.widget is None:
@@ -721,7 +853,7 @@ class Capsule(QObject):
             row = self.widget.row
             if row is not None:
                 row.resize(row.sizeHint())
-                self._resize_to(row.sizeHint().width() + 2 * PAD)
+                self._resize_to(row.sizeHint())
 
     # -- menus --
 
@@ -773,14 +905,11 @@ class Capsule(QObject):
         return menu
 
     def _context_menu(self) -> QMenu:
-        """Right-click: how present it is, the tool strip, which edge."""
+        """Right-click: how present it is, where, and the tool strip."""
         menu = QMenu(self.widget)
-        menu.addActions(self.mode_actions)
+        self.fill_menu(menu)
         menu.addSeparator()
         menu.addAction(self.window._tools_toolbar.toggleViewAction())
-        menu.addSeparator()
-        other = "bottom" if self.edge == "top" else "top"
-        menu.addAction(f"Move to {other}", lambda: self.set_edge(other))
         return menu
 
     def _palette_entry(self, menu):
@@ -790,13 +919,20 @@ class Capsule(QObject):
         action.setShortcut("Ctrl+Shift+P")
 
     def _popup(self, button, menu):
-        """Open `menu` off `button`, away from the edge the capsule is on."""
-        size = menu.sizeHint()
+        menu.popup(self._popup_at(button, menu.sizeHint()))
+
+    def _popup_at(self, button, size: QSize) -> QPoint:
+        """Where a menu `size` big opens off `button`: clear of the pill,
+        on the side away from the edge the capsule is on."""
+        r = QRect(button.mapToGlobal(QPoint(0, 0)), button.size())
+        away = PAD + 6
         if self.edge == "top":
-            at = button.mapToGlobal(QPoint(0, button.height() + 6))
-        else:
-            at = button.mapToGlobal(QPoint(0, -size.height() - 6))
-        menu.popup(at)
+            return QPoint(r.left(), r.bottom() + 1 + away)
+        if self.edge == "left":
+            return QPoint(r.right() + 1 + away, r.top())
+        if self.edge == "right":
+            return QPoint(r.left() - size.width() - away, r.top())
+        return QPoint(r.left(), r.top() - size.height() - away)
 
     # -- doing --
 
@@ -831,16 +967,21 @@ class Capsule(QObject):
         self.openness = float(value)
         self._place()
 
-    def _set_width(self, value):
-        self._width = float(value)
+    def _set_size(self, value):
+        self._size = QSizeF(value)
         self._place()
 
-    def _resize_to(self, width: int):
-        if width != self._target_width:
-            self._target_width = float(width)
+    def _resize_to(self, content: QSize):
+        """Grow or shrink the pill round `content`, the row it carries."""
+        size = QSizeF(content.width() + 2 * PAD, content.height() + 2 * PAD)
+        if self._size.isEmpty():
+            self._size = self._target = size
+            self._place()
+        elif size != self._target:
+            self._target = size
             self._morph.stop()
-            self._morph.setStartValue(float(self._width))
-            self._morph.setEndValue(float(width))
+            self._morph.setStartValue(QSizeF(self._size))
+            self._morph.setEndValue(size)
             self._morph.start()
 
     def _place(self):
@@ -850,19 +991,29 @@ class Capsule(QObject):
         t = self.openness
         tucked = self.mode == "minimised" and not self._peeking
         sliver = NEAR if tucked and self.near else SLIVER
-        pill_w = sliver.width() + (self._width - sliver.width()) * t
-        pill_h = (sliver.height()
-                  + (self._content_height - sliver.height()) * t)
+        hit = HIT
+        if self.upright:
+            sliver, hit = sliver.transposed(), hit.transposed()
+        full = self._size
+        pill_w = sliver.width() + (full.width() - sliver.width()) * t
+        pill_h = sliver.height() + (full.height() - sliver.height()) * t
         margin = SHADOW * t
         w = round(pill_w + 2 * margin)
         h = round(pill_h + 2 * margin)
         if self.mode == "minimised":
             # a sliver is a small thing to hit; the click lands round it
-            w, h = max(w, HIT.width()), max(h, HIT.height())
-        x = round((pane.width() - w) / 2)
-        top = GAP if self.edge == "top" else pane.height() - GAP - pill_h
-        y = round(top - (h - pill_h) / 2)
-        widget.setGeometry(x, y, w, h)
+            w, h = max(w, hit.width()), max(h, hit.height())
+        # the pill's middle: halfway along its edge, GAP in from it
+        cx, cy = pane.width() / 2, pane.height() / 2
+        if self.edge == "top":
+            cy = GAP + pill_h / 2
+        elif self.edge == "left":
+            cx = GAP + pill_w / 2
+        elif self.edge == "right":
+            cx = pane.width() - GAP - pill_w / 2
+        else:
+            cy = pane.height() - GAP - pill_h / 2
+        widget.setGeometry(round(cx - w / 2), round(cy - h / 2), w, h)
         self.pill = QRectF((w - pill_w) / 2, (h - pill_h) / 2, pill_w, pill_h)
         if tucked and t < 0.75:
             widget.setToolTip("Click to open the capsule. Right-click for "

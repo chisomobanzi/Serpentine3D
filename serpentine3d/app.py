@@ -267,7 +267,8 @@ class MainWindow(QMainWindow):
         # comes after both; it puts itself on the active pane.
         from .ui.capsule import Capsule
         self.capsule = Capsule(self)
-        self._capsule_menu.addActions(self.capsule.mode_actions)
+        self._capsule_position_menu = self.capsule.fill_menu(
+            self._capsule_menu)
         self.capsule.refresh()
         # A plane added, paused or switched off in a view starts or stops
         # it cutting a pane, which the pane's title says.

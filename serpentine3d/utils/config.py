@@ -109,7 +109,7 @@ DEFAULTS = {
     "shortcut_defaults_version": SHORTCUT_DEFAULTS_VERSION,
     # The floating control over the active pane: how present it is
     # (open | auto, shrinking while the view moves | minimised | off), and
-    # which edge of the pane it keeps to (bottom | top).
+    # which edge of the pane it keeps to (bottom | left | right | top).
     "capsule": {
         "mode": "auto",
         "edge": "bottom",
