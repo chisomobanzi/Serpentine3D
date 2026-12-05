@@ -15,11 +15,26 @@ def cmd_selcrv(ctx):
     yield from ()
 
 
-def _select_curves(ctx, *, closed: bool):
+def _curve_is_closed(shape) -> bool:
+    """Closed when every piece is: an offset to both sides of a circle is
+    two rings in one compound, and one open piece makes the whole open."""
     from ..core import geometry as g
+    from ..core import occ
+    if shape.ShapeType() != occ.COMPOUND:
+        return g.is_closed_curve(shape)
+    pieces = g.joined_pieces(shape)
+    return bool(pieces) and all(_curve_is_closed(p) for p in pieces)
+
+
+def _select_curves(ctx, *, closed: bool):
+    from ..core.text import TextShape
+    # Text and block instances count as curves elsewhere, but neither is a
+    # curve to open or close.
     ids = [
         o.id for o in ctx.scene.selectable_objects()
-        if o.kind == "curve" and g.is_closed_curve(o.shape) is closed
+        if o.kind == "curve" and not o.block_id
+        and not isinstance(o.shape, TextShape)
+        and _curve_is_closed(o.shape) is closed
     ]
     ctx.selection.set(ids)
     label = "closed curve(s)" if closed else "open curve(s)"
@@ -102,14 +117,14 @@ def _color_key(rgb: tuple[float, float, float]) -> tuple[int, int, int]:
 @command("selcolor", mutates=False)
 def cmd_selcolor(ctx):
     """Select objects with the same display colour as the picked object(s)."""
-    objs = yield SelectReq("Select objects to match color")
+    objs = yield SelectReq("Select objects to match colour")
     targets = {_color_key(ctx.scene.color_of(o)) for o in objs}
     ids = [
         o.id for o in ctx.scene.selectable_objects()
         if _color_key(ctx.scene.color_of(o)) in targets
     ]
     ctx.selection.set(ids)
-    ctx.echo(f"Selected {len(ids)} object(s) matching color.")
+    ctx.echo(f"Selected {len(ids)} object(s) matching colour.")
 
 
 @command("sellast", mutates=False)

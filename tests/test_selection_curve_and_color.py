@@ -177,3 +177,44 @@ def test_selcolor_skips_hidden_and_locked(env):
     sel.set([vis.id])
     proc.run("selcolor")
     assert sel.ids == [vis.id]
+
+
+def test_curve_closure_reads_every_piece_of_a_compound(env):
+    scene, sel, proc, _ctx = env
+    circle = g.make_circle((0, 0, 0), 5)
+    both_sides = scene.add(g.make_compound(g.offset_curve_ribbon(
+        circle, 1.0, both_sides=True)), name="both_sides")
+    rings = scene.add(g.make_compound([
+        g.make_circle((20, 0, 0), 3),
+        g.make_compound([g.make_rectangle((30, 0, 0), (35, 5, 0))]),
+    ]), name="rings")
+    mixed = scene.add(g.make_compound([
+        g.make_circle((50, 0, 0), 3),
+        g.make_line((60, 0, 0), (65, 0, 0)),
+    ]), name="mixed")
+
+    proc.run("selclosedcrv")
+    assert set(sel.ids) == {both_sides.id, rings.id}
+    proc.run("selopencrv")
+    assert sel.ids == [mixed.id]
+
+
+def test_curve_closure_leaves_out_text_and_block_instances(env):
+    from serpentine3d.core.text_object import TextShape
+
+    scene, sel, proc, _ctx = env
+    scene.add(TextShape("TEXT", 5.0), name="label")
+    circle = scene.add(g.make_circle((0, 0, 0), 3), name="circle")
+    line = scene.add(g.make_line((10, 0, 0), (15, 0, 0)), name="line")
+    proc.run("block")
+    proc.click_object(circle.id)
+    proc.click_object(line.id)
+    proc.finish_selection()
+    proc.provide_text("Parts")
+    instance = next(o for o in scene.all() if o.block_id)
+    assert instance.kind == "curve"
+
+    proc.run("selclosedcrv")
+    assert sel.ids == []
+    proc.run("selopencrv")
+    assert sel.ids == []
