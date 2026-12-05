@@ -10,6 +10,17 @@
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
 
+### Fixed
+
+- **More SketchUp files open, in their own colours.** The SketchUp reader
+  moves to OpenSKP 1.8, which reads SketchUp 2019 and 2020 models whose tags
+  have a line style, no longer loses the top level of a SketchUp 2016 model
+  with a dimension attached to a point, and reads some older files that
+  failed before. In files from SketchUp 2021 and later, a group or component
+  with no paint of its own takes the paint inside it, where before it came
+  in the colour of one of the file's tags. Contributed by iamahsanmehmood
+  (#231).
+
 ## 0.14.0 (2026-12-03)
 
 ### Added
