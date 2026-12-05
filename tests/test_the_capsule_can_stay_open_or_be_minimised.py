@@ -5,7 +5,7 @@ off. The tool strip stays an option beside it, whichever you choose."""
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QMenu
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QMenu
 
 MODES = ["Always open", "Shrinks while you orbit", "Minimised", "Off"]
 
@@ -136,6 +136,77 @@ def test_a_peek_tucks_away_once_the_mouse_leaves(windows):
     QTest.mouseMove(window.active_viewport, QPoint(5, 5))
     capsule._tuck_later.timeout.emit()
     capsule.finish_animation()
+    assert capsule.openness == 0.0
+
+
+def _mouse_leaves(window):
+    """The mouse goes off into the view, and the wait for it is over."""
+    capsule = window.capsule
+    capsule.mouse_near(False)
+    _settle(window)
+    if capsule._tuck_later.isActive():
+        capsule._tuck_later.stop()
+        capsule._tuck_later.timeout.emit()
+    capsule.finish_animation()
+
+
+def _chips(window):
+    return [b.text() for b in window.capsule.widget.findChildren(
+        QAbstractButton) if b.objectName() in ("capsuleAnswer",
+                                               "capsuleOption")
+        and b.isVisible()]
+
+
+def test_a_command_started_from_a_peek_keeps_it_open_until_done(windows):
+    """Its options turn up while you work in the view, so the capsule
+    stays open to click them, and tucks away once the command is done."""
+    window = windows()
+    _choose(window, "Minimised")
+    capsule = window.capsule
+    capsule.peek()
+    capsule.mouse_near(True)
+    _settle(window)
+    circle, = [b for b in capsule.widget.findChildren(QAbstractButton)
+               if b.accessibleName() == "Circle"]
+    circle.click()
+    _settle(window)
+    assert window.processor.busy
+    _mouse_leaves(window)
+    assert capsule.openness == 1.0, "open while the command runs"
+    assert "3Point" in _chips(window), "its choices there to click"
+
+    window.active_viewport.cameraMoved.emit()
+    capsule.finish_animation()
+    assert capsule.openness == 0.0, "out of the way while the view turns"
+    capsule.settle_now()
+    capsule.finish_animation()
+    assert capsule.openness == 1.0, "and back for the rest of the command"
+
+    window.processor.provide_text("0,0,0")
+    window.processor.provide_text("5")
+    _settle(window)
+    assert not window.processor.busy
+    # the mouse has been out in the view all along: nothing else moves
+    assert capsule._tuck_later.isActive(), "done, it waits a moment"
+    capsule._tuck_later.stop()
+    capsule._tuck_later.timeout.emit()
+    capsule.finish_animation()
+    assert capsule.openness == 0.0, "then tucks away"
+
+
+def test_the_gold_sliver_clicked_mid_command_stays_open_for_it(windows):
+    window = windows()
+    _choose(window, "Minimised")
+    window.command_line.run_command("circle")
+    _settle(window)
+    capsule = window.capsule
+    assert capsule.openness == 0.0
+    capsule.peek()
+    _mouse_leaves(window)
+    assert capsule.openness == 1.0
+    window.processor.cancel()
+    _settle(window)
+    _mouse_leaves(window)
     assert capsule.openness == 0.0
 
 

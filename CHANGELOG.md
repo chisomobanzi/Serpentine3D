@@ -14,7 +14,8 @@
   shows in the capsule as you type. View › Capsule, or a right-click on it,
   sets how present it is: always open, shrinking out of the way while you
   orbit, pan or zoom (the default), minimised to a sliver you click to open
-  (gold while a command waits behind it), or off. The tool strip stays, and
+  (gold while a command waits behind it, and staying open until a command
+  you start from it is done), or off. The tool strip stays, and
   is switched on and off on its own. The capsule sits at the bottom of the
   view, or on its left, right or top edge: drag it there, or choose under
   Position. On a side it stands upright, a column of commands, with the

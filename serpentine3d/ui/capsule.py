@@ -417,6 +417,9 @@ class Capsule(QObject):
         self._place()
         self.widget.show()
         self.widget.raise_()
+        if (self._peeking and not self.window.processor.busy
+                and not self.near and not self._tuck_later.isActive()):
+            self._tuck_later.start()     # the command it stayed for is done
 
     @property
     def shown(self) -> bool:
@@ -439,7 +442,9 @@ class Capsule(QObject):
         self._animate_openness(self._rest(), OPEN_MS)
 
     def peek(self):
-        """Open the minimised capsule until the mouse leaves it."""
+        """Open the minimised capsule until the mouse leaves it, or, with
+        a command running, until that command is done: its options turn
+        up while you work in the view, and are there to click."""
         if self.mode != "minimised" or self._peeking:
             return
         self._peeking = True
@@ -553,7 +558,7 @@ class Capsule(QObject):
             self._press_at = None
             if self._held_down:
                 self._held_down = False
-                if self.mode == "auto":
+                if self._shrinks():
                     self._settle.start()
         elif kind == QEvent.Type.Wheel:
             if self._view_moves():
@@ -563,10 +568,17 @@ class Capsule(QObject):
 
     def _view_moves(self) -> bool:
         """The view has begun to move: True if the capsule makes way for
-        it. A peek tucks away; always open stays as it is."""
-        if self._peeking:
+        it. A peek tucks away, unless a command is keeping it open; always
+        open stays as it is."""
+        if self._peeking and not self.window.processor.busy:
             self.tuck()
-        return self.mode == "auto"
+        return self._shrinks()
+
+    def _shrinks(self) -> bool:
+        """Whether it shrinks while the view moves and comes back after:
+        as it does by default, and when a peek is open for a command."""
+        return self.mode == "auto" or (self._peeking
+                                       and self.window.processor.busy)
 
     def _camera_moved(self):
         if not self._view_moves():
@@ -582,6 +594,8 @@ class Capsule(QObject):
         return 0.0 if self.mode == "minimised" and not self._peeking else 1.0
 
     def _tuck_if_left(self):
+        if self.window.processor.busy:
+            return               # open for the command; done, it tucks then
         widget = self.widget
         if QApplication.activePopupWidget() is not None or (
                 widget is not None and widget.underMouse()):
