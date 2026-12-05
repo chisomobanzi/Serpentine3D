@@ -21,9 +21,11 @@ dependencies = [
     "ezdxf>=1.1",
     "svgelements>=1.9",
     # SketchUp files (#42): read from the reverse-engineered format, no SDK.
-    # The importer reads a table from its parse results (layer_id_to_name),
-    # unchanged from 1.3 to 1.8; held below 2 because of that.
-    "openskp>=1.8,<2",
+    # The importer reads a private table from its parse results
+    # (layer_id_to_name), which any minor release may change, and the
+    # Windows and Mac builds install from this range rather than uv.lock:
+    # held to 1.8 until tags can be named without it.
+    "openskp>=1.8,<1.9",
 ]
 
 [project.optional-dependencies]
