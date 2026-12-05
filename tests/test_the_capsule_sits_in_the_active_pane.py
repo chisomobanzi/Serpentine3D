@@ -1,0 +1,198 @@
+"""The capsule floats over the active pane: makers when nothing is held,
+commands for what is held, the running command's question, and a sliver
+while the view moves."""
+
+import pytest
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel
+
+from serpentine3d.core import geometry as g
+
+
+@pytest.fixture
+def windows(tmp_path, monkeypatch, _qapp):
+    monkeypatch.setenv("SERP3D_CONFIG", str(tmp_path / "settings.json"))
+    monkeypatch.setenv("SERP3D_NO_RECOVER", "1")
+    monkeypatch.setenv("SERP3D_AUTOSAVE_DIR", str(tmp_path / "autosave"))
+    opened = []
+
+    def open_window():
+        from serpentine3d.app import MainWindow
+
+        window = MainWindow()
+        opened.append(window)
+        window.resize(1400, 900)
+        window.show()
+        window.viewport.resize(1000, 640)
+        _qapp.processEvents()
+        window.capsule.refresh_now()
+        return window
+
+    yield open_window
+    for window in opened:
+        window.processor.cancel()
+        window.mark_saved()
+        window.close()
+
+
+def _settle(window):
+    QApplication.processEvents()
+    window.capsule.refresh_now()
+
+
+def _named(window, name):
+    return [w for w in window.capsule.widget.findChildren(QAbstractButton)
+            + window.capsule.widget.findChildren(QLabel)
+            if w.objectName() == name and not w.isHidden()]
+
+
+def _texts(window, name):
+    return [w.accessibleName() or w.text() for w in _named(window, name)]
+
+
+def _click(window, name, text):
+    hits = [w for w in _named(window, name)
+            if (w.accessibleName() or w.text()) == text]
+    assert hits, f"no {name} {text!r} in {_texts(window, name)}"
+    hits[0].click()
+    _settle(window)
+
+
+def test_it_floats_bottom_centre_of_the_active_pane(windows):
+    window = windows()
+    capsule = window.capsule.widget
+    pane = window.active_viewport
+    assert capsule.parent() is pane and capsule.isVisible()
+    middle = capsule.geometry().center().x()
+    assert abs(middle - pane.width() / 2) <= 2
+    assert pane.height() - capsule.geometry().bottom() < 40
+
+
+def test_holding_nothing_it_offers_the_nine_makers(windows):
+    window = windows()
+    assert _texts(window, "capsuleMaker") == [
+        "Line", "Polyline", "Curve", "Circle", "Rectangle", "Polygon",
+        "Box", "Sphere", "Cylinder"]
+    _click(window, "capsuleMaker", "Circle")
+    assert window.processor.active.name == "circle"
+
+
+def test_holding_curves_it_names_them_and_offers_their_commands(windows):
+    window = windows()
+    a = window.scene.add(g.make_line((0, 0, 0), (10, 0, 0)))
+    b = window.scene.add(g.make_line((0, 10, 2), (10, 10, 2)))
+    window.selection.set([a.id, b.id])
+    _settle(window)
+    assert _texts(window, "capsuleHeld") == ["2 curves"]
+    verbs = _texts(window, "capsuleVerb")
+    assert verbs[:3] == ["Extrude", "Loft", "Sweep 1 rail"]
+    before = len(window.scene.objects)
+    _click(window, "capsuleVerb", "Loft")
+    assert len(window.scene.objects) == before + 1, "the held pair lofted"
+    assert window.scene.all()[-1].kind == "surface"
+
+
+def test_a_running_command_shows_its_question_and_takes_answers(windows):
+    window = windows()
+    box = window.scene.add(g.make_box((0, 0, 0), 10, 10, 10))
+    window.selection.set_subobjects([(box.id, "edge", 0)])
+    _settle(window)
+    _click(window, "capsuleVerb", "Fillet edges")
+    assert _texts(window, "capsuleTitle") == ["Fillet edges"]
+    assert _texts(window, "capsuleAnswer") == ["No", "Yes"]
+    _click(window, "capsuleAnswer", "No")
+    assert "radius" in window.processor.request.prompt.lower()
+    assert _named(window, "capsuleField"), "a value box for the radius"
+    assert _texts(window, "capsuleAccept") == ["OK"]
+    _click(window, "capsuleCancel", "Cancel")
+    assert not window.processor.busy
+
+
+def test_typing_shows_in_the_capsule_where_you_are_looking(windows):
+    window = windows()
+    window.command_line.run_command("circle")
+    _settle(window)
+    window.command_line.input.setText("5,5,0")
+    _settle(window)
+    field, = _named(window, "capsuleField")
+    assert field.text() == "5,5,0"
+
+
+def test_the_view_menu_hides_it_and_the_choice_is_kept(windows):
+    window = windows()
+    view = next(a.menu() for a in window.menuBar().actions()
+                if a.text().replace("&", "") == "View")
+    action, = [a for a in view.actions() if a.text() == "Capsule"]
+    assert action.isCheckable() and action.isChecked()
+    action.trigger()
+    _settle(window)
+    assert not window.capsule.widget.isVisible()
+    again = windows()
+    assert not again.capsule.shown
+    assert again.capsule.widget is None or not again.capsule.widget.isVisible()
+
+
+def test_it_moves_to_the_pane_you_work_in_and_survives_it_closing(windows):
+    window = windows()
+    window.command_line.run_command("4view")
+    _settle(window)
+    others = [vp for vp in window.all_viewports() if vp is not window.viewport]
+    assert others
+    window._set_active_viewport(others[0])
+    _settle(window)
+    assert window.capsule.widget.parent() is others[0]
+    window.command_line.run_command("1view")
+    _settle(window)
+    assert window.capsule.widget.parent() is window.active_viewport
+    assert window.capsule.widget.isVisible()
+
+
+def test_it_shrinks_while_the_view_moves_and_comes_back(windows):
+    window = windows()
+    full = window.capsule.widget.height()
+    window.active_viewport.cameraMoved.emit()
+    window.capsule.finish_animation()
+    assert window.capsule.widget.height() < full / 3
+    window.capsule.settle_now()
+    window.capsule.finish_animation()
+    assert window.capsule.widget.height() == full
+
+
+def test_more_is_a_short_menu_of_families(windows):
+    """Sixty commands in one list is the strip again, sideways: ⋯ shows
+    the families, each opening its own list."""
+    window = windows()
+    box = window.scene.add(g.make_box((0, 0, 0), 10, 10, 10))
+    window.selection.set([box.id])
+    _settle(window)
+    menu = window.capsule._more_menu(window.capsule._held)
+    top = [a for a in menu.actions() if not a.isSeparator()]
+    assert len(top) <= 9
+    families = [a.text() for a in top if a.menu() is not None
+                and a.text() != "Boolean"]
+    assert families[:2] == ["Surfaces and solids", "Transform"]
+    transform, = [a.menu() for a in top if a.text() == "Transform"]
+    assert "Mirror" in [a.text() for a in transform.actions()]
+    assert top[-1].text() == "Command palette…"
+
+
+def test_on_a_sheet_it_steps_aside_until_a_command_runs(windows):
+    """Bare paper takes text, dimensions and hatches, not boxes: the
+    makers would only be refused there. A running command still shows."""
+    from serpentine3d.core.layout import Layout
+    window = windows()
+    window.scene.layouts = [Layout(name="Plan", paper_w=420.0,
+                                   paper_h=297.0)]
+    window.scene.notify()
+    window.switch_space(window.scene.layouts[0].id)
+    _settle(window)
+    assert window.ctx.on_bare_paper()
+    capsule = window.capsule.widget
+    assert capsule is None or not capsule.isVisible()
+    window.command_line.run_command("text")
+    _settle(window)
+    assert window.capsule.widget.isVisible()
+    assert _texts(window, "capsuleTitle") == ["Text"]
+    window.processor.cancel()
+    window.switch_space("model")
+    _settle(window)
+    assert window.capsule.widget.isVisible()

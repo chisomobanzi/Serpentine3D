@@ -263,6 +263,11 @@ class MainWindow(QMainWindow):
         self.selection.add_listener(self._update_status)
         self.scene.add_listener(self._refresh_space_tabs)
         self._refresh_space_tabs()
+        # The capsule reads the selection and the running command, so it
+        # comes after both; it puts itself on the active pane.
+        from .ui.capsule import Capsule
+        self.capsule = Capsule(self)
+        self.capsule.refresh()
         # A plane added, paused or switched off in a view starts or stops
         # it cutting a pane, which the pane's title says.
         self.scene.add_listener(self._refresh_viewport_titles,
@@ -336,6 +341,9 @@ class MainWindow(QMainWindow):
         self._active_vp = vp
         self.ctx.viewport = vp                   # commands act on this pane
         self.properties.refresh()                # and so does the panel
+        capsule = getattr(self, "capsule", None)
+        if capsule is not None:
+            capsule.refresh()                    # and the capsule sits on it
 
     def _dock_viewport(self, vp, title: str, closable: bool = True,
                        name: str | None = None):
@@ -1128,6 +1136,15 @@ class MainWindow(QMainWindow):
         tools_toolbar_action = self._tools_toolbar.toggleViewAction()
         tools_toolbar_action.setText("Tools Toolbar")
         m_view.addAction(tools_toolbar_action)
+        # Built before the capsule itself, which needs the command engine;
+        # the click finds it by then.
+        capsule_action = m_view.addAction("Capsule")
+        capsule_action.setCheckable(True)
+        capsule_action.setChecked(
+            bool(self.cfg.get("capsule", "shown", default=True)))
+        capsule_action.toggled.connect(
+            lambda on: self.capsule.set_shown(on))
+        self._capsule_action = capsule_action
         m_view.addSeparator()
         # Four Viewports was two levels down and went unfound (GitHub #5
         # asked for a layout that had shipped), so it sits in View itself.

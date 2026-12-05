@@ -1561,6 +1561,11 @@ class CommandProcessor:
         return [(n, self.command_options.get(n, v[0] if v else ""))
                 for n, v in req.choices.items()]
 
+    @property
+    def picked_count(self) -> int:
+        """How many objects a selection prompt has been given so far."""
+        return len(self._select_buffer)
+
     def prompt_text(self) -> str:
         if self.request is None:
             return "Command"

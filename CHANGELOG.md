@@ -4,6 +4,16 @@
 
 ### Added
 
+- **The capsule**, one floating control over the viewport you are working
+  in. With nothing selected it offers the shapes you make most, with + for
+  the rest. Select something and it names what you hold ("2 curves") and
+  offers the commands that can take it, always in the same order, with ⋯
+  for everything else by family. While a command runs it shows that
+  command's question, a box with the value Enter would use, its options and
+  answers as buttons, and OK or Done. Typing works exactly as before and
+  shows in the capsule as you type. It shrinks out of the way while you
+  orbit, pan or zoom, can be dragged to the top of the view, and is turned
+  off in View › Capsule.
 - **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
   LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
   curves, leaving out text and block instances. A curve made of several

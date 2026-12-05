@@ -1,0 +1,741 @@
+"""The capsule: one floating control over the active pane.
+
+Holding nothing it offers things to make; holding something, the commands
+that can take it; while a command runs, that command's question, at
+clicking size and where you are already looking. It shrinks to a sliver
+while the view moves, so it never sits on what you are turning.
+
+What it shows is decided in `capsule_model`. This module draws it and
+routes its clicks through the same paths typing takes: a command button
+runs the command as if its name were typed, an answer chip answers as the
+command line's chip would, Done and OK are Enter. Nothing here is a second
+way of doing anything.
+
+The widget lives on the pane, which is where it has to be drawn, but a pane
+can be closed and take its children with it. So the window keeps a
+`Capsule`, which owns the state, and the widget is rebuilt whenever the
+pane it was on has gone.
+"""
+
+from __future__ import annotations
+
+import shiboken6
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QRectF,
+                            QSize, Qt, QTimer, QVariantAnimation)
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMenu,
+                               QSizePolicy, QToolButton, QWidget)
+
+from ..commands.base import resolve
+from . import capsule_model as cm
+from .icons import command_icon
+
+GAP = 14              # between the pill and the pane's edge
+SHADOW = 10           # room around the pill for its shadow
+PAD = 6               # inside the pill, around the buttons
+BUTTON = 32           # button height, and an icon button's width
+SLIVER = QSize(56, 6)  # what is left of it while the view moves
+PROMPT_MAX = 340      # widest a running command's prompt gets
+
+OPEN_MS = 200
+CLOSE_MS = 120
+MORPH_MS = 170
+SETTLE_MS = 380       # at rest this long after the view stops, it is back
+DRAG_SLOP = 5         # a press that moves this far is a drag, not a click
+
+_STYLE = """
+QWidget#capsuleRow { background: transparent; }
+QToolButton {
+    border: none; border-radius: 16px; background: transparent;
+    color: #E8E9EA; font-size: 13px; padding: 0 11px;
+    min-height: 32px; max-height: 32px;
+}
+QToolButton:hover { background: rgba(255, 255, 255, 0.09); }
+QToolButton:pressed { background: rgba(255, 255, 255, 0.17); }
+QToolButton::menu-indicator { image: none; width: 0; }
+QToolButton#capsuleMaker, QToolButton#capsulePlus,
+QToolButton#capsuleMore, QToolButton#capsuleCancel {
+    padding: 0; min-width: 32px; max-width: 32px;
+}
+QToolButton#capsulePlus, QToolButton#capsuleMore,
+QToolButton#capsuleCancel { color: #CFD0D2; font-size: 17px; }
+QToolButton#capsuleAccept {
+    background: #D9A441; color: #1D1B16; font-weight: 600;
+    padding: 0 15px;
+}
+QToolButton#capsuleAccept:hover { background: #E6B65A; }
+QToolButton#capsuleAnswer, QToolButton#capsuleOption {
+    border: 1px solid #4A4B52; padding: 0 10px;
+    min-height: 28px; max-height: 28px; border-radius: 14px;
+}
+QToolButton#capsuleAnswer[default="true"] {
+    border-color: #D9A441; color: #F0D9A8;
+}
+QLabel { background: transparent; font-size: 13px; }
+QLabel#capsuleHeld { color: #CFD0D2; padding: 0 6px 0 2px; }
+QLabel#capsuleTitle {
+    color: #FFFFFF; font-weight: 600; padding: 0 4px 0 10px;
+}
+QLabel#capsulePrompt { color: #A4A6AB; padding: 0 4px; }
+QLabel#capsuleField {
+    background: #1E1F22; border: 1px solid #45464D; border-radius: 9px;
+    color: #E8E9EA; padding: 0 10px; min-height: 26px; max-height: 26px;
+    font-family: monospace;
+}
+QLabel#capsuleField[placeholder="true"] { color: #74757B; }
+QFrame#capsuleRule { background: #45464D; border: none; }
+"""
+
+
+def _hint(command: str) -> str:
+    """A tooltip: the command's own first sentence, then its typed word."""
+    cd = resolve(command)
+    doc = " ".join(((cd.fn.__doc__ or "") if cd else "").split())
+    first = doc.split(". ")[0].rstrip(".")
+    line = f"{first}." if first else ""
+    return f"{line}\nType: {command}" if line else f"Type: {command}"
+
+
+class _Elided(QLabel):
+    """A one-line label that ends in an ellipsis rather than growing past
+    `limit`. text() stays the whole text, and so does the tooltip."""
+
+    def __init__(self, text: str, limit: int, parent=None):
+        super().__init__(text, parent)
+        self.limit = limit
+        self.setToolTip(text)
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        return QSize(min(hint.width(), self.limit), hint.height())
+
+    def minimumSizeHint(self):
+        return QSize(min(super().sizeHint().width(), 48),
+                     super().minimumSizeHint().height())
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        room = self.contentsRect()
+        text = self.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideRight, room.width())
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(room, int(Qt.AlignmentFlag.AlignVCenter
+                                   | Qt.AlignmentFlag.AlignLeft), text)
+
+
+class _Field(QLabel):
+    """Where the typed answer shows. Typing still goes to the command line,
+    which keeps the focus; this shows it where your eyes are, and a click
+    here puts the cursor there."""
+
+    def __init__(self, placeholder: str, on_click, parent=None):
+        super().__init__(parent)
+        self.setObjectName("capsuleField")
+        self.placeholder = placeholder
+        self._on_click = on_click
+        self.setCursor(Qt.CursorShape.IBeamCursor)
+        self.setMinimumWidth(72)
+        self.setMaximumWidth(220)
+        self.show_typed("")
+
+    def show_typed(self, typed: str):
+        empty = not typed
+        self.setText(self.placeholder if empty else typed)
+        if self.property("placeholder") != empty:
+            self.setProperty("placeholder", empty)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+    def mousePressEvent(self, event):
+        self._on_click()
+        event.accept()
+
+
+class _Dot(QWidget):
+    """The gold dot that says 'this is what you hold'."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(14, BUTTON)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#D9A441"))
+        p.drawEllipse(QRectF(4, BUTTON / 2 - 3.5, 7, 7))
+
+
+class CapsuleWidget(QWidget):
+    """The pill itself: a shadow, a rounded body and a row of controls,
+    drawn at whatever size the capsule's animations have it at."""
+
+    def __init__(self, capsule: "Capsule", parent: QWidget):
+        super().__init__(parent)
+        self.setObjectName("capsule")
+        self.capsule = capsule
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setStyleSheet(_STYLE)
+        self.row: QWidget | None = None
+        self._press: QPoint | None = None
+        self._dragging = False
+
+    def set_row(self, row: QWidget):
+        if self.row is not None:
+            # off the pill at once, not when Qt gets round to deleting it,
+            # or for a moment there are two rows of buttons to find
+            self.row.hide()
+            self.row.setParent(None)
+            self.row.deleteLater()
+        self.row = row
+        row.setParent(self)
+        row.resize(row.sizeHint())
+        row.show()
+
+    def pill_rect(self) -> QRectF:
+        inset = SHADOW * self.capsule.openness
+        return QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+
+    def paintEvent(self, _event):
+        t = self.capsule.openness
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pill = self.pill_rect()
+        radius = pill.height() / 2
+        if t > 0.02:
+            # a soft shadow, as rings fading outward
+            for i in range(1, 6):
+                grow = i * 1.6 * t
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(0, 0, 0, int(26 * t / i)))
+                p.drawRoundedRect(pill.adjusted(-grow, -grow + 2,
+                                                grow, grow + 2),
+                                  radius + grow, radius + grow)
+        body = QColor(42, 43, 48, int(150 + 92 * t))
+        if t < 0.5:
+            # nearly closed it reads as a handle, light on the model
+            body = QColor(200, 201, 205, 160)
+        path = QPainterPath()
+        path.addRoundedRect(pill, radius, radius)
+        p.fillPath(path, body)
+        if t > 0.5:
+            p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+            p.drawPath(path)
+
+    # -- drag it to the other edge --
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._press = event.globalPosition().toPoint()
+            self._dragging = False
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._press is None:
+            return
+        at = event.globalPosition().toPoint()
+        if not self._dragging and abs(at.y() - self._press.y()) > DRAG_SLOP:
+            self._dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        if self._dragging:
+            pane = self.parentWidget()
+            y = pane.mapFromGlobal(at).y() - self.height() // 2
+            y = max(0, min(pane.height() - self.height(), y))
+            self.move(self.x(), y)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self._dragging:
+            pane = self.parentWidget()
+            middle = self.y() + self.height() / 2
+            self.unsetCursor()
+            self.capsule.set_edge("top" if middle < pane.height() / 2
+                                  else "bottom")
+        self._press = None
+        self._dragging = False
+        event.accept()
+
+
+class Capsule(QObject):
+    """The capsule's state and wiring, kept by the window. The widget it
+    draws with sits on the active pane and is remade if that pane goes."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window = window
+        self.shown = bool(window.cfg.get("capsule", "shown", default=True))
+        self.edge = window.cfg.get("capsule", "edge", default="bottom")
+        self._widget: CapsuleWidget | None = None
+        self._pane = None
+        self._key = None
+        self._view: cm.RunView | None = None
+        self._field: _Field | None = None
+        self._accept: QToolButton | None = None
+        self._overflow: list = []
+        self._held = cm.Held("nothing", 0)
+        self.openness = 1.0
+        self._width = 0.0           # the pill's full width, as it morphs
+        self._target_width = 0.0
+        self._content_height = BUTTON + 2 * PAD
+        self._held_down = False      # a button is down in the pane
+        self._press_at: QPoint | None = None
+
+        self._open_anim = QVariantAnimation(self)
+        self._open_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._open_anim.valueChanged.connect(self._set_openness)
+        self._morph = QVariantAnimation(self)
+        self._morph.setDuration(MORPH_MS)
+        self._morph.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._morph.valueChanged.connect(self._set_width)
+        self._settle = QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(SETTLE_MS)
+        self._settle.timeout.connect(self.settle_now)
+        self._pending = QTimer(self)
+        self._pending.setSingleShot(True)
+        self._pending.setInterval(0)
+        self._pending.timeout.connect(self.refresh_now)
+
+        window.selection.add_listener(self.refresh)
+        window.processor.add_listener(self.refresh)
+        window.command_line.input.textChanged.connect(self._typed)
+
+    # -- public --
+
+    @property
+    def widget(self) -> CapsuleWidget | None:
+        w = self._widget
+        return w if w is not None and shiboken6.isValid(w) else None
+
+    def refresh(self):
+        """Look again soon: selection and command changes come in bursts,
+        and one rebuild after the burst is all the capsule needs."""
+        self._pending.start()
+
+    def refresh_now(self):
+        self._pending.stop()
+        # Bare paper takes notes, dimensions and hatches, not the model's
+        # makers and verbs, so the capsule waits there until a command runs.
+        resting_on_paper = (not self.window.processor.busy
+                            and self.window.ctx.on_bare_paper())
+        if not self.shown or resting_on_paper:
+            if self.widget is not None:
+                self.widget.hide()
+            return
+        self._attach(self.window.active_viewport)
+        self._rebuild_if_changed()
+        self._place()
+        self.widget.show()
+        self.widget.raise_()
+
+    def set_shown(self, shown: bool):
+        self.shown = bool(shown)
+        self.window.cfg.set("capsule", "shown", self.shown)
+        self.refresh_now()
+
+    def set_edge(self, edge: str):
+        self.edge = edge
+        self.window.cfg.set("capsule", "edge", edge)
+        self._place()
+
+    def collapse(self):
+        """Down to a sliver while the view moves."""
+        self._settle.stop()
+        self._animate_openness(0.0, CLOSE_MS)
+
+    def settle_now(self):
+        """Back to full size: the view is at rest."""
+        self._settle.stop()
+        self._animate_openness(1.0, OPEN_MS)
+
+    def finish_animation(self):
+        """Jump every running animation to where it was going."""
+        for anim in (self._open_anim, self._morph):
+            if anim.state() == QVariantAnimation.State.Running:
+                end = anim.endValue()
+                anim.stop()
+                (self._set_openness if anim is self._open_anim
+                 else self._set_width)(end)
+
+    # -- the pane it sits on --
+
+    def _attach(self, pane):
+        widget = self.widget
+        if widget is not None and pane is self._pane:
+            return
+        if self._pane is not None and shiboken6.isValid(self._pane):
+            self._pane.removeEventFilter(self)
+            try:
+                self._pane.cameraMoved.disconnect(self._camera_moved)
+            except (RuntimeError, TypeError):
+                pass
+        self._pane = pane
+        if widget is None:
+            widget = CapsuleWidget(self, pane)
+            self._widget = widget
+            self._key = None              # a new widget has no row yet
+        else:
+            widget.setParent(pane)
+        pane.installEventFilter(self)
+        pane.cameraMoved.connect(self._camera_moved)
+        self._key = None                  # the room differs pane to pane
+
+    def eventFilter(self, obj, event):
+        if obj is not self._pane:
+            return False
+        kind = event.type()
+        if kind == QEvent.Type.Resize:
+            self.refresh()
+        elif kind == QEvent.Type.MouseButtonPress:
+            self._press_at = event.position().toPoint()
+        elif kind == QEvent.Type.MouseMove and self._press_at is not None:
+            moved = event.position().toPoint() - self._press_at
+            if (not self._held_down
+                    and moved.manhattanLength() > DRAG_SLOP):
+                self._held_down = True
+                self.collapse()
+        elif kind == QEvent.Type.MouseButtonRelease:
+            self._press_at = None
+            if self._held_down:
+                self._held_down = False
+                self._settle.start()
+        elif kind == QEvent.Type.Wheel:
+            self.collapse()
+            self._settle.start()
+        return False
+
+    def _camera_moved(self):
+        if self.openness > 0.0 or self._open_anim.state() == \
+                QVariantAnimation.State.Running:
+            self.collapse()
+        if not self._held_down:
+            self._settle.start()
+
+    # -- what it shows --
+
+    def _room(self) -> int:
+        pane = self._pane
+        return max(160, pane.width() - 2 * (GAP + SHADOW + PAD))
+
+    def _rebuild_if_changed(self):
+        view = cm.running_from(self.window.processor)
+        held = None if view is not None else cm.held_from(
+            self.window.selection)
+        key = (view, held, self._room())
+        if key == self._key:
+            return
+        self._key = key
+        self._view = view
+        if view is not None:
+            row = self._running_row(view)
+        else:
+            row = self._held_row(held)
+        self.widget.set_row(row)
+        size = row.sizeHint()
+        self._content_height = size.height() + 2 * PAD
+        target = size.width() + 2 * PAD
+        if self._width <= 0:
+            self._width = self._target_width = float(target)
+        elif target != self._target_width:
+            self._target_width = float(target)
+            self._morph.stop()
+            self._morph.setStartValue(float(self._width))
+            self._morph.setEndValue(float(target))
+            self._morph.start()
+
+    def _new_row(self):
+        row = QWidget()
+        row.setObjectName("capsuleRow")
+        row.setStyleSheet(_STYLE)
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        return row, layout
+
+    def _button(self, name, text="", tip="", on_click=None):
+        button = QToolButton()
+        button.setObjectName(name)
+        button.setText(text)
+        button.setToolTip(tip)
+        button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setAutoRaise(True)
+        if on_click is not None:
+            button.clicked.connect(lambda _=False: on_click())
+        return button
+
+    def _rule(self):
+        rule = QFrame()
+        rule.setObjectName("capsuleRule")
+        rule.setFixedSize(1, 18)
+        return rule
+
+    def _held_row(self, held: cm.Held) -> QWidget:
+        verbs = cm.verbs_for(held)
+        room = self._room()
+        while True:
+            row, layout = self._new_row()
+            self._fill_held(layout, held, verbs)
+            if row.sizeHint().width() <= room or not verbs:
+                break
+            row.setParent(None)
+            row.deleteLater()
+            verbs = verbs[:-1]
+        # what did not fit leads the ⋯ list
+        self._overflow = [v for v in cm.verbs_for(held) if v not in verbs]
+        self._held = held
+        return row
+
+    def _fill_held(self, layout, held, verbs):
+        plus = self._button("capsulePlus", "+",
+                            "Make something: every maker, by family")
+        plus.setAccessibleName("Make")
+        plus.clicked.connect(lambda _=False, b=plus: self._popup(
+            b, self._make_menu()))
+        layout.addWidget(plus)
+        if held.kind == "nothing":
+            layout.addWidget(self._rule())
+            for maker in verbs:
+                button = self._button(
+                    "capsuleMaker",
+                    tip=f"{maker.label}\n{_hint(maker.command)}",
+                    on_click=lambda c=maker.command: self._run(c))
+                button.setAccessibleName(maker.label)
+                icon = command_icon(maker.command)
+                if icon is not None:
+                    button.setIcon(icon)
+                    button.setIconSize(QSize(22, 22))
+                else:
+                    button.setText(maker.label[:2])
+                layout.addWidget(button)
+            return
+        layout.addWidget(self._rule())
+        layout.addWidget(_Dot())
+        label = QLabel(held.label)
+        label.setObjectName("capsuleHeld")
+        layout.addWidget(label)
+        for verb in verbs:
+            if verb.children:
+                button = self._button("capsuleVerb", verb.label + "  ▾",
+                                      f"{verb.label}: "
+                                      + ", ".join(c.label
+                                                  for c in verb.children))
+                button.setAccessibleName(verb.label)
+                button.clicked.connect(
+                    lambda _=False, v=verb, b=button: self._popup(
+                        b, self._fold_menu(v)))
+            else:
+                button = self._button("capsuleVerb", verb.label,
+                                      _hint(verb.command),
+                                      lambda c=verb.command: self._run(c))
+            layout.addWidget(button)
+        dropped = len(verbs) < len(cm.verbs_for(held))
+        if cm.more_for(held) or dropped:
+            layout.addWidget(self._rule())
+            more = self._button(
+                "capsuleMore", "⋯",
+                "Everything else that can take what you hold")
+            more.setAccessibleName("More")
+            more.clicked.connect(lambda _=False, b=more: self._popup(
+                b, self._more_menu(held)))
+            layout.addWidget(more)
+
+    def _running_row(self, view: cm.RunView) -> QWidget:
+        row, layout = self._new_row()
+        title = QLabel(view.title)
+        title.setObjectName("capsuleTitle")
+        layout.addWidget(title)
+        prompt_text = view.prompt
+        if view.picked:
+            prompt_text += f" · {view.picked} picked"
+        prompt = _Elided(prompt_text, PROMPT_MAX)
+        prompt.setObjectName("capsulePrompt")
+        if view.detail:
+            prompt.setToolTip(view.detail)
+        prompt.setSizePolicy(QSizePolicy.Policy.Preferred,
+                             QSizePolicy.Policy.Fixed)
+        layout.addWidget(prompt)
+        self._field = None
+        if view.field:
+            placeholder = view.placeholder or (
+                "click, or type" if view.field == "point" else "type")
+            self._field = _Field(placeholder, self.window.command_line.focus)
+            layout.addWidget(self._field)
+        for name, value in view.options:
+            chip = self._button(
+                "capsuleOption", f"{name}  {value}",
+                f"Click to change {name}",
+                lambda n=name: self.window._on_option_chip(n))
+            layout.addWidget(chip)
+        for word in view.answers:
+            chip = self._button(
+                "capsuleAnswer", word, f"Answer {word}",
+                lambda w=word: self.window._on_keyword_chip(w))
+            chip.setProperty("default", word == view.default_answer)
+            layout.addWidget(chip)
+        self._accept = self._button("capsuleAccept", view.accept or "OK",
+                                    "Enter", self._enter)
+        layout.addWidget(self._accept)
+        cancel = self._button("capsuleCancel", "×", "Cancel (Esc)",
+                              self._cancel)
+        cancel.setAccessibleName("Cancel")
+        layout.addWidget(cancel)
+        self._typed(self.window.command_line.input.text())
+        # the prompt gives up room first when the pane is narrow
+        spare = self._room() - row.sizeHint().width()
+        if spare < 0:
+            prompt.limit = max(48, prompt.sizeHint().width() + spare)
+            prompt.updateGeometry()
+        return row
+
+    def _typed(self, text: str):
+        """Mirror what is typed, and offer OK once there is something."""
+        if self._view is None or self.widget is None:
+            return
+        typed = text.strip()
+        if self._field is not None and shiboken6.isValid(self._field):
+            self._field.show_typed(typed)
+        if self._accept is not None and shiboken6.isValid(self._accept):
+            label = self._view.accept or ("OK" if typed else "")
+            self._accept.setText(label or "OK")
+            self._accept.setVisible(bool(label))
+            row = self.widget.row
+            if row is not None:
+                row.resize(row.sizeHint())
+                self._resize_to(row.sizeHint().width() + 2 * PAD)
+
+    # -- menus --
+
+    def _make_menu(self) -> QMenu:
+        menu = QMenu(self.widget)
+        for family, makers in cm.more_for(cm.Held("nothing", 0)):
+            menu.addSection(family)
+            for maker in makers:
+                action = menu.addAction(maker.label,
+                                        lambda c=maker.command: self._run(c))
+                icon = command_icon(maker.command)
+                if icon is not None:
+                    action.setIcon(icon)
+        self._palette_entry(menu)
+        return menu
+
+    def _more_menu(self, held) -> QMenu:
+        """What did not fit on the row, then a line per family that opens
+        its own list. Every command in one list ran to sixty lines for a
+        solid: the strip again, turned on its side."""
+        menu = QMenu(self.widget)
+        for verb in self._overflow:
+            if verb.children:
+                menu.addMenu(self._fold_menu(verb, menu))
+                continue
+            action = menu.addAction(verb.label,
+                                    lambda c=verb.command: self._run(c))
+            action.setToolTip(_hint(verb.command))
+        if self._overflow:
+            menu.addSeparator()
+        for family, verbs in cm.more_for(held):
+            sub = menu.addMenu(family)
+            for verb in verbs:
+                action = sub.addAction(verb.label,
+                                       lambda c=verb.command: self._run(c))
+                action.setToolTip(_hint(verb.command))
+            sub.setToolTipsVisible(True)
+        menu.setToolTipsVisible(True)
+        self._palette_entry(menu)
+        return menu
+
+    def _fold_menu(self, verb, parent=None) -> QMenu:
+        menu = QMenu(verb.label, parent or self.widget)
+        menu.setToolTipsVisible(True)
+        for one in verb.children:
+            action = menu.addAction(one.label,
+                                    lambda c=one.command: self._run(c))
+            action.setToolTip(_hint(one.command))
+        return menu
+
+    def _palette_entry(self, menu):
+        menu.addSeparator()
+        action = menu.addAction("Command palette…",
+                                self.window._show_palette)
+        action.setShortcut("Ctrl+Shift+P")
+
+    def _popup(self, button, menu):
+        """Open `menu` off `button`, away from the edge the capsule is on."""
+        size = menu.sizeHint()
+        if self.edge == "top":
+            at = button.mapToGlobal(QPoint(0, button.height() + 6))
+        else:
+            at = button.mapToGlobal(QPoint(0, -size.height() - 6))
+        menu.popup(at)
+
+    # -- doing --
+
+    def _run(self, command: str):
+        self.window.command_line.run_command(command)
+        self.window.command_line.focus()
+
+    def _enter(self):
+        self.window.command_line.submit_input()
+        self.window.command_line.focus()
+
+    def _cancel(self):
+        self.window.command_line.input.clear()
+        self.window._cancel()
+        self.window.command_line.focus()
+
+    # -- size and place --
+
+    def _animate_openness(self, target: float, ms: int):
+        if self._open_anim.state() == QVariantAnimation.State.Running:
+            if self._open_anim.endValue() == target:
+                return
+            self._open_anim.stop()
+        if abs(self.openness - target) < 1e-3:
+            return
+        self._open_anim.setDuration(ms)
+        self._open_anim.setStartValue(float(self.openness))
+        self._open_anim.setEndValue(float(target))
+        self._open_anim.start()
+
+    def _set_openness(self, value):
+        self.openness = float(value)
+        self._place()
+
+    def _set_width(self, value):
+        self._width = float(value)
+        self._place()
+
+    def _resize_to(self, width: int):
+        if width != self._target_width:
+            self._target_width = float(width)
+            self._morph.stop()
+            self._morph.setStartValue(float(self._width))
+            self._morph.setEndValue(float(width))
+            self._morph.start()
+
+    def _place(self):
+        widget, pane = self.widget, self._pane
+        if widget is None or pane is None or not shiboken6.isValid(pane):
+            return
+        t = self.openness
+        pill_w = SLIVER.width() + (self._width - SLIVER.width()) * t
+        pill_h = (SLIVER.height()
+                  + (self._content_height - SLIVER.height()) * t)
+        margin = SHADOW * t
+        w = round(pill_w + 2 * margin)
+        h = round(pill_h + 2 * margin)
+        x = round((pane.width() - w) / 2)
+        if self.edge == "top":
+            y = round(GAP - margin)
+        else:
+            y = round(pane.height() - GAP - pill_h - margin)
+        widget.setGeometry(x, y, w, h)
+        row = widget.row
+        if row is not None:
+            row.setVisible(t > 0.75)
+            size = row.sizeHint()
+            row.resize(size)
+            row.move(round((w - size.width()) / 2),
+                     round((h - size.height()) / 2))
+        widget.update()
