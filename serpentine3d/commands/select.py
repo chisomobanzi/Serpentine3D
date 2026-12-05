@@ -9,8 +9,10 @@ def _select_kind(ctx, kind: str, label: str):
     ctx.echo(f"Selected {len(ids)} {label}.")
 
 
-@command("selcrv", aliases=("selcurves",), mutates=False)
+@command("selcrv", aliases=("selcurves",), label="Select curves",
+         mutates=False)
 def cmd_selcrv(ctx):
+    """Select every curve."""
     _select_kind(ctx, "curve", "curve(s)")
     yield from ()
 
@@ -41,52 +43,65 @@ def _select_curves(ctx, *, closed: bool):
     ctx.echo(f"Selected {len(ids)} {label}.")
 
 
-@command("selclosedcrv", aliases=("selclosedcurves",), mutates=False)
+@command("selclosedcrv", aliases=("selclosedcurves",),
+         label="Select closed curves", mutates=False)
 def cmd_selclosedcrv(ctx):
     """Select every closed curve."""
     _select_curves(ctx, closed=True)
     yield from ()
 
 
-@command("selopencrv", aliases=("selopencurves",), mutates=False)
+@command("selopencrv", aliases=("selopencurves",),
+         label="Select open curves", mutates=False)
 def cmd_selopencrv(ctx):
     """Select every open curve."""
     _select_curves(ctx, closed=False)
     yield from ()
 
 
-@command("selhatch", aliases=("selhatches",), mutates=False)
+@command("selhatch", aliases=("selhatches",), label="Select hatches",
+         mutates=False)
 def cmd_selhatch(ctx):
+    """Select every hatch."""
     _select_kind(ctx, "hatch", "hatch(es)")
     yield from ()
 
 
-@command("selsrf", aliases=("selsurfaces",), mutates=False)
+@command("selsrf", aliases=("selsurfaces",), label="Select surfaces",
+         mutates=False)
 def cmd_selsrf(ctx):
+    """Select every surface."""
     _select_kind(ctx, "surface", "surface(s)")
     yield from ()
 
 
-@command("selpt", aliases=("selpoints",), mutates=False)
+@command("selpt", aliases=("selpoints",), label="Select points",
+         mutates=False)
 def cmd_selpt(ctx):
+    """Select every point."""
     _select_kind(ctx, "point", "point(s)")
     yield from ()
 
 
-@command("selsolid", aliases=("selsolids",), mutates=False)
+@command("selsolid", aliases=("selsolids",), label="Select solids",
+         mutates=False)
 def cmd_selsolid(ctx):
+    """Select every solid."""
     _select_kind(ctx, "solid", "solid(s)")
     yield from ()
 
 
-@command("selpointcloud", aliases=("selpc", "selpointclouds"), mutates=False)
+@command("selpointcloud", aliases=("selpc", "selpointclouds"),
+         label="Select point clouds", mutates=False)
 def cmd_selpointcloud(ctx):
+    """Select every point cloud."""
     _select_kind(ctx, "pointcloud", "point cloud(s)")
     yield from ()
 
 
-@command("sellayer", mutates=False)
+@command("sellayer", label="Select by layer", mutates=False)
 def cmd_sellayer(ctx):
+    """Select every object on the layer you name."""
     name = yield TextReq("Layer name")
     layer = ctx.scene.layers.find_by_name(name)
     if layer is None:
@@ -98,7 +113,7 @@ def cmd_sellayer(ctx):
     ctx.echo(f"Selected {len(ids)} object(s) on '{layer.name}'.")
 
 
-@command("selname", mutates=False)
+@command("selname", label="Select by name", mutates=False)
 def cmd_selname(ctx):
     """Select objects whose name contains the given text."""
     text = yield TextReq("Name contains")
@@ -114,7 +129,7 @@ def _color_key(rgb: tuple[float, float, float]) -> tuple[int, int, int]:
     return tuple(round(float(c) * 255) for c in rgb[:3])
 
 
-@command("selcolor", mutates=False)
+@command("selcolor", label="Select by colour", mutates=False)
 def cmd_selcolor(ctx):
     """Select objects with the same display colour as the picked object(s)."""
     objs = yield SelectReq("Select objects to match colour")
@@ -127,8 +142,9 @@ def cmd_selcolor(ctx):
     ctx.echo(f"Selected {len(ids)} object(s) matching colour.")
 
 
-@command("sellast", mutates=False)
+@command("sellast", label="Select last", mutates=False)
 def cmd_sellast(ctx):
+    """Select the object added to the model most recently."""
     objs = ctx.scene.all()
     if objs:
         ctx.selection.set([objs[-1].id])
@@ -140,6 +156,7 @@ def cmd_sellast(ctx):
 
 @command("invert", aliases=("selinv",), mutates=False)
 def cmd_invert(ctx):
+    """Select everything that is not selected, and deselect the rest."""
     current = set(ctx.selection.ids)
     ids = [o.id for o in ctx.scene.selectable_objects()
            if o.id not in current]
@@ -150,6 +167,7 @@ def cmd_invert(ctx):
 
 @command("isolate")
 def cmd_isolate(ctx):
+    """Hide everything except the objects you pick, until Unisolate."""
     from ..core import clipping
     objs = yield SelectReq("Select objects to isolate")
     keep = {o.id for o in objs}
@@ -169,6 +187,7 @@ def cmd_isolate(ctx):
 
 @command("unisolate")
 def cmd_unisolate(ctx):
+    """Show again everything that Isolate hid."""
     # what was picked among the isolated stays picked, as `show` leaves it
     ctx.keep_selection()
     hidden = getattr(ctx, "_isolated", [])
@@ -179,7 +198,8 @@ def cmd_unisolate(ctx):
     yield from ()
 
 
-@command("selfilter", aliases=("selectionfilter",), mutates=False)
+@command("selfilter", aliases=("selectionfilter",),
+         label="Selection filter", mutates=False)
 def cmd_selfilter(ctx):
     """Restrict viewport picking to one kind of object (Off = anything).
     'selfiltertoggle' (F6-style) pauses/resumes without forgetting."""
@@ -202,7 +222,8 @@ def cmd_selfilter(ctx):
         ctx.window._update_status()
 
 
-@command("selfiltertoggle", aliases=("sft",), mutates=False)
+@command("selfiltertoggle", aliases=("sft",),
+         label="Toggle selection filter", mutates=False)
 def cmd_selfiltertoggle(ctx):
     """Pause/resume the selection filter without changing its kind."""
     sel = ctx.selection
@@ -218,7 +239,7 @@ def cmd_selfiltertoggle(ctx):
     yield from ()
 
 
-@command("seldup", mutates=False)
+@command("seldup", label="Select duplicates", mutates=False)
 def cmd_seldup(ctx):
     """Select later duplicates of identical, identically-placed objects."""
     from ..core import geometry as g
@@ -250,7 +271,7 @@ def cmd_seldup(ctx):
     yield from ()
 
 
-@command("selprev", mutates=False)
+@command("selprev", label="Select previous", mutates=False)
 def cmd_selprev(ctx):
     """Restore the previous selection."""
     prev = [i for i in ctx.selection.previous_ids

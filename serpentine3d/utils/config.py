@@ -114,6 +114,10 @@ DEFAULTS = {
         "mode": "auto",
         "edge": "bottom",
     },
+    # The Library's pinned tools, by command name, in the order pinned.
+    "library": {
+        "pinned": [],
+    },
     "display": {
         "grid_extent": 100,
         "grid_major": 10,

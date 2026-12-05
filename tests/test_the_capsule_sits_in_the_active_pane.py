@@ -180,7 +180,7 @@ def test_more_is_a_short_menu_of_families(windows):
     assert families[:2] == ["Surfaces and solids", "Transform"]
     transform, = [a.menu() for a in top if a.text() == "Transform"]
     assert "Mirror" in [a.text() for a in transform.actions()]
-    assert top[-1].text() == "Command palette…"
+    assert top[-1].text() == "Library…"
 
 
 def test_on_a_sheet_it_steps_aside_until_a_command_runs(windows):

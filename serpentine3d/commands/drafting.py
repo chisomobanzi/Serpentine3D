@@ -52,6 +52,7 @@ def _entered_or_only_detail(ctx):
 
 @command("layout")
 def cmd_layout(ctx):
+    """Create, rename, duplicate or delete sheets, or list them."""
     action = yield OptionReq(
         "Layout", options=["New", "Rename", "Delete", "Duplicate", "List"],
         default="New")
@@ -169,6 +170,7 @@ def _fit_pending_detail(detail, bounds):
 
 @command("detail", space="paper")
 def cmd_detail(ctx):
+    """Place a detail on the sheet: a framed view of the model at a scale."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Switch to a layout first (create one with 'layout').")
@@ -253,8 +255,9 @@ def cmd_detail(ctx):
              f"({w:g}x{h:g}mm). Edit it in Properties or double-click to enter.")
 
 
-@command("detailscale")
+@command("detailscale", label="Detail scale")
 def cmd_detailscale(ctx):
+    """Set the scale of the detail you are in, such as 1:20."""
     lay, detail = _entered_or_only_detail(ctx)
     if detail is None:
         ctx.echo("Enter a detail first (double-click it).")
@@ -276,8 +279,9 @@ def cmd_detailscale(ctx):
     ctx.echo(f"Detail scale set to {detail.scale_text(units)}.")
 
 
-@command("detailmode")
+@command("detailmode", label="Detail display mode")
 def cmd_detailmode(ctx):
+    """Choose how a detail draws: technical, hidden, wireframe or shaded."""
     lay, detail = _entered_or_only_detail(ctx)
     if detail is None:
         ctx.echo("Enter a detail first (double-click it).")
@@ -294,7 +298,7 @@ def cmd_detailmode(ctx):
              "(technical = hidden lines removed, hidden = dashed).")
 
 
-@command("detaillock")
+@command("detaillock", label="Lock detail")
 def cmd_detaillock(ctx):
     """Lock or unlock a detail's view and scale; its frame still moves."""
     lay, detail = _entered_or_only_detail(ctx)
@@ -307,8 +311,9 @@ def cmd_detaillock(ctx):
     yield from ()
 
 
-@command("detailborder")
+@command("detailborder", label="Detail border")
 def cmd_detailborder(ctx):
+    """Show or hide the border around the detail you are in."""
     lay, detail = _entered_or_only_detail(ctx)
     if detail is None:
         ctx.echo("Enter a detail first (double-click it).")
@@ -319,8 +324,9 @@ def cmd_detailborder(ctx):
     yield from ()
 
 
-@command("detaildelete")
+@command("detaildelete", label="Delete detail")
 def cmd_detaildelete(ctx):
+    """Remove the detail you are in from its sheet."""
     lay, detail = _entered_or_only_detail(ctx)
     if detail is None:
         ctx.echo("Enter the detail to delete first (double-click it).")
@@ -334,8 +340,9 @@ def cmd_detaildelete(ctx):
 
 # ------------------------------------------------------------------- make2d
 
-@command("make2d")
+@command("make2d", label="Make2D")
 def cmd_make2d(ctx):
+    """Project objects as this view sees them into flat 2D curves."""
     objs = yield SelectReq(
         "Select objects to project (Enter = all visible)", min_count=0)
     if not objs:
@@ -386,7 +393,8 @@ def cmd_make2d(ctx):
              "individual curves.")
 
 
-@command("printsheets", aliases=("print", "plot"), mutates=False)
+@command("printsheets", aliases=("print", "plot"), label="Print sheets",
+         mutates=False)
 def cmd_printsheets(ctx):
     """Print sheets, or save them as one PDF, choosing them from the set.
 
@@ -401,8 +409,9 @@ def cmd_printsheets(ctx):
     yield  # pragma: no cover
 
 
-@command("exportpdf", aliases=("pdf",), mutates=False)
+@command("exportpdf", aliases=("pdf",), label="Export PDF", mutates=False)
 def cmd_exportpdf(ctx):
+    """Save the current sheet, or every sheet, as a PDF file."""
     lay = _active_layout(ctx)
     if lay is None:
         if not ctx.scene.layouts:
@@ -479,8 +488,9 @@ def place_note(ctx, lay):
 # "paper" for the same reason as hatch: on a sheet a point is millimetres
 # of paper, in the model it is the model's.
 @command("dim", aliases=("dimension", "dimlinear", "dimaligned"),
-         space="paper")
+         label="Dimension", space="paper")
 def cmd_dim(ctx):
+    """Dimension the length between two points, on a sheet or in the model."""
     lay = _active_layout(ctx)
     if lay is None:
         yield from _dim_in_the_model(ctx)
@@ -615,6 +625,7 @@ def _nice(value: float) -> float:
 
 @command("leader", space="paper")
 def cmd_leader(ctx):
+    """Draw an arrow and a note pointing at something on a sheet."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Leaders go on layouts — switch to one first.")
@@ -675,8 +686,10 @@ def _layer_pattern(ctx) -> str:
 # placing the hatch's corner there.
 @command("hatch", space="paper")
 def cmd_hatch(ctx):
-    """Fill a region with a pattern: on a sheet, as it always was, and in
-    the model as an object of its own (#33)."""
+    """Fill a region with a pattern, on a sheet or in the model.
+
+    On a sheet it is drawn with the sheet, as it always was; in the model
+    it is an object of its own (#33)."""
     lay = _active_layout(ctx)
     if lay is None:
         yield from _hatch_in_the_model(ctx)
@@ -969,7 +982,8 @@ def _regions_to_fill(ctx, curves):
     return [regions[i] for i in kept]
 
 
-@command("hatchpatterns", aliases=("loadpat", "loadhatchpatterns"))
+@command("hatchpatterns", aliases=("loadpat", "loadhatchpatterns"),
+         label="Hatch patterns")
 def cmd_hatchpatterns(ctx):
     """Hatch patterns from .pat files (#92): Load installs the patterns in
     one, Delete takes one off again. The app's own are always there.
@@ -1085,8 +1099,10 @@ def _dim_scale_at(lay, x, y):
     return detail.scale_denom, False
 
 
-@command("dimradius", aliases=("dimr",), space="paper")
+@command("dimradius", aliases=("dimr",), label="Radius dimension",
+         space="paper")
 def cmd_dimradius(ctx):
+    """Dimension the radius of a circle or arc on a sheet."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Dimensions go on layouts — switch to one first.")
@@ -1103,8 +1119,10 @@ def cmd_dimradius(ctx):
     ctx.echo("Radius dimension placed.")
 
 
-@command("dimdiameter", aliases=("dimdia",), space="paper")
+@command("dimdiameter", aliases=("dimdia",), label="Diameter dimension",
+         space="paper")
 def cmd_dimdiameter(ctx):
+    """Dimension the diameter of a circle or arc on a sheet."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Dimensions go on layouts — switch to one first.")
@@ -1121,8 +1139,10 @@ def cmd_dimdiameter(ctx):
     ctx.echo("Diameter dimension placed.")
 
 
-@command("dimangle", aliases=("dimangular",), space="paper")
+@command("dimangle", aliases=("dimangular",), label="Angle dimension",
+         space="paper")
 def cmd_dimangle(ctx):
+    """Dimension the angle between two directions from a corner on a sheet."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Dimensions go on layouts — switch to one first.")
@@ -1138,8 +1158,9 @@ def cmd_dimangle(ctx):
     ctx.echo("Angular dimension placed.")
 
 
-@command("titleblock")
+@command("titleblock", label="Title block")
 def cmd_titleblock(ctx):
+    """Add a title block to the sheet with its project, title and author."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Title blocks go on layouts — switch to one first.")
@@ -1158,8 +1179,9 @@ def cmd_titleblock(ctx):
              "fill automatically).")
 
 
-@command("scalebar", space="paper")
+@command("scalebar", label="Scale bar", space="paper")
 def cmd_scalebar(ctx):
+    """Place a scale bar on a sheet, at the scale of the detail under it."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Scale bars go on layouts — switch to one first.")
@@ -1175,8 +1197,9 @@ def cmd_scalebar(ctx):
     ctx.echo(f"Scale bar placed ({format_scale(denom, units)}).")
 
 
-@command("detailsection")
+@command("detailsection", label="Detail section")
 def cmd_detailsection(ctx):
+    """Cut the model in a detail with a section plane, hatching the cut."""
     lay, detail = _entered_or_only_detail(ctx)
     if detail is None:
         ctx.echo("Enter a detail first (double-click it).")
@@ -1205,7 +1228,7 @@ def cmd_detailsection(ctx):
              "is removed, cut faces hatched.")
 
 
-@command("exportdxf", mutates=False)
+@command("exportdxf", label="Export DXF", mutates=False)
 def cmd_exportdxf(ctx):
     """Export the active layout sheet (or the model) to DXF."""
     import os
@@ -1228,8 +1251,9 @@ def cmd_exportdxf(ctx):
         ctx.echo(f"Exported model to {path}.")
 
 
-@command("exportsvg", mutates=False)
+@command("exportsvg", label="Export SVG", mutates=False)
 def cmd_exportsvg(ctx):
+    """Save the current sheet as an SVG file."""
     lay = _active_layout(ctx)
     if lay is None:
         ctx.echo("Switch to a layout to export it as SVG.")
@@ -1321,7 +1345,7 @@ def _layout_view(ctx):
     return win.viewport.layout_view if win is not None else None
 
 
-@command("dimstyle", aliases=("textstyle",))
+@command("dimstyle", aliases=("textstyle",), label="Annotation style")
 def cmd_dimstyle(ctx):
     """Create or edit a named annotation style (text height, arrows)."""
     from ..core.layout import DEFAULT_STYLES
@@ -1342,7 +1366,8 @@ def cmd_dimstyle(ctx):
              "set it on existing annotations with 'annotedit'.")
 
 
-@command("annotedit", aliases=("editnote", "edittext"), space="paper")
+@command("annotedit", aliases=("editnote", "edittext"),
+         label="Edit annotation", space="paper")
 def cmd_annotedit(ctx):
     """Edit the annotation nearest a picked point (text, style)."""
     lay = _active_layout(ctx)
@@ -1394,7 +1419,7 @@ def cmd_annotedit(ctx):
     ctx.echo("Annotation updated.")
 
 
-@command("sheetindex", space="paper")
+@command("sheetindex", label="Sheet index", space="paper")
 def cmd_sheetindex(ctx):
     """Place an index of all sheets as a note on the current layout."""
     lay = _active_layout(ctx)

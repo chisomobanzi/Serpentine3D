@@ -802,9 +802,21 @@ class MainWindow(QMainWindow):
         vp.popupRequested.connect(self._show_mmb_popup)
         vp.chordActivated.connect(self.run_command)
 
-    def _show_palette(self):
-        from .ui.palette import CommandPalette
-        CommandPalette.popup(self, self.command_line.run_command)
+    def _show_library(self, section=None):
+        """The Library over the window, opening on `section` or on what the
+        selection holds (see ui/library.py)."""
+        from .ui import capsule_model
+        from .ui.library import Library
+        old = getattr(self, "_library", None)
+        if old is not None:
+            old.close()
+            old.deleteLater()
+        self._library = Library(
+            self, self.command_line.run_command,
+            held=capsule_model.held_from(self.selection),
+            recent=self.command_line.recent_commands(), cfg=self.cfg,
+            section=section)
+        self._library.open_over(self)
 
     def _show_mmb_popup(self):
         from PySide6.QtGui import QCursor
@@ -850,7 +862,7 @@ class MainWindow(QMainWindow):
             if name not in recent:
                 menu.addAction(name, lambda n=name: run(n))
         menu.addSeparator()
-        menu.addAction("Command palette…", self._show_palette)
+        menu.addAction("Library…", self._show_library)
         return menu
 
     def flash_objects(self, ids):
@@ -1187,8 +1199,10 @@ class MainWindow(QMainWindow):
                      lambda: self.run_command("gridsnap"), binding="gridsnap")
 
         m_tools = mb.addMenu("&Tools")
-        self._action(m_tools, "Command Palette...", "Ctrl+Shift+P",
-                     self._show_palette)
+        # still bound as "commandpalette", so a shortcut someone changed
+        # keeps working for what replaced the palette
+        self._action(m_tools, "Library...", "Ctrl+Shift+P",
+                     self._show_library)
         self._action(m_tools, "Script Editor", "Ctrl+`",
                      self._toggle_console)
         self._action(m_tools, "Settings...", "Ctrl+,", self._show_settings)

@@ -321,6 +321,7 @@ def _move_on_paper(ctx, lv):
 @command("move", aliases=("m",), space="any",
          per_run_options=("Vertical",))
 def cmd_move(ctx):
+    """Move objects from one point to another."""
     lv = ctx.sheet_view()
     if lv is not None:
         yield from _move_on_paper(ctx, lv)
@@ -388,6 +389,7 @@ def _copy_on_paper(ctx, lv):
 @command("copy", aliases=("co", "cp"), space="any",
          per_run_options=("Vertical",))
 def cmd_copy(ctx):
+    """Copy objects from one point to as many others as you click."""
     lv = ctx.sheet_view()
     if lv is not None:
         yield from _copy_on_paper(ctx, lv)
@@ -435,8 +437,10 @@ def cmd_copy(ctx):
 @command("rotate", aliases=("ro",), space="any",
          per_run_options=("Copy",))
 def cmd_rotate(ctx):
-    """Rotate around the CPlane normal: type an angle, or pick a
-    reference direction and drag it to its new heading (live preview)."""
+    """Rotate objects around the CPlane normal.
+
+    Type an angle, or pick a reference direction and drag it to its new
+    heading (live preview)."""
     import math
 
     import numpy as np
@@ -572,8 +576,10 @@ def _scale_on_paper(ctx, lv, one_way: bool):
 @command("scale", aliases=("sc",), space="any",
          per_run_options=("Copy",))
 def cmd_scale(ctx):
-    """Scale about a base point: type a factor, or grab a reference
-    point and drag it to its new position (live preview)."""
+    """Scale about a base point, by a factor or by dragging a reference.
+
+    Type a factor, or grab a reference point and drag it to its new
+    position (live preview)."""
     import math
     lv = ctx.sheet_view()
     if lv is not None:
@@ -618,11 +624,12 @@ def cmd_scale(ctx):
         copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
-@command("scalenu", per_run_options=("Copy",))
+@command("scalenu", per_run_options=("Copy",), label="Scale non-uniform")
 def cmd_scale_nu(ctx):
-    """Scale by a different amount along each axis: type the three
-    factors, or grab a reference point and drag it to where it should end
-    up (live preview either way)."""
+    """Scale by a different amount along each axis.
+
+    Type the three factors, or grab a reference point and drag it to where
+    it should end up (live preview either way)."""
     copy_choices = _copy_choices(ctx)
     held, objs = yield from _what_to_transform(
         ctx, "Select objects to scale (non-uniform)", choices=copy_choices)
@@ -721,6 +728,7 @@ def _mirror_on_paper(ctx, lv):
 @command("mirror", aliases=("mi",), space="any",
          per_run_options=("Copy",))
 def cmd_mirror(ctx):
+    """Mirror objects across a line you draw, as a copy or in place."""
     lv = ctx.sheet_view()
     if lv is not None:
         yield from _mirror_on_paper(ctx, lv)
@@ -755,8 +763,9 @@ def cmd_mirror(ctx):
         copy=(ctx.opt("Copy", "Yes") == "Yes"))
 
 
-@command("arraypolar")
+@command("arraypolar", label="Polar array")
 def cmd_array_polar(ctx):
+    """Copy objects round a centre point, evenly spaced over an angle."""
     objs = yield SelectReq("Select objects to array")
     center = yield PointReq("Center of polar array")
     # the ring lies on the plane you are working on, so an array laid out in
@@ -785,8 +794,9 @@ def cmd_array_polar(ctx):
     ctx.echo(f"Created {n} arrayed object(s) around {center}.")
 
 
-@command("arraypath", aliases=("arraycrv",))
+@command("arraypath", aliases=("arraycrv",), label="Array along curve")
 def cmd_array_path(ctx):
+    """Space copies of objects evenly along a curve."""
     objs = yield SelectReq("Select objects to array")
     paths = yield SelectReq("Select path curve", kinds=("curve",),
                             max_count=1, allow_preselected=False)
@@ -871,6 +881,7 @@ def _yaw_between(t0, t1, up):
 
 @command("array")
 def cmd_array(ctx):
+    """Copy objects into a grid of rows and columns."""
     objs = yield SelectReq("Select objects to array")
     nx = yield IntReq("Count X", default=2, minimum=1)
     ny = yield IntReq("Count Y", default=1, minimum=1)
@@ -992,8 +1003,9 @@ def _place(ctx, objs, matrix, copy: bool):
 
 @command("orient", aliases=("o2",), per_run_options=("Copy",))
 def cmd_orient(ctx):
-    """Remap objects from two reference points to two target points
-    (rotation + translation, Scale=Yes matches the point spacing)."""
+    """Remap objects from two reference points to two target points.
+
+    Rotation plus translation. Scale=Yes also matches the point spacing."""
     import math
 
     import numpy as np
@@ -1030,7 +1042,8 @@ def cmd_orient(ctx):
                 else "."))
 
 
-@command("orient3pt", aliases=("o3",), per_run_options=("Copy",))
+@command("orient3pt", aliases=("o3",), per_run_options=("Copy",),
+         label="Orient 3 points")
 def cmd_orient3pt(ctx):
     """Remap objects from three reference points to three target points
     (full 3D reorientation)."""
@@ -1073,11 +1086,13 @@ def cmd_orient3pt(ctx):
     ctx.echo(f"{verb} {len(made)} object(s) onto the target frame.")
 
 
-@command("rotate3d", aliases=("ro3",), per_run_options=("Copy",))
+@command("rotate3d", aliases=("ro3",), per_run_options=("Copy",),
+         label="Rotate 3D")
 def cmd_rotate3d(ctx):
-    """Rotate around an arbitrary axis picked as two points: type an
-    angle, or point at a reference direction and swing it round to where
-    it should end up (live preview)."""
+    """Rotate objects around any axis you pick as two points.
+
+    Type an angle, or point at a reference direction and swing it round to
+    where it should end up (live preview)."""
     import math
 
     import numpy as np
@@ -1138,10 +1153,11 @@ def cmd_rotate3d(ctx):
         copy=(ctx.opt("Copy", "No") == "Yes"))
 
 
-@command("setpt", aliases=("setpoints",))
+@command("setpt", aliases=("setpoints",), label="Set points")
 def cmd_setpt(ctx):
-    """Force chosen coordinates of every control point to one value —
-    the classic way to flatten walls onto a level (Z) or line things
+    """Force chosen coordinates of every control point to one value.
+
+    It is the classic way to flatten walls onto a level (Z) or line things
     up on an axis."""
     held = {kind: parts for kind, parts in ctx.held_parts().items()
             if kind in ("segment", "face", "edge")}
@@ -1183,7 +1199,7 @@ def cmd_setpt(ctx):
     ctx.echo(f"Set {tags} on {n} object(s).")
 
 
-@command("projecttocplane", aliases=("flatten",))
+@command("projecttocplane", aliases=("flatten",), label="Project to CPlane")
 def cmd_projecttocplane(ctx):
     """Flatten curves/surfaces/points onto the construction plane."""
     objs = yield SelectReq("Select objects to flatten",
@@ -1201,11 +1217,13 @@ def cmd_projecttocplane(ctx):
     ctx.echo(f"Flattened {n} object(s) onto the CPlane.")
 
 
-@command("scale1d", space="any", per_run_options=("Copy",))
+@command("scale1d", space="any", per_run_options=("Copy",), label="Scale 1D")
 def cmd_scale1d(ctx):
-    """Stretch along one direction only: type a factor and it stretches
-    the way the cursor is pointing, or set the axis with a reference point
-    and drag that to where it should end up."""
+    """Stretch objects along one direction only.
+
+    Type a factor and it stretches the way the cursor is pointing, or set
+    the axis with a reference point and drag that to where it should end
+    up."""
     import math
     lv = ctx.sheet_view()
     if lv is not None:
@@ -1268,7 +1286,7 @@ def cmd_scale1d(ctx):
     _stretch(axis, factor)
 
 
-@command("scale2d", space="any", per_run_options=("Copy",))
+@command("scale2d", space="any", per_run_options=("Copy",), label="Scale 2D")
 def cmd_scale2d(ctx):
     """Scale in the CPlane only (thickness along the CPlane normal is
     kept)."""

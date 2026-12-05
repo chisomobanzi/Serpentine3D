@@ -476,18 +476,6 @@ def test_scale2d_command(env):
     assert mx[2] == pytest.approx(10, abs=1e-5)
 
 
-def test_fuzzy_score_ranking():
-    from serpentine3d.ui.palette import fuzzy_score
-    assert fuzzy_score("", "line") == 0
-    assert fuzzy_score("xyz", "line") is None
-    exact = fuzzy_score("line", "line")
-    sub = fuzzy_score("lin", "polyline")
-    assert exact is not None and sub is not None
-    assert exact > sub
-    # word-start bonus: 'ze' should hit zoomextents strongly
-    assert fuzzy_score("ze", "zoomextents") > fuzzy_score("ze", "size")
-
-
 def test_extendsrf_command(env):
     scene, sel, hist, ctx, proc = env
     sheet = scene.add(g.extrude(g.make_line((0, 0, 0), (10, 0, 0)),

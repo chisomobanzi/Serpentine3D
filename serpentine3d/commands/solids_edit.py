@@ -85,7 +85,7 @@ def _subobject_edge_map(ctx):
     return out
 
 
-@command("filletedge", aliases=("fe",))
+@command("filletedge", aliases=("fe",), label="Fillet edges")
 def cmd_filletedge(ctx, objs=None):
     """Fillet edges. Ctrl+Shift-click edges first to fillet only those;
     otherwise fillets every edge of the selected solids."""
@@ -183,8 +183,9 @@ def cmd_filletedge(ctx, objs=None):
         ctx.echo(f"Filleted all edges of {done} object(s) at r={radius:g}.")
 
 
-@command("chamferedge", aliases=("che",))
+@command("chamferedge", aliases=("che",), label="Chamfer edges")
 def cmd_chamferedge(ctx, objs=None):
+    """Bevel Ctrl+Shift-picked edges, or every edge of the selected solids."""
     picked = _subobject_edge_map(ctx)
     if picked:
         chosen = [ctx.scene.get(oid) for oid in picked]
@@ -237,6 +238,7 @@ def cmd_chamferedge(ctx, objs=None):
 
 @command("cap")
 def cmd_cap(ctx):
+    """Close planar holes in surfaces, making solids where it can."""
     objs = yield SelectReq("Select open surfaces to cap",
                            kinds=("surface", "solid", "compound"))
     done = 0
@@ -256,6 +258,7 @@ def cmd_cap(ctx):
 
 @command("intersect", aliases=("int",))
 def cmd_intersect(ctx):
+    """Make curves where two surfaces or solids cross."""
     a = yield SelectReq("Select first object", kinds=("surface", "solid"),
                         max_count=1)
     b = yield SelectReq("Select second object", kinds=("surface", "solid"),
@@ -268,6 +271,7 @@ def cmd_intersect(ctx):
 
 @command("contour")
 def cmd_contour(ctx):
+    """Slice objects into evenly spaced contour curves."""
     objs = yield SelectReq("Select objects to contour",
                            kinds=("surface", "solid"))
     axis = yield OptionReq("Contour direction",
@@ -413,7 +417,7 @@ def cmd_section(ctx):
     ctx.echo(f"Created {len(made)} section piece(s) on layer 'Sections'.")
 
 
-@command("booleansplit", aliases=("bsplit",))
+@command("booleansplit", aliases=("bsplit",), label="Boolean split")
 def cmd_booleansplit(ctx):
     """Split solids with cutters, keeping every piece."""
     targets = yield SelectReq("Select solids to split", kinds=("solid",))
@@ -436,7 +440,8 @@ def cmd_booleansplit(ctx):
     ctx.echo(f"Split into {len(made)} piece(s).")
 
 
-@command("mergeallcoplanarfaces", aliases=("mergeallfaces",))
+@command("mergeallcoplanarfaces", aliases=("mergeallfaces",),
+         label="Merge coplanar faces")
 def cmd_merge_all_coplanar_faces(ctx):
     """Fuse coplanar neighbouring faces of each selected polysurface.
 
@@ -463,7 +468,7 @@ def cmd_merge_all_coplanar_faces(ctx):
              f"object(s).")
 
 
-@command("pushpull", aliases=("pp", "moveface"))
+@command("pushpull", aliases=("pp", "moveface"), label="Push/pull")
 def cmd_pushpull(ctx):
     """SketchUp-style push/pull on a planar face.
 

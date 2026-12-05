@@ -881,7 +881,7 @@ class Capsule(QObject):
                 icon = command_icon(maker.command)
                 if icon is not None:
                     action.setIcon(icon)
-        self._palette_entry(menu)
+        self._library_entry(menu)
         return menu
 
     def _more_menu(self, held) -> QMenu:
@@ -906,7 +906,7 @@ class Capsule(QObject):
                 action.setToolTip(_hint(verb.command))
             sub.setToolTipsVisible(True)
         menu.setToolTipsVisible(True)
-        self._palette_entry(menu)
+        self._library_entry(menu, "held")
         return menu
 
     def _fold_menu(self, verb, parent=None) -> QMenu:
@@ -926,10 +926,10 @@ class Capsule(QObject):
         menu.addAction(self.window._tools_toolbar.toggleViewAction())
         return menu
 
-    def _palette_entry(self, menu):
+    def _library_entry(self, menu, section=None):
         menu.addSeparator()
-        action = menu.addAction("Command palette…",
-                                self.window._show_palette)
+        action = menu.addAction(
+            "Library…", lambda: self.window._show_library(section))
         action.setShortcut("Ctrl+Shift+P")
 
     def _popup(self, button, menu):

@@ -34,6 +34,7 @@ def _thumbnail(ctx) -> bytes | None:
 
 @command("save", mutates=False)
 def cmd_save(ctx):
+    """Save the model to a file, as .serp unless you name another format."""
     default = getattr(ctx, "current_path", None) or "~/untitled.serp"
     path = yield FileReq("Save as (.serp or .3dm path)", default=default,
                          save=True, title="Save model",
@@ -53,6 +54,7 @@ def cmd_save(ctx):
 
 @command("open", mutates=True)
 def cmd_open(ctx):
+    """Open a model file in place of the one you are working on."""
     path = yield FileReq("File to open (.serp)", title="Open model",
                          filters=fileio.import_filter())
     path = _expand(path)
@@ -70,6 +72,7 @@ def cmd_open(ctx):
 
 @command("import", aliases=("imp",), mutates=True, space="any")
 def cmd_import(ctx):
+    """Bring a model file or a picture into the current model."""
     path = yield FileReq("File to import (model or image)", title="Import",
                          filters=fileio.import_filter(pictures=True))
     path = _expand(path)
@@ -92,6 +95,7 @@ def cmd_import(ctx):
 
 @command("export", aliases=("exp",), mutates=False)
 def cmd_export(ctx):
+    """Export all or selected objects to STEP, 3DM, OBJ, STL and more."""
     scope = yield OptionReq("Export", options=["All", "Selected"],
                             default="All")
     ids = None
@@ -106,7 +110,7 @@ def cmd_export(ctx):
     ctx.echo(f"Exported to {path}")
 
 
-@command("setdefaultapp", mutates=False)
+@command("setdefaultapp", label="Set default app", mutates=False)
 def cmd_setdefaultapp(ctx):
     """Make Serpentine3D the default application for .serp files."""
     from ..utils import file_assoc
@@ -117,6 +121,7 @@ def cmd_setdefaultapp(ctx):
 
 @command("new", mutates=True)
 def cmd_new(ctx):
+    """Clear the scene and start a new, empty model."""
     confirm = yield OptionReq("Clear the scene?", options=["Yes", "No"],
                               default="No")
     if confirm == "Yes":

@@ -27,6 +27,15 @@
   text and arrow sizes still come from its annotation style. Where a
   command works out a fresh default, from the size of what you hold, that
   default stands.
+- **The Library** replaces the command palette: every tool on one
+  searchable sheet, opened with Ctrl+Shift+P, Tools › Library, or Library…
+  at the foot of the capsule's menus. It opens on what can take what you
+  hold, best first, with what you ran lately, what you pinned (Ctrl+D) and
+  every family down the side. Each tool shows its name, a line on what it
+  does and the shortest word that types it, and a search finds it by any of
+  them: "round corner" finds Fillet. The footer says what to type next
+  time. Every command now has a description and a readable name, which
+  tooltips and messages use too ("Bring to front cancelled.").
 - **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
   LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
   curves, leaving out text and block instances. A curve made of several
