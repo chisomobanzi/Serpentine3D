@@ -130,15 +130,47 @@ def test_linux_x86_64_with_a_new_enough_glibc_has_a_download(monkeypatch):
         "https://github.com/chisomobanzi/serpcycles/releases/download/v")
 
 
+def windows_build(version="0.2.0"):
+    return dl.Build(version=version, platform="windows-x86_64",
+                    sha256="ab" * 32, size=90_000_000, unpacked=200_000_000,
+                    pythons=("3.10", "3.11", "3.12", "3.13", "3.14"))
+
+
+def test_windows_x86_64_has_a_download_once_one_is_pinned(monkeypatch):
+    monkeypatch.setitem(dl.BUILDS, "windows-x86_64", windows_build())
+    monkeypatch.setattr(dl.sys, "platform", "win32")
+    monkeypatch.setattr(dl.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(dl, "_python", lambda: "3.12")
+    build, why = dl.build_for_here()
+    assert why is None
+    assert build.platform == "windows-x86_64"
+    assert build.archive == "serpcycles-0.2.0-windows-x86_64.tar.xz"
+
+
+def test_a_windows_python_without_a_module_is_told(monkeypatch):
+    monkeypatch.setitem(dl.BUILDS, "windows-x86_64", windows_build())
+    monkeypatch.setattr(dl.sys, "platform", "win32")
+    monkeypatch.setattr(dl.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(dl, "_python", lambda: "3.9")
+    build, why = dl.build_for_here()
+    assert build is None
+    assert "Python 3.9" in why
+
+
 @pytest.mark.parametrize("system, machine, glibc, words", [
     ("linux", "aarch64", (2, 39), "Linux on ARM"),
     ("win32", "AMD64", None, "Windows"),
+    ("win32", "ARM64", None, "Windows on ARM"),
     ("darwin", "arm64", None, "macOS"),
     ("linux", "x86_64", (2, 17), "glibc 2.28"),
     ("linux", "x86_64", None, "glibc"),
 ])
 def test_where_there_is_no_download_it_says_so(monkeypatch, system, machine,
                                                glibc, words):
+    # Windows has none until a build is pinned for it.
+    monkeypatch.delitem(dl.BUILDS, "windows-x86_64", raising=False)
+    if machine == "ARM64":
+        monkeypatch.setitem(dl.BUILDS, "windows-x86_64", windows_build())
     monkeypatch.setattr(dl.sys, "platform", system)
     monkeypatch.setattr(dl.platform, "machine", lambda: machine)
     monkeypatch.setattr(dl, "_glibc", lambda: glibc)

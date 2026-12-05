@@ -6,6 +6,7 @@ Core is Qt-free; UI subscribes via plain callables.
 from __future__ import annotations
 
 import itertools
+import re
 import threading
 import uuid
 from contextlib import contextmanager
@@ -327,13 +328,20 @@ class Scene:
         self.notify("objects")
         return obj
 
-    def add_from(self, shape, like: SceneObject) -> SceneObject:
+    def add_from(self, shape, like: SceneObject,
+                 name: str | None = None) -> SceneObject:
         """Add a shape carrying over another object's display attributes
-        (layer, colour, material, annotation, group) and its user text."""
-        obj = self.add(shape, layer_id=like.layer_id)
+        (layer, colour, material, linetype, draw order, annotation, group)
+        and its user text: a piece of `like`, as Split, Explode and Trim
+        make. A copy is more than that; see add_copy."""
+        obj = self.add(shape, name=name, layer_id=like.layer_id)
         fields = {}
         if like.color is not None:
             fields["color"] = like.color
+        if like.linetype != "ByLayer":
+            fields["linetype"] = like.linetype
+        if like.draw_order:
+            fields["draw_order"] = like.draw_order
         if like.material:
             fields["material"] = dict(like.material)
         if like.annotation:
@@ -351,6 +359,67 @@ class Scene:
         if fields:
             obj = self.update(obj.id, **fields)
         return obj
+
+    def add_copy(self, shape, like: SceneObject,
+                 groups: dict | None = None) -> SceneObject:
+        """Add `shape` as a copy of `like`: what add_from carries, and what
+        the object is as well as how it looks: its name (numbered on when
+        it ends in a number), a clipping plane's role, a block instance's
+        block.
+
+        A copy is not in its original's group, or clicking an original
+        would pick the copies up too. `groups` is one copy of a selection's
+        own: the originals' groups to the copies' new ones, filled in as it
+        goes, so copies of a group's members make one group of their own.
+        Each copy of a selection gets its own; without one a copy is
+        ungrouped."""
+        obj = self.add_from(shape, like, name=self._copy_name(like))
+        fields = {"group_id": None}
+        if like.group_id and groups is not None:
+            fields["group_id"] = groups.setdefault(like.group_id,
+                                                   uuid.uuid4().hex[:8])
+        if like.clip_plane:
+            fields["clip_plane"] = dict(like.clip_plane)
+        if like.block_id:
+            fields["block_id"] = like.block_id
+        return self.update(obj.id, **fields)
+
+    def _copy_name(self, like: SceneObject) -> str | None:
+        """What a copy of `like` is called: None, for the next automatic
+        name, when it has one of those ("Solid 01"); the next free number
+        when its name ends in one ("Bolt 03" to "Bolt 04"); else the same
+        name, as Rhino's copies keep theirs."""
+        if re.fullmatch(rf"{re.escape(like.kind.capitalize())} \d+",
+                        like.name):
+            return None
+        numbered = re.fullmatch(r"(.*\S) (\d+)", like.name)
+        if numbered is None:
+            return like.name
+        base, digits = numbered.groups()
+        taken = {o.name for o in self.objects.values()}
+        n = int(digits)
+        while True:
+            n += 1
+            name = f"{base} {n:0{len(digits)}d}"
+            if name not in taken:
+                return name
+
+    def copy_to_layer(self, ids, layer_id: str) -> list[SceneObject]:
+        """Duplicate these objects onto a layer, leaving the originals be.
+
+        Each is a copy as Copy makes one (see `add_copy`): copied group
+        members make one group of their own. The whole job is one change,
+        so listeners hear of it once."""
+        groups: dict = {}
+        with self.batched():
+            new_ids = [
+                self.add_copy(geometry.copy_shape(src.shape), src, groups).id
+                for src in (self.get(i) for i in ids)]
+            self.update_many(new_ids, layer_id=layer_id)
+            self.notify("layers")
+        # read back: an update swaps in a new object, so any earlier handle
+        # still shows the layer the copy was made on
+        return [self.get(i) for i in new_ids]
 
     # -- converting what was only read (see core/deferred.py) --
 

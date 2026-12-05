@@ -2602,10 +2602,12 @@ class MainWindow(QMainWindow):
         # user chose with default-constructed geometry.
         if self.isVisible():
             self._remember_window()
-        # A raytraced pane renders on threads of its own: stop them with the
-        # window, not whenever the interpreter gets round to it.
+        # A raytraced pane renders on threads of its own, and every pane
+        # meshes on workers: stop them with the window, not whenever the
+        # interpreter gets round to it.
         for pane in self.findChildren(Viewport):
             pane.close_live_source()
+            pane.stop_workers()
         if self.command_workspace.console is not None:
             self.command_workspace.console.shutdown()
         if self.command_workspace.assistant is not None:

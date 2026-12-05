@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import math
 import os
+import re
 import sys
 import time
 import traceback
@@ -29,6 +30,7 @@ from ..utils import units as _units
 # Lives in utils so the launcher can set it without importing this
 # module (and the kernel behind it); re-exported here for old callers.
 from ..utils.glsetup import set_default_gl_format  # noqa: F401
+from ..utils.glsetup import viewport_gl_format
 from . import section_caps as _caps
 from ..utils.math3d import (ANCHOR_NEAR, normalize,
                             ray_line_parameter, ray_plane, ray_plane_any,
@@ -514,13 +516,58 @@ void main() { frag = texture(uTex, vUV); }
 """
 
 
+OPENGL_NEEDED = (3, 3)          # the shaders are GLSL 3.30 core
+
+
+def opengl_shortfall(version, has_shaders: bool) -> str | None:
+    """What to tell someone whose OpenGL cannot run the viewport, or None.
+
+    `version` is the driver's GL_VERSION string. A context with no shader
+    entry points (Windows' GDI GL 1.1 in a VM, say) is too old whatever it
+    says; one with them is too old below 3.3, as Virgl's 2.1 in an Android
+    Linux container is (#224). None when the version is new enough or
+    cannot be read: the driver's own words then say more.
+    """
+    text = (version.decode(errors="replace") if isinstance(version, bytes)
+            else version or "").strip()
+    if has_shaders:
+        found = re.match(r"(OpenGL ES )?(\d+)\.(\d+)", text)
+        if found is None:
+            return None
+        es, major, minor = found.groups()
+        if not es and (int(major), int(minor)) >= OPENGL_NEEDED:
+            return None
+    if text:
+        named = text if text.startswith("OpenGL") else f"OpenGL {text}"
+        got = f"this system only provides {named}"
+    else:
+        got = "no capable OpenGL driver was found"
+    return (f"Serpentine3D needs OpenGL 3.3, but {got}.\n\n"
+            "Update your GPU drivers. In a virtual machine, enable 3D "
+            "acceleration. Over remote desktop, or in an Android Linux "
+            "container with Virgl, switch to Mesa's software renderer "
+            "(llvmpipe), which provides 3.3.")
+
+
+def _gl_version():
+    """The context's GL_VERSION string, or None if it will not say."""
+    try:
+        return GL.glGetString(GL.GL_VERSION)
+    except Exception:                                         # noqa: BLE001
+        return None
+
+
+class ShaderError(RuntimeError):
+    """The driver refused one of the viewport's shaders."""
+
+
 def _compile(vert_src: str, frag_src: str) -> int:
     def sh(kind, src):
         s = GL.glCreateShader(kind)
         GL.glShaderSource(s, src)
         GL.glCompileShader(s)
         if not GL.glGetShaderiv(s, GL.GL_COMPILE_STATUS):
-            raise RuntimeError(GL.glGetShaderInfoLog(s).decode())
+            raise ShaderError(GL.glGetShaderInfoLog(s).decode())
         return s
 
     prog = GL.glCreateProgram()
@@ -529,7 +576,7 @@ def _compile(vert_src: str, frag_src: str) -> int:
     GL.glAttachShader(prog, fs)
     GL.glLinkProgram(prog)
     if not GL.glGetProgramiv(prog, GL.GL_LINK_STATUS):
-        raise RuntimeError(GL.glGetProgramInfoLog(prog).decode())
+        raise ShaderError(GL.glGetProgramInfoLog(prog).decode())
     GL.glDeleteShader(vs)
     GL.glDeleteShader(fs)
     return prog
@@ -1390,6 +1437,9 @@ class Viewport(QOpenGLWidget):
 
     def __init__(self, scene, selection, config=None, parent=None):
         super().__init__(parent)
+        # Antialiased here rather than on the default format, which every
+        # window takes: see glsetup.set_default_gl_format.
+        self.setFormat(viewport_gl_format())
         self.scene = scene
         self.selection = selection
         self.config = config
@@ -1588,45 +1638,51 @@ class Viewport(QOpenGLWidget):
 
     # ---------------------------------------------------------------- GL setup
 
+    @staticmethod
+    def _cannot_draw(msg: str):
+        """Say why the viewport cannot draw, and exit. Raising from
+        initializeGL would surface as an unrelated shiboken error mid event
+        delivery, then again from every Python override after it."""
+        print(f"serp3d: {msg}", file=sys.stderr)
+        QMessageBox.critical(None, "OpenGL not available", msg)
+        os._exit(1)
+
     def initializeGL(self):
         self._uloc_cache.clear()      # programs below are about to be relinked
         self._paint_failed = False    # a new context, so a fresh go at drawing
         self._reset_gl_state()
         if not GL.glCreateProgram:
             # a legacy context (e.g. Windows GDI GL 1.1 in a VM or over
-            # remote desktop) has no shader entry points. Raising here
-            # poisons Qt's event delivery with an unrelated-looking
-            # error, so report cleanly and exit instead.
-            ver = None
-            try:
-                ver = GL.glGetString(GL.GL_VERSION)
-            except Exception:
-                pass
-            got = (f"this system only provides OpenGL {ver.decode()}"
-                   if ver else "no capable OpenGL driver was found")
-            msg = (f"Serpentine3D needs OpenGL 3.3, but {got}.\n\n"
-                   "Update your GPU drivers. In a virtual machine, enable "
-                   "3D acceleration; over remote desktop, a software "
-                   "renderer (Mesa llvmpipe) is required.")
-            print(f"serp3d: {msg}", file=sys.stderr)
-            QMessageBox.critical(None, "OpenGL not available", msg)
-            # raising here would surface as an unrelated shiboken error
-            # mid event delivery — exit hard instead, message delivered
-            os._exit(1)
+            # remote desktop) has no shader entry points
+            self._cannot_draw(opengl_shortfall(_gl_version(),
+                                               has_shaders=False))
         # runs again after reparenting (dock/undock) destroys the context:
         # every GPU-side cache from the old context is stale, drop it all
         self._drop_gpu_cache()
         self._grid = None
-        self._mesh_prog = _compile(MESH_VERT, MESH_FRAG)
-        self._line_prog = _compile(LINE_VERT, LINE_FRAG)
-        self._iso_prog = _compile(ISO_VERT, LINE_FRAG)
-        self._thick_prog = _compile(THICK_VERT, LINE_FRAG)
-        self._point_prog = _compile(POINT_VERT, POINT_FRAG)
-        self._bg_prog = _compile(BG_VERT, BG_FRAG)
-        self._tex_prog = _compile(TEX_VERT, TEX_FRAG)
-        self._live_prog = _compile(LIVE_VERT, LIVE_FRAG)
-        self._count_prog = _compile(_caps.COUNT_VERT, _caps.COUNT_FRAG)
-        self._cap_prog = _compile(_caps.CAP_VERT, _caps.CAP_FRAG)
+        try:
+            self._mesh_prog = _compile(MESH_VERT, MESH_FRAG)
+            self._line_prog = _compile(LINE_VERT, LINE_FRAG)
+            self._iso_prog = _compile(ISO_VERT, LINE_FRAG)
+            self._thick_prog = _compile(THICK_VERT, LINE_FRAG)
+            self._point_prog = _compile(POINT_VERT, POINT_FRAG)
+            self._bg_prog = _compile(BG_VERT, BG_FRAG)
+            self._tex_prog = _compile(TEX_VERT, TEX_FRAG)
+            self._live_prog = _compile(LIVE_VERT, LIVE_FRAG)
+            self._count_prog = _compile(_caps.COUNT_VERT, _caps.COUNT_FRAG)
+            self._cap_prog = _compile(_caps.CAP_VERT, _caps.CAP_FRAG)
+        except ShaderError as exc:
+            # an old context has the entry points but not 3.3 (Virgl's
+            # 2.1, #224), and says so in its version; else the driver's
+            # own words are the best we have
+            ver = _gl_version()
+            named = (ver.decode(errors="replace") if isinstance(ver, bytes)
+                     else "unknown")
+            self._cannot_draw(
+                opengl_shortfall(ver, has_shaders=True)
+                or f"The graphics driver (OpenGL {named}) could not compile "
+                   f"Serpentine3D's shaders:\n\n{str(exc).strip()}\n\n"
+                   "Update your GPU drivers.")
         self._cap_quad = _CapQuad()
         self._tex_vao = GL.glGenVertexArrays(1)
         GL.glBindVertexArray(self._tex_vao)
@@ -2821,6 +2877,17 @@ class Viewport(QOpenGLWidget):
             self._tess_pool = ThreadPoolExecutor(
                 max_workers=3, thread_name_prefix="serp-tess")
         return self._tess_pool
+
+    def stop_workers(self):
+        """Stop the pane's background work with its window: what is queued
+        is dropped, and finer meshes stop at their next face. Python waits
+        for every worker at exit, so left to finish they held a closed
+        window's process open for as long as a minute (#232)."""
+        self._refine.stop()
+        if self._tess_pool is not None:
+            self._tess_pool.shutdown(wait=False, cancel_futures=True)
+            self._tess_pool = None
+        self._tess_pending.clear()
 
     def _warm_pick_index(self, mesh):
         """Build a big mesh's pick indexes now, off the thread that clicks.

@@ -225,6 +225,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `bringforward` (`bringforwards`) | Nudge the selected objects one step towards the front. |
 | `bringtofront` (`bf`) | Draw the selected objects on top of overlapping ones. |
 | `changelayer` (`tolayer`) | Move objects to a layer by name (created if missing). |
+| `copytolayer` | Copy objects to a layer by name (created if missing); the originals stay put. Also on a layer's right-click menu as "Copy N objects to <layer>". |
 | `count` | Count objects: totals by block, kind and layer (for takeoffs). |
 | `getusertext` | Report the user text on the selected objects, as Rhino's GetUserText does: one key's value, or with Enter every key. |
 | `group` | Group objects and keep them selected. |
@@ -290,6 +291,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `box` | Box from a base and height; Center spreads the base evenly. |
 | `cone` | Cone |
 | `cylinder` (`cyl`) | Cylinder |
+| `pyramid` | N-sided regular pyramid; NumSides, Inscribed/Circumscribed, or Edge. |
 | `sphere` (`sph`) | Sphere from center and radius; 2Point spans a diameter instead. |
 | `torus` | Torus |
 
@@ -326,10 +328,12 @@ Commands that need a file open a filtered chooser by default. Append
 
 | Command | Does |
 |---|---|
+| `align` | Align objects' bounding boxes in the CPlane (`Left`, `Right`, `Top`, `Bottom`, `HorizCenter`, `VertCenter`, `Concentric`), to the selection or a picked point; a group moves as one. |
 | `array` | Array |
 | `arraypath` (`arraycrv`) | Arraypath |
 | `arraypolar` | Arraypolar |
 | `copy` (`co`, `cp`) | Copy objects; Vertical constrains copies along the CPlane normal. |
+| `distribute` | Space 3+ objects evenly along a CPlane axis (`XAxis`, `YAxis`, `ZAxis`) or a picked `Direction`, by equal gaps or equal centres (`Mode=Gap/Centers`); a group moves as one. |
 | `mirror` (`mi`) | Mirror (`Copy=Yes/No`). |
 | `move` (`m`) | Move objects or held parts; Vertical constrains movement along the CPlane normal. |
 | `orient` (`o2`) | Remap objects from two reference points to two target points (`Copy=No/Yes`, `Scale=No/Yes`). |
