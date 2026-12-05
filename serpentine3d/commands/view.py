@@ -3,8 +3,8 @@
 from ..core import clipping as _clipping
 from ..core import geometry as g
 from .base import (
-    FileReq, NumberReq, OptionReq, PointReq, SelectReq, TextReq, command,
-    frame_sides,
+    FileReq, IntReq, NumberReq, OptionReq, PointReq, SelectReq, TextReq,
+    command, frame_sides,
 )
 
 
@@ -541,12 +541,94 @@ def cmd_surfaceedges(ctx):
     ctx.echo(f"Surface edges {'on' if vp.shows_edges() else 'off'}.")
 
 
-@command("rendered", aliases=("render",), mutates=False)
+@command("rendered", mutates=False)
 def cmd_rendered(ctx):
     """Environment-lit display with materials and a ground shadow."""
     _vp(ctx).set_display_mode("rendered")
     ctx.echo("Rendered display. Assign looks with 'material'.")
     yield from ()
+
+
+@command("raytraced", aliases=("raytrace",), mutates=False)
+def cmd_raytraced(ctx):
+    """A live path-traced view of the model, rendered by Cycles."""
+    vp = _vp(ctx)
+    if vp.set_display_mode("raytraced"):
+        ctx.echo("Raytraced display. It sharpens while the view holds still.")
+    else:
+        ctx.echo(vp.live_refusal)
+    yield from ()
+
+
+@command("render", mutates=False)
+def cmd_render(ctx):
+    """Render the active view with Cycles and save it as a PNG.
+
+    The view's own camera, at the pane's size or a multiple of it, as many
+    samples as asked and denoised once at the end, lit and finished as
+    raytraced mode is (the SERP3D_CYCLES_* settings). It gives up after
+    SERP3D_CYCLES_RENDER_TIMEOUT seconds (600)."""
+    import os
+
+    from .. import raytrace
+    from ..raytrace import still
+    vp = _vp(ctx)
+    why = raytrace.why_unavailable()
+    if why is not None or vp is None:
+        ctx.echo(why or "Render needs a view to render.")
+        offer = getattr(getattr(ctx, "window", None),
+                        "offer_cycles_download", None)
+        if why is not None and offer is not None \
+                and raytrace.offers_download():
+            offer()
+        return
+    samples = yield IntReq("Samples", default=256, minimum=1)
+    scale = yield NumberReq("Size, as a multiple of the view's",
+                            default=1.0, minimum=0.05)
+    path = yield FileReq(
+        "Save the render as",
+        default=still.default_path(getattr(ctx, "current_path", None)),
+        save=True, title="Save render", filters="PNG images (*.png)")
+    width = max(1, round(vp.width() * float(scale)))
+    height = max(1, round(vp.height() * float(scale)))
+    # A raytraced pane's own session would share the device with the
+    # render: it stops for it, and starts again after.
+    live = vp.display_mode == "raytraced"
+    if live:
+        vp.close_live_source()
+    try:
+        done = still.render_to_file(
+            ctx.scene, os.path.expanduser(path), width, height,
+            still.view_of(vp.camera), samples,
+            progress=_render_progress(ctx))
+    except TimeoutError as exc:
+        ctx.echo(f"Render stopped: only {exc}.")
+        return
+    except Exception as exc:                    # noqa: BLE001
+        ctx.echo(f"Render failed: {exc}")
+        return
+    finally:
+        if live and vp.display_mode == "raytraced":
+            vp.set_display_mode("raytraced")
+    ctx.echo(f"Rendered {width}x{height}, {done['samples']} samples, in "
+             f"{done['seconds']:.1f} s: {done['path']}")
+
+
+def _render_progress(ctx):
+    """How far a render has got, on the status bar, with the window kept
+    painting (but deaf to clicks and keys) while the command waits."""
+    from PySide6.QtCore import QEventLoop
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    bar = getattr(ctx.window, "statusBar", None)
+
+    def progress(done, total):
+        if bar is not None:
+            bar().showMessage(f"Rendering: {done} of {total} samples")
+        if app is not None:
+            app.processEvents(
+                QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+    return progress
 
 
 @command("technical", aliases=("tech",), mutates=False)
@@ -695,9 +777,12 @@ def cmd_units(ctx):
                                  else None)
     ctx.scene.units = choice
     if rescale == "Yes":
+        from ..utils.math3d import scaling
+        matrix = scaling((0, 0, 0), factor)
         for o in ctx.scene.all():
             ctx.scene.replace_shape(
-                o.id, g.scale(o.shape, (0, 0, 0), factor))
+                o.id, g.scale(o.shape, (0, 0, 0), factor),
+                moved=(o.shape, matrix))
     for lay in ctx.scene.layouts:
         lay.convert_units(factor, rescaled=rescale == "Yes")
     ctx.scene.notify()
@@ -893,6 +978,9 @@ def _say_stereo(ctx, vp):
     if vp.display_mode == "technical":
         ctx.echo("Technical display stays flat: its hidden lines are worked "
                  "out for one camera. Shaded or Wireframe show the depth.")
+    elif vp.display_mode == "raytraced":
+        ctx.echo("Raytraced display stays flat once its render arrives: it "
+                 "renders one camera. Shaded or Rendered show the depth.")
 
 
 @command("stereo", aliases=("anaglyph",), mutates=False)

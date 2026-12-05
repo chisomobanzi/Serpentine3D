@@ -232,9 +232,10 @@ RHINO_COMMAND_MAP = {
     "revolve": "revolve", "loft": "loft", "sweep1": "sweep1",
     "sweep2": "sweep2", "planarsrf": "planarsrf", "box": "box",
     "sphere": "sphere", "cylinder": "cylinder", "cone": "cone",
-    "torus": "torus", "move": "move", "copy": "copy", "rotate": "rotate",
+    "torus": "torus", "pyramid": "pyramid", "move": "move", "copy": "copy", "rotate": "rotate",
     "rotate3d": "rotate", "scale": "scale", "scalenu": "scalenu",
-    "mirror": "mirror", "arraypolar": "arraypolar", "array": "array",
+    "mirror": "mirror", "align": "align", "distribute": "distribute",
+    "arraypolar": "arraypolar", "array": "array",
     "booleanunion": "booleanunion", "booleandifference": "booleandifference",
     "booleanintersection": "booleanintersection", "trim": "trim",
     "split": "split", "join": "join", "explode": "explode",
@@ -246,6 +247,8 @@ RHINO_COMMAND_MAP = {
     "pointson": "pointson", "pointsoff": "pointsoff", "distance": "distance",
     "length": "length", "area": "area", "volume": "volume",
     "selall": "selall", "selnone": "selnone", "selcrv": "selcrv",
+    "selclosedcrv": "selclosedcrv", "selopencrv": "selopencrv",
+    "selcolor": "selcolor",
     "selsrf": "selsrf", "selsolid": "selsolid", "sellast": "sellast",
     "invert": "invert", "isolate": "isolate", "unisolate": "unisolate",
     "top": "top", "front": "front", "right": "right",
@@ -253,7 +256,7 @@ RHINO_COMMAND_MAP = {
     "perspective": "perspective", "shade": "shaded", "shaded": "shaded",
     "wireframe": "wireframe", "ghosted": "ghosted", "grid": "grid",
     "new": "new", "open": "open", "save": "save", "import": "import",
-    "export": "export", "layer": "layer",
+    "export": "export", "layer": "layer", "copytolayer": "copytolayer",
 }
 
 

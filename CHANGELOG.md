@@ -4,6 +4,80 @@
 
 ### Added
 
+- **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
+  LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
+  curves, leaving out text and block instances. A curve made of several
+  pieces, such as an offset to both sides, is closed only when every piece
+  is. `SelColor` selects everything the same colour as the objects you pick,
+  whether that colour is their own or their layer's.
+
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+### Fixed
+
+- **More SketchUp files open, in their own colours.** The SketchUp reader
+  moves to OpenSKP 1.8, which reads SketchUp 2019 and 2020 models whose tags
+  have a line style, no longer loses the top level of a SketchUp 2016 model
+  with a dimension attached to a point, and reads some older files that
+  failed before. In files from SketchUp 2021 and later, a group or component
+  with no paint of its own takes the paint inside it, where before it came
+  in the colour of one of the file's tags. Contributed by iamahsanmehmood
+  (#231).
+- **Zooming in close no longer leaves the app busy, or running after it
+  closes** (#232). A settled view meshes the surfaces it is zoomed in on
+  more finely, and when the wheel turned again before that was done, the
+  old work still ran to its end: notch after notch of it piled up, the
+  view stuttered, and a closed window stayed in the task list for up to a
+  minute. Work a newer view has replaced now stops, and closing a window
+  stops all of it. Some B-spline faces also meshed to four times the
+  triangles each object is allowed, once the eye came close; the limit
+  now holds to what the faces really come to.
+
+## 0.14.0 (2026-12-03)
+
+### Added
+
+- **Raytraced display mode**: a live path-traced view of the model, powered
+  by Blender's Cycles. Cycles is a separate download (92 MB on Linux, 84 MB
+  on Windows, both on x86-64 for now), offered the first time you pick the
+  mode, and renders on an NVIDIA card from the GTX 10 series onwards or on
+  the processor. A download that stops picks up where it left off, and only
+  the exact build this version expects (checked by SHA-256) is ever
+  unpacked. On macOS and ARM Linux the mode says plainly that it isn't
+  there yet. Not yet: parallel views (Top, Front and the rest) render in
+  perspective, a selected object isn't highlighted, though its gumball
+  shows, and glass resting on the floor renders black where the floor
+  shows through it.
+- Material presets for jewellery and product shots: Gold, Rose gold, White
+  gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
+  Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
+  glass and gems as clear stones that bend the light.
+- Raytraced mode lights the model with a studio sky that comes with the
+  Cycles download (Studio Small 09 from Poly Haven, CC0), sits it in the
+  pane's own background with its shadow on an unseen floor, and finishes
+  the image with AgX. Environment variables choose another sky, its
+  strength and turn, the look, the backdrop and the render size
+  (`SERP3D_CYCLES_HDRI`, `..._HDRI_STRENGTH`, `..._HDRI_ROTATION`,
+  `..._LOOK`, `..._BACKDROP`, `..._SCALE`); a sky file that is not there
+  is passed over rather than rendered magenta.
+- Raytraced mode opens on the meshes the viewport already drew, and
+  `SERP3D_CYCLES_MESH=fine` meshes curved surfaces finer for a final render,
+  so their silhouettes show no facets.
+- Raytraced mode follows a gumball drag, a move, rotate or scale, a new
+  material and hiding or showing as they happen, instead of waiting for the
+  edit to stop and starting the render again, and an orbit keeps showing
+  frames.
+- `render` saves a finished Cycles image of the active view as a PNG: the
+  pane's size or a multiple of it, as many samples as you ask, denoised once
+  at the end. Scripts and the bridge render through `SerpApi.render` and,
+  headless, `Document.render`. `render` used to be another name for
+  `rendered`, the display mode.
 - **Anaglyph stereo, for red/cyan 3D glasses** (#132). `Stereo` (or
   *Anaglyph Stereo* in the View menu or a pane's own menu) draws the pane
   once per eye and lays the two over each other, red for the left eye. The
@@ -34,17 +108,55 @@
   pane without ending the command you are in, and replaces the Display
   settings window the pane menu used to open. Each pane's title now gives
   its lens, and says when it is in stereo.
-
-### Changed
-
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
+- **CopyToLayer**, as in Rhino (#217, thanks LCmaster): `CopyToLayer` puts
+  copies of the selection on a layer, made if missing, and leaves the
+  originals where they are and selected. A layer's right-click menu offers
+  the same as "Copy N objects to <layer>", beside Move.
+- **Distribute**, as in Rhino (#222, thanks LCmaster): `Distribute` spaces
+  three or more objects evenly along the construction plane's X, Y or Z axis
+  or a direction you pick, with equal gaps between them or equal distances
+  between their centres (`Mode=Gap/Centers`). A group moves as one, and each
+  object is measured by its own extent, however it is turned.
+- **Align**, as in Rhino (#220, thanks LCmaster): `Align` lines up the
+  selection's left, right, top or bottom edges in the construction plane,
+  centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
+  point (`Concentric`), against the selection's own extent or a point you
+  pick. A group moves as one, and the preview shows where everything lands.
+- **Pyramid**, as in Rhino (#219, thanks LCmaster): `Pyramid` makes a solid
+  on a regular base of any number of sides (`NumSides`), with its corners or
+  the midpoints of its sides on the circle you draw (`Mode=Inscribed/
+  Circumscribed`), or on one edge you draw (`Edge`, with `Flip`). Its apex
+  stands straight up from the construction plane or below it, picked or typed.
 
 ### Fixed
 
+- **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
+  With "Turnip + Zink" graphics on, the Linux ARM build crashed as its
+  first window came up: Mesa's Zink driver crashes when it shows a
+  multisampled window, and every window was. Only the 3D views ask for
+  antialiasing now, so they look as they did.
+- **The Linux AppImages open a window where Qt's X11 libraries are
+  missing.** Qt 6.5 and later need libxcb-cursor and a few other small
+  X11 libraries that minimal installs and containers often lack (found
+  with #224), and without them the app ran with no window at all. The
+  AppImages now carry copies, used only where the system has none.
+  When no window can open, over SSH with no display say, the app stops
+  and says why instead of running unseen.
+- **An OpenGL too old to draw with is named, not a wall of tracebacks.**
+  With Virgl acceleration in an Android Linux container such as Tiny
+  Computer, the graphics driver offers OpenGL 2.1 (found with #224). The
+  app quit after hundreds of lines of errors that never mentioned
+  OpenGL. Now a driver that refuses the viewport's shaders gets a message
+  saying it needs OpenGL 3.3, what the system has, and what to switch to.
+- **A copy is what it was copied from.** Copy, Copy=Yes on Rotate, Scale,
+  Mirror and Orient, the arrays and CopyToLayer kept a copy's colour and
+  material but dropped its linetype and draw order, its name, a clipping
+  plane's role and a block instance's block. They keep them now, and a
+  name ending in a number is numbered on ("Bolt 03" to "Bolt 04"). A copy
+  also joined its original's group, so clicking the original picked its
+  copies up as well; copies of a group now make a group of their own, one
+  per copy. Pieces from Split, Explode and Trim keep the linetype and draw
+  order too.
 - **The delete key on a Mac deletes what is selected** (#210). That key
   is Backspace to Qt, and only the Delete key (fn+delete there) deleted
   anything, so Mac users had to type `delete`. Backspace now deletes too,

@@ -213,6 +213,10 @@ class MainWindow(QMainWindow):
         self._prop_dock.setTitleBarWidget(
             SubjectTitleBar(self.properties, self._prop_dock))
 
+        # The Cycles download, when offered, and the panes waiting on it.
+        self._cycles_dialog = None
+        self._cycles_panes: list = []
+
         # The panels a field's Enter must stay in, and whose splitter the
         # user drags: see eventFilter.
         self._panel_docks = (self._prop_dock, self._layer_dock)
@@ -724,6 +728,35 @@ class MainWindow(QMainWindow):
             self.scene, plane_id, view, on,
             before=lambda: self.history.checkpoint("clipping plane views"))
 
+    def offer_cycles_download(self, pane=None):
+        """Raytraced mode was asked for and there is no Cycles build to
+        load, but there is a download: say what it is, fetch it if wanted,
+        and switch ``pane`` over once it is in. Not while the window is
+        unseen (tests, scripts): there is nobody to ask."""
+        if not self.isVisible():
+            return
+        if pane is not None and pane not in self._cycles_panes:
+            self._cycles_panes.append(pane)
+        dialog = self._cycles_dialog
+        if dialog is None:
+            from .ui.cycles_download import CyclesDownloadDialog
+            dialog = self._cycles_dialog = CyclesDownloadDialog(self)
+            dialog.installed.connect(self._cycles_installed)
+            dialog.rejected.connect(self._cycles_panes.clear)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _cycles_installed(self, prefix: str):
+        import shiboken6
+        panes, self._cycles_panes = self._cycles_panes, []
+        for vp in panes:
+            if shiboken6.isValid(vp):
+                vp.set_display_mode("raytraced")
+        # After the switch, which rewrites the status line.
+        self.statusBar().showMessage(
+            f"The Cycles renderer is installed in {prefix}.", 8000)
+
     def _wire_viewport(self, vp):
         # Object snaps belong to the drawing, including while a command moves
         # between panes. The index caches world geometry; each query supplies
@@ -732,6 +765,8 @@ class MainWindow(QMainWindow):
         vp.setAcceptDrops(True)
         vp.installEventFilter(self)
         vp.displayModeChanged.connect(self._update_status)
+        vp.cyclesWanted.connect(
+            lambda pane=vp: self.offer_cycles_download(pane))
         vp.layoutSelectionChanged.connect(self._update_status)
         vp.layoutSelectionChanged.connect(self.properties.refresh)
         vp.history = self.history
@@ -1083,6 +1118,8 @@ class MainWindow(QMainWindow):
                      lambda: self.run_command("ghosted"))
         self._action(m_view, "Rendered", None,
                      lambda: self.run_command("rendered"))
+        self._action(m_view, "Raytraced", None,
+                     lambda: self.run_command("raytraced"))
         self._action(m_view, "Technical", None,
                      lambda: self.run_command("technical"))
         m_view.addSeparator()
@@ -2565,6 +2602,12 @@ class MainWindow(QMainWindow):
         # user chose with default-constructed geometry.
         if self.isVisible():
             self._remember_window()
+        # A raytraced pane renders on threads of its own, and every pane
+        # meshes on workers: stop them with the window, not whenever the
+        # interpreter gets round to it.
+        for pane in self.findChildren(Viewport):
+            pane.close_live_source()
+            pane.stop_workers()
         if self.command_workspace.console is not None:
             self.command_workspace.console.shutdown()
         if self.command_workspace.assistant is not None:

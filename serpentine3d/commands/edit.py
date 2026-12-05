@@ -1,6 +1,7 @@
 """Editing commands: delete, join, hide/show, selection, undo/redo, layers."""
 
 from ..core import geometry as g
+from ..core.materials import PRESETS as _MATERIAL_PRESETS
 from .base import (
     NumberReq, OptionReq, PointReq, SelectReq, TextReq, command)
 
@@ -507,9 +508,7 @@ def _add_split_piece(ctx, shape, target):
     """Keep a picture's display attributes with each cropped region."""
     if target.kind == "picture":
         obj = ctx.scene.add_from(shape, target)
-        ctx.scene.update(obj.id, linetype=target.linetype,
-                         draw_order=target.draw_order, block_id=target.block_id)
-        return obj
+        return ctx.scene.update(obj.id, block_id=target.block_id)
     return ctx.scene.add(shape, layer_id=target.layer_id)
 
 
@@ -1152,19 +1151,15 @@ def cmd_layer(ctx):
     ctx.scene.notify()
 
 
-_MATERIAL_PRESETS = {
-    "Matte":   {"metallic": 0.0, "roughness": 0.9, "opacity": 1.0},
-    "Plastic": {"metallic": 0.0, "roughness": 0.35, "opacity": 1.0},
-    "Metal":   {"metallic": 1.0, "roughness": 0.25, "opacity": 1.0},
-    "Glass":   {"metallic": 0.0, "roughness": 0.05, "opacity": 0.35},
-}
-
-
 @command("material", aliases=("mat",))
 def cmd_material(ctx):
-    """Assign a look (metallic/roughness/opacity) for rendered display
-    and GLB/USD export."""
+    """Give objects a look: a preset such as Gold or Diamond, or your own.
+
+    Rendered and raytraced display show it, and GLB/USD export carries it.
+    A custom look sets metallic, roughness and opacity."""
     objs = yield SelectReq("Select objects for the material")
+    # Each preset is stored whole, its name included, so raytraced mode
+    # finds its transmission and ior and a panel can say which it was.
     preset = yield OptionReq(
         "Material", options=[*_MATERIAL_PRESETS, "Custom", "Remove"],
         default="Matte")
@@ -1183,8 +1178,8 @@ def cmd_material(ctx):
     else:
         mat = dict(_MATERIAL_PRESETS[preset])
     ctx.scene.update_many([o.id for o in objs], material=mat)
-    ctx.echo(f"{preset if preset != 'Custom' else 'Custom'} material on "
-             f"{len(objs)} object(s) — see it with 'rendered'.")
+    ctx.echo(f"{preset} material on {len(objs)} object(s). See it with "
+             "'rendered' or 'raytraced'.")
 
 
 @command("recordhistory", aliases=("history",), mutates=False)
