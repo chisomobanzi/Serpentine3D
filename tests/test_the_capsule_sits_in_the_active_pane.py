@@ -107,6 +107,28 @@ def test_a_running_command_shows_its_question_and_takes_answers(windows):
     assert not window.processor.busy
 
 
+def test_the_value_box_offers_your_last_radius(windows):
+    window = windows()
+    for typed in ("2.5", None):
+        box = window.scene.add(g.make_box((0, 0, 0), 10, 10, 10))
+        window.selection.set_subobjects([(box.id, "edge", 0)])
+        _settle(window)
+        _click(window, "capsuleVerb", "Fillet edges")
+        _click(window, "capsuleAnswer", "No")
+        field, = _named(window, "capsuleField")
+        if typed is not None:
+            assert field.text() == "1" and not field.property("remembered")
+            window.command_line.input.setText(typed)
+            window.command_line.submit_input()
+            _settle(window)
+            assert not window.processor.busy
+    assert field.text() == "2.5"
+    assert field.property("remembered"), "warmer: it is yours"
+    assert "last value" in field.toolTip()
+    _click(window, "capsuleAccept", "OK")
+    assert not window.processor.busy
+
+
 def test_typing_shows_in_the_capsule_where_you_are_looking(windows):
     window = windows()
     window.command_line.run_command("circle")
@@ -115,20 +137,6 @@ def test_typing_shows_in_the_capsule_where_you_are_looking(windows):
     _settle(window)
     field, = _named(window, "capsuleField")
     assert field.text() == "5,5,0"
-
-
-def test_the_view_menu_hides_it_and_the_choice_is_kept(windows):
-    window = windows()
-    view = next(a.menu() for a in window.menuBar().actions()
-                if a.text().replace("&", "") == "View")
-    action, = [a for a in view.actions() if a.text() == "Capsule"]
-    assert action.isCheckable() and action.isChecked()
-    action.trigger()
-    _settle(window)
-    assert not window.capsule.widget.isVisible()
-    again = windows()
-    assert not again.capsule.shown
-    assert again.capsule.widget is None or not again.capsule.widget.isVisible()
 
 
 def test_it_moves_to_the_pane_you_work_in_and_survives_it_closing(windows):

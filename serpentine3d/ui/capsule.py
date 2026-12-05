@@ -3,7 +3,8 @@
 Holding nothing it offers things to make; holding something, the commands
 that can take it; while a command runs, that command's question, at
 clicking size and where you are already looking. It shrinks to a sliver
-while the view moves, so it never sits on what you are turning.
+while the view moves, so it never sits on what you are turning; or stays
+open, or stays a sliver until clicked, or is off, as you choose (`MODES`).
 
 What it shows is decided in `capsule_model`. This module draws it and
 routes its clicks through the same paths typing takes: a command button
@@ -22,9 +23,10 @@ from __future__ import annotations
 import shiboken6
 from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QRectF,
                             QSize, Qt, QTimer, QVariantAnimation)
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMenu,
-                               QSizePolicy, QToolButton, QWidget)
+from PySide6.QtGui import QAction, QActionGroup, QColor, QPainter, \
+    QPainterPath, QPen
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
+                               QMenu, QSizePolicy, QToolButton, QWidget)
 
 from ..commands.base import resolve
 from . import capsule_model as cm
@@ -35,6 +37,8 @@ SHADOW = 10           # room around the pill for its shadow
 PAD = 6               # inside the pill, around the buttons
 BUTTON = 32           # button height, and an icon button's width
 SLIVER = QSize(56, 6)  # what is left of it while the view moves
+NEAR = QSize(72, 8)   # the sliver with the mouse on it, minimised
+HIT = QSize(104, 26)  # where a click on the minimised sliver lands
 PROMPT_MAX = 340      # widest a running command's prompt gets
 
 OPEN_MS = 200
@@ -42,6 +46,13 @@ CLOSE_MS = 120
 MORPH_MS = 170
 SETTLE_MS = 380       # at rest this long after the view stops, it is back
 DRAG_SLOP = 5         # a press that moves this far is a drag, not a click
+TUCK_MS = 700         # a peek stays this long after the mouse leaves it
+
+# How present it is, most to least, as the menus list them.
+MODES = (("open", "Always open"),
+         ("auto", "Shrinks while you orbit"),
+         ("minimised", "Minimised"),
+         ("off", "Off"))
 
 _STYLE = """
 QWidget#capsuleRow { background: transparent; }
@@ -83,6 +94,9 @@ QLabel#capsuleField {
     font-family: monospace;
 }
 QLabel#capsuleField[placeholder="true"] { color: #74757B; }
+QLabel#capsuleField[placeholder="true"][remembered="true"] {
+    color: #C9A867;
+}
 QFrame#capsuleRule { background: #45464D; border: none; }
 """
 
@@ -128,11 +142,16 @@ class _Field(QLabel):
     which keeps the focus; this shows it where your eyes are, and a click
     here puts the cursor there."""
 
-    def __init__(self, placeholder: str, on_click, parent=None):
+    def __init__(self, placeholder: str, on_click, remembered=False,
+                 parent=None):
         super().__init__(parent)
         self.setObjectName("capsuleField")
         self.placeholder = placeholder
         self._on_click = on_click
+        # your own last answer, in a warmer grey than the command's default
+        self.setProperty("remembered", remembered)
+        self.setToolTip("Your last value. Enter uses it, or type another."
+                        if remembered else "")
         self.setCursor(Qt.CursorShape.IBeamCursor)
         self.setMinimumWidth(72)
         self.setMaximumWidth(220)
@@ -193,15 +212,11 @@ class CapsuleWidget(QWidget):
         row.resize(row.sizeHint())
         row.show()
 
-    def pill_rect(self) -> QRectF:
-        inset = SHADOW * self.capsule.openness
-        return QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
-
     def paintEvent(self, _event):
         t = self.capsule.openness
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        pill = self.pill_rect()
+        pill = self.capsule.pill
         radius = pill.height() / 2
         if t > 0.02:
             # a soft shadow, as rings fading outward
@@ -214,8 +229,11 @@ class CapsuleWidget(QWidget):
                                   radius + grow, radius + grow)
         body = QColor(42, 43, 48, int(150 + 92 * t))
         if t < 0.5:
-            # nearly closed it reads as a handle, light on the model
-            body = QColor(200, 201, 205, 160)
+            # nearly closed it reads as a handle, light on the model, and
+            # gold while a command waits behind it
+            body = (QColor(217, 164, 65, 230) if self.capsule.busy_tint
+                    else QColor(226, 227, 230, 220) if self.capsule.near
+                    else QColor(200, 201, 205, 160))
         path = QPainterPath()
         path.addRoundedRect(pill, radius, radius)
         p.fillPath(path, body)
@@ -252,8 +270,22 @@ class CapsuleWidget(QWidget):
             self.unsetCursor()
             self.capsule.set_edge("top" if middle < pane.height() / 2
                                   else "bottom")
+        elif self._press is not None:
+            self.capsule.peek()          # a click on the sliver opens it
         self._press = None
         self._dragging = False
+        event.accept()
+
+    def enterEvent(self, event):
+        self.capsule.mouse_near(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.capsule.mouse_near(False)
+        super().leaveEvent(event)
+
+    def contextMenuEvent(self, event):
+        self.capsule._context_menu().popup(event.globalPos())
         event.accept()
 
 
@@ -264,7 +296,9 @@ class Capsule(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.shown = bool(window.cfg.get("capsule", "shown", default=True))
+        self.mode = window.cfg.get("capsule", "mode", default="auto")
+        if self.mode not in dict(MODES):
+            self.mode = "auto"
         self.edge = window.cfg.get("capsule", "edge", default="bottom")
         self._widget: CapsuleWidget | None = None
         self._pane = None
@@ -274,7 +308,10 @@ class Capsule(QObject):
         self._accept: QToolButton | None = None
         self._overflow: list = []
         self._held = cm.Held("nothing", 0)
-        self.openness = 1.0
+        self._peeking = False        # opened from the minimised sliver
+        self.near = False            # the mouse is on it
+        self.pill = QRectF()         # where the pill is drawn in the widget
+        self.openness = self._rest()
         self._width = 0.0           # the pill's full width, as it morphs
         self._target_width = 0.0
         self._content_height = BUTTON + 2 * PAD
@@ -296,6 +333,23 @@ class Capsule(QObject):
         self._pending.setSingleShot(True)
         self._pending.setInterval(0)
         self._pending.timeout.connect(self.refresh_now)
+        self._tuck_later = QTimer(self)
+        self._tuck_later.setSingleShot(True)
+        self._tuck_later.setInterval(TUCK_MS)
+        self._tuck_later.timeout.connect(self._tuck_if_left)
+
+        # One set of choices, which View › Capsule and a right-click on
+        # the capsule both show, so the two can never disagree.
+        group = QActionGroup(self)
+        self.mode_actions: list[QAction] = []
+        for mode, label in MODES:
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(mode == self.mode)
+            action.triggered.connect(
+                lambda _=False, m=mode: self.set_mode(m))
+            group.addAction(action)
+            self.mode_actions.append(action)
 
         window.selection.add_listener(self.refresh)
         window.processor.add_listener(self.refresh)
@@ -329,10 +383,49 @@ class Capsule(QObject):
         self.widget.show()
         self.widget.raise_()
 
-    def set_shown(self, shown: bool):
-        self.shown = bool(shown)
-        self.window.cfg.set("capsule", "shown", self.shown)
+    @property
+    def shown(self) -> bool:
+        return self.mode != "off"
+
+    @property
+    def busy_tint(self) -> bool:
+        """Minimised with a command waiting behind it: the sliver says so."""
+        return self.mode == "minimised" and self.window.processor.busy
+
+    def set_mode(self, mode: str):
+        """One of `MODES`, kept for next time."""
+        self.mode = mode
+        self.window.cfg.set("capsule", "mode", mode)
+        for action, (each, _label) in zip(self.mode_actions, MODES):
+            action.setChecked(each == mode)
+        self._peeking = False
+        self._tuck_later.stop()
         self.refresh_now()
+        self._animate_openness(self._rest(), OPEN_MS)
+
+    def peek(self):
+        """Open the minimised capsule until the mouse leaves it."""
+        if self.mode != "minimised" or self._peeking:
+            return
+        self._peeking = True
+        self._tuck_later.stop()
+        self._animate_openness(1.0, OPEN_MS)
+
+    def tuck(self):
+        """Back down to the sliver, from a peek."""
+        self._tuck_later.stop()
+        if not self._peeking:
+            return
+        self._peeking = False
+        self._animate_openness(self._rest(), CLOSE_MS)
+
+    def mouse_near(self, near: bool):
+        self.near = near
+        if near:
+            self._tuck_later.stop()
+        elif self._peeking:
+            self._tuck_later.start()
+        self._place()
 
     def set_edge(self, edge: str):
         self.edge = edge
@@ -345,9 +438,9 @@ class Capsule(QObject):
         self._animate_openness(0.0, CLOSE_MS)
 
     def settle_now(self):
-        """Back to full size: the view is at rest."""
+        """Back as it rests: the view has stopped."""
         self._settle.stop()
-        self._animate_openness(1.0, OPEN_MS)
+        self._animate_openness(self._rest(), OPEN_MS)
 
     def finish_animation(self):
         """Jump every running animation to where it was going."""
@@ -394,23 +487,47 @@ class Capsule(QObject):
             if (not self._held_down
                     and moved.manhattanLength() > DRAG_SLOP):
                 self._held_down = True
-                self.collapse()
+                if self._view_moves():
+                    self.collapse()
         elif kind == QEvent.Type.MouseButtonRelease:
             self._press_at = None
             if self._held_down:
                 self._held_down = False
-                self._settle.start()
+                if self.mode == "auto":
+                    self._settle.start()
         elif kind == QEvent.Type.Wheel:
-            self.collapse()
-            self._settle.start()
+            if self._view_moves():
+                self.collapse()
+                self._settle.start()
         return False
 
+    def _view_moves(self) -> bool:
+        """The view has begun to move: True if the capsule makes way for
+        it. A peek tucks away; always open stays as it is."""
+        if self._peeking:
+            self.tuck()
+        return self.mode == "auto"
+
     def _camera_moved(self):
+        if not self._view_moves():
+            return
         if self.openness > 0.0 or self._open_anim.state() == \
                 QVariantAnimation.State.Running:
             self.collapse()
         if not self._held_down:
             self._settle.start()
+
+    def _rest(self) -> float:
+        """How open it is with the view still."""
+        return 0.0 if self.mode == "minimised" and not self._peeking else 1.0
+
+    def _tuck_if_left(self):
+        widget = self.widget
+        if QApplication.activePopupWidget() is not None or (
+                widget is not None and widget.underMouse()):
+            self._tuck_later.start()     # a menu off it is open, or back
+            return
+        self.tuck()
 
     # -- what it shows --
 
@@ -560,7 +677,8 @@ class Capsule(QObject):
         if view.field:
             placeholder = view.placeholder or (
                 "click, or type" if view.field == "point" else "type")
-            self._field = _Field(placeholder, self.window.command_line.focus)
+            self._field = _Field(placeholder, self.window.command_line.focus,
+                                 view.remembered)
             layout.addWidget(self._field)
         for name, value in view.options:
             chip = self._button(
@@ -654,6 +772,17 @@ class Capsule(QObject):
             action.setToolTip(_hint(one.command))
         return menu
 
+    def _context_menu(self) -> QMenu:
+        """Right-click: how present it is, the tool strip, which edge."""
+        menu = QMenu(self.widget)
+        menu.addActions(self.mode_actions)
+        menu.addSeparator()
+        menu.addAction(self.window._tools_toolbar.toggleViewAction())
+        menu.addSeparator()
+        other = "bottom" if self.edge == "top" else "top"
+        menu.addAction(f"Move to {other}", lambda: self.set_edge(other))
+        return menu
+
     def _palette_entry(self, menu):
         menu.addSeparator()
         action = menu.addAction("Command palette…",
@@ -719,18 +848,29 @@ class Capsule(QObject):
         if widget is None or pane is None or not shiboken6.isValid(pane):
             return
         t = self.openness
-        pill_w = SLIVER.width() + (self._width - SLIVER.width()) * t
-        pill_h = (SLIVER.height()
-                  + (self._content_height - SLIVER.height()) * t)
+        tucked = self.mode == "minimised" and not self._peeking
+        sliver = NEAR if tucked and self.near else SLIVER
+        pill_w = sliver.width() + (self._width - sliver.width()) * t
+        pill_h = (sliver.height()
+                  + (self._content_height - sliver.height()) * t)
         margin = SHADOW * t
         w = round(pill_w + 2 * margin)
         h = round(pill_h + 2 * margin)
+        if self.mode == "minimised":
+            # a sliver is a small thing to hit; the click lands round it
+            w, h = max(w, HIT.width()), max(h, HIT.height())
         x = round((pane.width() - w) / 2)
-        if self.edge == "top":
-            y = round(GAP - margin)
-        else:
-            y = round(pane.height() - GAP - pill_h - margin)
+        top = GAP if self.edge == "top" else pane.height() - GAP - pill_h
+        y = round(top - (h - pill_h) / 2)
         widget.setGeometry(x, y, w, h)
+        self.pill = QRectF((w - pill_w) / 2, (h - pill_h) / 2, pill_w, pill_h)
+        if tucked and t < 0.75:
+            widget.setToolTip("Click to open the capsule. Right-click for "
+                              "how it shows.")
+            widget.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            widget.setToolTip("")
+            widget.unsetCursor()
         row = widget.row
         if row is not None:
             row.setVisible(t > 0.75)

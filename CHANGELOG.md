@@ -11,9 +11,19 @@
   for everything else by family. While a command runs it shows that
   command's question, a box with the value Enter would use, its options and
   answers as buttons, and OK or Done. Typing works exactly as before and
-  shows in the capsule as you type. It shrinks out of the way while you
-  orbit, pan or zoom, can be dragged to the top of the view, and is turned
-  off in View › Capsule.
+  shows in the capsule as you type. View › Capsule, or a right-click on it,
+  sets how present it is: always open, shrinking out of the way while you
+  orbit, pan or zoom (the default), minimised to a sliver you click to open
+  (gold while a command waits behind it), or off. The tool strip stays, and
+  is switched on and off on its own. The capsule can be dragged to the top
+  of the view.
+- **Prompts offer your last value**, as in Rhino: fillet at 2.5 once and the
+  next fillet offers 2.5, and Enter takes it. Every number a command asks
+  for is kept, including a distance you could also drag (extrude, offset,
+  fillet and chamfer edges), for as long as the window is open; a sheet's
+  text and arrow sizes still come from its annotation style. Where a
+  command works out a fresh default, from the size of what you hold, that
+  default stands.
 - **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
   LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
   curves, leaving out text and block instances. A curve made of several

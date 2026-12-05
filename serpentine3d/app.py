@@ -267,6 +267,7 @@ class MainWindow(QMainWindow):
         # comes after both; it puts itself on the active pane.
         from .ui.capsule import Capsule
         self.capsule = Capsule(self)
+        self._capsule_menu.addActions(self.capsule.mode_actions)
         self.capsule.refresh()
         # A plane added, paused or switched off in a view starts or stops
         # it cutting a pane, which the pane's title says.
@@ -1137,14 +1138,8 @@ class MainWindow(QMainWindow):
         tools_toolbar_action.setText("Tools Toolbar")
         m_view.addAction(tools_toolbar_action)
         # Built before the capsule itself, which needs the command engine;
-        # the click finds it by then.
-        capsule_action = m_view.addAction("Capsule")
-        capsule_action.setCheckable(True)
-        capsule_action.setChecked(
-            bool(self.cfg.get("capsule", "shown", default=True)))
-        capsule_action.toggled.connect(
-            lambda on: self.capsule.set_shown(on))
-        self._capsule_action = capsule_action
+        # the capsule puts its choices in it once it is made.
+        self._capsule_menu = m_view.addMenu("Capsule")
         m_view.addSeparator()
         # Four Viewports was two levels down and went unfound (GitHub #5
         # asked for a layout that had shipped), so it sits in View itself.

@@ -19,7 +19,8 @@ import re
 from dataclasses import dataclass
 
 from ..commands.base import (FileReq, IntReq, NumberReq, PointReq,
-                             SelectReq, TextEditorReq, TextReq)
+                             SelectReq, TextEditorReq, TextReq,
+                             offered_number)
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,8 @@ class RunView:
     `field` says whether typing answers it ("point", "number", "text") or
     not (""); `placeholder` is what Enter takes when nothing is typed.
     `accept` names what Enter would do with nothing typed ("Done", "OK"),
-    or is empty where Enter has nothing to give.
+    or is empty where Enter has nothing to give. `remembered` says the
+    placeholder is the answer you gave last time, not the command's own.
     """
     title: str
     prompt: str
@@ -74,6 +76,7 @@ class RunView:
     default_answer: str | None = None
     accept: str = ""
     picked: int = 0
+    remembered: bool = False
     detail: str = ""
 
 
@@ -397,6 +400,9 @@ def running_from(processor) -> RunView | None:
     else:
         field = ""
     default = getattr(req, "default", None)
+    number = offered_number(req, processor.ctx)
+    if number is not None:
+        default = number                 # how far, not where that lands
     picked = processor.picked_count if isinstance(req, SelectReq) else 0
     if isinstance(req, SelectReq):
         accept = ("Done" if picked and picked >= req.min_count else "")
@@ -421,5 +427,6 @@ def running_from(processor) -> RunView | None:
         options=tuple(tuple(o) for o in processor.option_chips()),
         answers=tuple(processor.keyword_chips()),
         default_answer=processor.keyword_default(),
+        remembered=processor.recalled(),
         accept=accept,
         picked=picked)

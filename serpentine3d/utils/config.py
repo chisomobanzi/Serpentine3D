@@ -107,10 +107,11 @@ DEFAULTS = {
     "aliases": {},                     # alias -> command name
     "shortcuts": DEFAULT_SHORTCUTS,    # key sequence -> command name
     "shortcut_defaults_version": SHORTCUT_DEFAULTS_VERSION,
-    # The floating control over the active pane: shown at all, and which
-    # edge of the pane it keeps to (bottom | top).
+    # The floating control over the active pane: how present it is
+    # (open | auto, shrinking while the view moves | minimised | off), and
+    # which edge of the pane it keeps to (bottom | top).
     "capsule": {
-        "shown": True,
+        "mode": "auto",
         "edge": "bottom",
     },
     "display": {

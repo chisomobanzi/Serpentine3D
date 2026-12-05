@@ -1306,7 +1306,8 @@ def cmd_chamfer(ctx):
             ctx.echo(f"{exc}")
             return
 
-    t = yield TextReq("Chamfer distance (or d1,d2)", default="1")
+    t = yield TextReq("Chamfer distance (or d1,d2)", default="1",
+                      remember=True)
     d1, d2 = _parse_chamfer_distances(t, ctx.scene.units)
     if d1 is None:
         ctx.echo("Could not parse distance.")

@@ -97,7 +97,7 @@ def cmd_filletedge(ctx, objs=None):
         from .base import TextReq
         r_text = yield TextReq("Fillet radius (start,end or u:r;u:r for "
                                "variable)",
-                               default="1")
+                               default="1", remember=True)
         radius = _parse_radius(ctx, r_text)
         if radius is None:
             ctx.echo("Could not parse the radius.")
