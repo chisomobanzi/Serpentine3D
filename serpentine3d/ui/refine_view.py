@@ -120,15 +120,28 @@ class PaneRefiner:
         entry = self.meshes.get(obj.id)
         current = entry[1] if entry is not None and entry[0] == base.uid \
             else None
-        oid, done = obj.id, self._vp._refineDone
+        oid, done, asked = obj.id, self._vp._refineDone, self._asked
+
+        def wanted() -> bool:
+            # not once a newer ask has taken its place, or the pane has let
+            # the object go or closed: zoomed in notch by notch, a pane
+            # settles faster than it meshes, and asks left to run to their
+            # end kept its workers busy long after the wheel stopped (#232)
+            return asked.get(oid) == generation
 
         def work():
             try:
-                levels = refine.plan(shape, base, view)
+                levels = refine.budgeted(shape, base, view, wanted)
+                if levels is None:
+                    return
                 if levels == current:
                     done.emit((oid, base.uid, generation, None, None))
                     return
-                mesh = refine.refined(shape, base, levels) if levels else None
+                mesh = None
+                if levels:
+                    mesh = refine.refined(shape, base, levels, wanted)
+                    if mesh is None:
+                        return
                 done.emit((oid, base.uid, generation, levels, mesh))
             except Exception:                           # noqa: BLE001
                 # the pane keeps drawing the mesh it had, which is right
@@ -151,6 +164,12 @@ class PaneRefiner:
         elif self.meshes.pop(oid, None) is None:
             return
         self._changed()
+
+    def stop(self) -> None:
+        """The pane is closing: ask for nothing more, and let what it asked
+        for stop at its next face."""
+        self._timer.stop()
+        self._asked.clear()
 
     def _changed(self) -> None:
         self.epoch += 1

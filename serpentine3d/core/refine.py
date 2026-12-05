@@ -56,12 +56,16 @@ TARGET_PX = 0.5
 # Each level halves the deflection. Eleven of them reach a millionth of the
 # object's size, finer than the float32 offsets a mesh is drawn from can hold.
 MAX_LEVEL = 11
-# The most triangles one object's finer faces may come to, by estimate. A
-# halved deflection about doubles a curved face's triangles. A face is meshed
-# whole at the level its nearest point needs, so up close a big one asks for
-# far more than the corner of it in view; at two million a sphere took
-# minutes. This many mesh and read back in about a second.
+# The most triangles one object's finer faces may come to. A halved
+# deflection about doubles a curved face's triangles. A face is meshed whole
+# at the level its nearest point needs, so up close a big one asks for far
+# more than the corner of it in view; at two million a sphere took minutes.
+# This many mesh and read back in about a second.
 BUDGET = 250_000
+# How many times `budgeted` asks `plan`, when the faces come to more than it
+# foresaw. The second ask foresees as much more as they came to, which is
+# usually enough.
+PASSES = 3
 # Finer faces kept for reuse, counted in triangles, across every pane.
 KEPT_TRIANGLES = 4_000_000
 # Along an edge a mesh strays by its deflection or, where that is looser
@@ -135,6 +139,25 @@ class _Facts:
         self._faces = None
         self._edges = None
         self._edge_number = None
+        # the triangles finer faces came to, and what `foreseen` said they
+        # would: see `excess`
+        self.made = 0
+        self.expected = 0.0
+
+    def foreseen(self, base: DisplayMesh, faces: np.ndarray,
+                 levels: np.ndarray) -> np.ndarray:
+        """The triangles each of `faces` should come to at its level of
+        `levels`: they grow as its sag shrinks, from where it is now."""
+        now = self.sag(base)[faces] / (self.deflection / 2.0 ** levels)
+        return self.counts[faces] * np.maximum(now, 1.0)
+
+    @property
+    def excess(self) -> float:
+        """How many times more triangles this mesh's finer faces have come
+        to than `foreseen` said, at least 1. BRepMesh can mesh a face far
+        finer than its sag says it needs: one of #232's B-spline faces made
+        32 triangles, then 7,526 with its deflection halved once more."""
+        return max(1.0, self.made / self.expected) if self.expected else 1.0
 
     @property
     def faces(self) -> list:
@@ -299,17 +322,66 @@ def plan(shape, base: DisplayMesh, view: View,
     levels = np.zeros(len(boxes), int)
     levels[want] = np.clip(np.ceil(np.log2(
         facts.deflection / (TARGET_PX * pixel[want]))), 1, MAX_LEVEL)
-    counts = facts.counts[facts.valid]
+    numbers = np.flatnonzero(facts.valid)
+    excess = facts.excess
 
     def estimate() -> float:
-        # a face's triangles grow as its sag shrinks, from where it is now
         busy = levels > 0
-        now = sag[busy] / (facts.deflection / 2.0 ** levels[busy])
-        return float((counts[busy] * np.maximum(now, 1.0)).sum())
+        return float(facts.foreseen(base, numbers[busy],
+                                    levels[busy]).sum()) * excess
     while levels.max() > 0 and estimate() > budget:
         levels[levels == levels.max()] -= 1
-    numbers = np.flatnonzero(facts.valid)
     return {int(numbers[i]): int(levels[i]) for i in np.flatnonzero(levels)}
+
+
+def budgeted(shape, base: DisplayMesh, view: View, wanted=None,
+             budget: int = BUDGET) -> dict[int, int] | None:
+    """`plan`'s levels for `view`, held to `budget` by what the faces really
+    mesh to, not only by what `plan` foresees (#232).
+
+    The faces are meshed coarsest first (see `_fit`). Should they come to
+    more than `budget`, `plan` is asked again, now foreseeing as much more
+    as they came to, and if they still will not fit, the faces meshed before
+    the budget ran out are what is kept. Every face meshed is kept, so
+    `refined` reads them back without meshing any again. None once `wanted`
+    says no, as for `refined`."""
+    facts = _facts_for(shape, base)
+    levels, kept = None, {}
+    for _ in range(PASSES):
+        if wanted is not None and not wanted():
+            return None
+        planned = plan(shape, base, view, budget)
+        if planned == levels:
+            break                   # foreseeing more changed nothing
+        levels = planned
+        kept = _fit(base, facts, levels, wanted, budget)
+        if kept is None or kept == levels:
+            break
+    return kept
+
+
+def _fit(base: DisplayMesh, facts: _Facts, levels: dict[int, int], wanted,
+         budget: int) -> dict[int, int] | None:
+    """The faces of `levels`, coarsest first, as far as they mesh to no
+    more than `budget` between them, or None once `wanted` says no.
+
+    The finest faces, beside the eye, are the dearest to mesh, and meshing
+    holds the interpreter: one of #232's took a second and a half, with the
+    view frozen. So the cheap ones go first and say how far `foreseen`
+    falls short, and a face that would not fit then is never meshed."""
+    kept, made = {}, 0
+    for face, level in sorted(levels.items(), key=lambda fl: (fl[1], fl[0])):
+        if wanted is not None and not wanted():
+            return None
+        if made + facts.excess * float(facts.foreseen(
+                base, np.array([face]), np.array([level]))[0]) > budget:
+            break
+        piece = _piece(base, facts, face, level)
+        made += len(piece[2]) if piece is not None else 0
+        if made > budget:
+            break
+        kept[face] = level
+    return kept
 
 
 def _piece(base: DisplayMesh, facts: _Facts, face: int, level: int):
@@ -342,9 +414,14 @@ def _piece(base: DisplayMesh, facts: _Facts, face: int, level: int):
                        else np.zeros((0, 2, 3)))
                       for rs in ([r[0] for r in runs], lifts))
         piece = (*piece, isos, lift)
+    expected = float(facts.foreseen(base, np.array([face]),
+                                    np.array([level]))[0])
     with _lock:
         _pieces[key] = piece
         _kept += len(piece[2]) if piece is not None else 0
+        if piece is not None:
+            facts.made += len(piece[2])
+            facts.expected += expected
         while _kept > KEPT_TRIANGLES and len(_pieces) > 1:
             _old, dropped = _pieces.popitem(last=False)
             _kept -= len(dropped[2]) if dropped is not None else 0
@@ -377,10 +454,15 @@ def _line(base: DisplayMesh, facts: _Facts, edge: int, level: int):
     return pts
 
 
-def refined(shape, base: DisplayMesh, levels: dict[int, int]) -> DisplayMesh:
+def refined(shape, base: DisplayMesh, levels: dict[int, int],
+            wanted=None) -> DisplayMesh | None:
     """`base` with each face in `levels` meshed again at its level, and the
     edges round those faces drawn to match. Faces and edges keep their
-    numbers, so picking and highlighting read it as they read `base`."""
+    numbers, so picking and highlighting read it as they read `base`.
+
+    `wanted`, if given, is asked before each face is meshed: once it says
+    no, nothing will draw the mesh, so it stops there and gives None. The
+    faces meshed by then are kept for the next ask (#232)."""
     if not levels:
         return base
     facts = _facts_for(shape, base)
@@ -390,6 +472,8 @@ def refined(shape, base: DisplayMesh, levels: dict[int, int]) -> DisplayMesh:
     offset = len(base.local)
     done = []
     for face, level in sorted(levels.items()):
+        if wanted is not None and not wanted():
+            return None
         piece = _piece(base, facts, face, level)
         if piece is None:
             continue

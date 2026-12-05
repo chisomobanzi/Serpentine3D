@@ -20,6 +20,15 @@
   with no paint of its own takes the paint inside it, where before it came
   in the colour of one of the file's tags. Contributed by iamahsanmehmood
   (#231).
+- **Zooming in close no longer leaves the app busy, or running after it
+  closes** (#232). A settled view meshes the surfaces it is zoomed in on
+  more finely, and when the wheel turned again before that was done, the
+  old work still ran to its end: notch after notch of it piled up, the
+  view stuttered, and a closed window stayed in the task list for up to a
+  minute. Work a newer view has replaced now stops, and closing a window
+  stops all of it. Some B-spline faces also meshed to four times the
+  triangles each object is allowed, once the eye came close; the limit
+  now holds to what the faces really come to.
 
 ## 0.14.0 (2026-12-03)
 
