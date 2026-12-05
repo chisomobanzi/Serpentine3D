@@ -84,3 +84,18 @@ def test_rectangle_rounded_on_right_cplane():
     assert g.is_closed_curve(shape)
     assert len(g.edges_of(shape)) == 8
     assert _bbox_span(shape) == pytest.approx((0.0, 20.0, 10.0), abs=1e-3)
+
+
+def test_rectangle_rounded_abbreviated_turns_it_off_again():
+    import serpentine3d.commands  # noqa: F401
+    scene = Scene()
+    ctx = CommandContext(scene, SelectionManager(scene), History(scene))
+    proc = CommandProcessor(ctx)
+    # Rounded stays on for the next rectangle, as in Rhino; "Rou" is
+    # enough to turn it off again
+    for inputs in (["Rounded", "0,0,0", "20,10,0", "2"],
+                   ["Rou", "30,0,0", "50,10,0"]):
+        proc.run("rectangle")
+        for inp in inputs:
+            proc.provide_text(inp)
+    assert [len(g.edges_of(o.shape)) for o in scene.all()] == [8, 4]

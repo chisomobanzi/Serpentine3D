@@ -564,19 +564,9 @@ def _rect_from_edge(ctx, rounded: bool = False):
 @command("rectangle", aliases=("rect", "rec"), space="any")
 def cmd_rectangle(ctx):
     """Rectangle corner to corner; or Center out, 3Point to lean it, and Rounded for filleted corners."""
-    rounded = False
-    while True:
-        c1 = yield PointReq(
-            "First corner",
-            extra_options=("Center", "3Point", "Rounded"),
-            choices={"Rounded": ["No", "Yes"]},
-        )
-        if c1 == "Rounded":
-            rounded = not rounded
-            ctx.options["Rounded"] = "Yes" if rounded else "No"
-            continue
-        break
-    rounded = rounded or ctx.opt("Rounded", "No") == "Yes"
+    c1 = yield PointReq("First corner", extra_options=("Center", "3Point"),
+                        choices={"Rounded": ["No", "Yes"]})
+    rounded = ctx.opt("Rounded", "No") == "Yes"
 
     if c1 == "Center":
         yield from _rect_from_center(ctx, rounded=rounded)
