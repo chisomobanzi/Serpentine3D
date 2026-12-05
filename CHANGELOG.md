@@ -10,6 +10,11 @@
   pieces, such as an offset to both sides, is closed only when every piece
   is. `SelColor` selects everything the same colour as the objects you pick,
   whether that colour is their own or their layer's.
+- **Rounded rectangles**, as in Rhino (#216, thanks LCmaster): `Rectangle`
+  has a `Rounded` option, corner to corner, from the center or with 3Point.
+  After the rectangle it asks for the corner radius and shows the result as
+  you move; a radius of 0 keeps the corners sharp. The option stays on for
+  the next rectangle until you turn it off.
 
 ### Changed
 
