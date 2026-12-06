@@ -231,3 +231,18 @@ def test_toolbar_columns_persists_in_window_config(tmp_path, monkeypatch, _qapp)
         assert pal2.columns() == 2
     finally:
         reopened.close()
+
+
+def test_a_long_group_still_stops_at_six_columns(_qapp):
+    """The Curve group has seven tools; the strip still goes no wider
+    than six columns, however far its edge is dragged."""
+    from serpentine3d.ui.tool_palette import MAX_COLUMNS
+    groups = [[(f"Tool {i}", f"tool{i}") for i in range(MAX_COLUMNS + 1)]]
+    p = ToolPalette(groups, lambda command: None, columns=MAX_COLUMNS + 1)
+    try:
+        assert p.columns() == MAX_COLUMNS
+        p.set_columns(MAX_COLUMNS + 1)
+        assert p.columns() == MAX_COLUMNS
+        assert len({b.x() for b in _buttons(p)}) == MAX_COLUMNS
+    finally:
+        p.deleteLater()

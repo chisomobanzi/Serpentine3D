@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QToolButton, QWidget
 
 from .icons import command_icon
+from .theme import ACCENT_DIM
 
 BUTTON = 30            # a square tool button
 GAP = 2
@@ -42,7 +43,8 @@ class ToolPalette(QWidget):
     def __init__(self, groups, invoke, parent=None, *, columns: int = 1):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self._max_columns = max((len(g) for g in groups), default=1)
+        longest = max((len(g) for g in groups), default=1)
+        self._max_columns = max(1, min(longest, MAX_COLUMNS))
         self._columns = max(1, min(int(columns), self._max_columns))
         # An empty column's worth, so that the size hint is answerable from
         # the moment the widget exists: reflow only works out the real
@@ -197,7 +199,7 @@ class _ResizeGrip(QWidget):
         if self._dragging or self._hovered:
             painter = QPainter(self)
             painter.fillRect(self.width() - 2, 0, 2, self.height(),
-                             QColor("#8a6a2f"))
+                             QColor(ACCENT_DIM))
 
 
 class _Strip(QScrollArea):
