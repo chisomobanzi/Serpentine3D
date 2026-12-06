@@ -179,7 +179,8 @@ def _lock_box(panel) -> QCheckBox:
 
 
 def _combo(panel, offers: str) -> QComboBox:
-    return next(c for c in panel.findChildren(QComboBox)
+    # on the page, not the View card under it, which turns the pane
+    return next(c for c in panel.pages.findChildren(QComboBox)
                 if offers in [c.itemText(i) for i in range(c.count())])
 
 

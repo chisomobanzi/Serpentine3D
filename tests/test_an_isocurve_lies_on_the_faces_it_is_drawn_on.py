@@ -130,9 +130,16 @@ def test_shapes_drawn_together_keep_their_lifts_in_step():
     assert len(together.iso_lift) == len(together.local_isos)
 
 
+# A pixel when this 40 unit surface is seen a thousand times bigger than
+# whole, 600 pixels across: the face's push back is its depth slope across
+# one (glPolygonOffset(1, 1)), so a tilted face is pushed back further.
+_PIXEL = 40.0 / 600 / 1000
+
+
 def _hidden(mesh, points, up):
     """Which of `points` the triangles cover, seen by an eye far along
-    `up`, +z or -z: some triangle over the same spot is nearer the eye."""
+    `up`, +z or -z: some triangle over the same spot is nearer the eye
+    than the face's push back makes up for."""
     v = np.asarray(mesh.vertices, float)
     a, b, c = (v[mesh.triangles[:, k]] for k in range(3))
     e0, e1 = b[:, :2] - a[:, :2], c[:, :2] - a[:, :2]
@@ -140,6 +147,8 @@ def _hidden(mesh, points, up):
     keep = np.abs(det) > 1e-12
     a, b, c, e0, e1, det = a[keep], b[keep], c[keep], e0[keep], e1[keep], \
         det[keep]
+    n = np.cross(b - a, c - a)
+    slope = np.hypot(n[:, 0], n[:, 1]) / np.abs(n[:, 2])
     out = []
     for p in points:
         r = p[:2] - a[:, :2]
@@ -149,8 +158,11 @@ def _hidden(mesh, points, up):
         z = a[over, 2] + s[over] * (b[over, 2] - a[over, 2]) \
             + t[over] * (c[over, 2] - a[over, 2])
         # float32 vertices on a 40 unit surface: a few millionths is the
-        # same height, and the face's push back covers it
-        out.append(bool(len(z)) and bool(((z - p[2]) * up > 1e-5).any()))
+        # same height. Across a crease the next triangle can stand a few
+        # hundred-thousandths over a point lifted onto its own (macOS's
+        # mesh of this surface has two), which its push back covers.
+        allow = 1e-5 + slope[over] * _PIXEL
+        out.append(bool(len(z)) and bool(((z - p[2]) * up > allow).any()))
     return np.asarray(out)
 
 

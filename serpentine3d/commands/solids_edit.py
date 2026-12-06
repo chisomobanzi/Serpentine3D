@@ -184,7 +184,7 @@ def cmd_filletedge(ctx, objs=None):
 
 
 @command("chamferedge", aliases=("che",))
-def cmd_chamferedge(ctx):
+def cmd_chamferedge(ctx, objs=None):
     picked = _subobject_edge_map(ctx)
     if picked:
         chosen = [ctx.scene.get(oid) for oid in picked]
@@ -212,8 +212,9 @@ def cmd_chamferedge(ctx):
         ctx.selection.clear()
         ctx.echo(f"Chamfered {done} picked edge(s) at {dist:g}.")
         return
-    objs = yield SelectReq("Select solids to chamfer",
-                           kinds=("solid", "surface"))
+    if objs is None:
+        objs = yield SelectReq("Select solids to chamfer",
+                               kinds=("solid", "surface"))
     read, req = _edge_size_req(
         ctx, objs, "Chamfer distance (click, or type a number)",
         lambda d: g.make_compound(

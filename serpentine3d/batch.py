@@ -9,6 +9,7 @@ Example script:
     doc.add(geo.make_box((0, 0, 0), 100, 100, 100), name="Crate")
     doc.run("filletedge", ["Crate", "", "5"])
     doc.export(args[0] if args else "crate.step")
+    doc.render("crate.png")       # a Cycles still (needs the add-on)
 """
 
 from __future__ import annotations

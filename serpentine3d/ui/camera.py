@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -33,6 +34,12 @@ def drag_pans(projection: str, shift: bool, ctrl: bool = False) -> bool:
     return drag_action(projection, shift, ctrl) == "pan"
 
 
+# Frame guides: the picture's width over its height, by the name it goes by.
+FRAME_ASPECTS = {
+    "2.39": 2.39, "1.85": 1.85, "16:9": 16 / 9, "4:3": 4 / 3,
+    "Off": None,
+}
+
 # cinema sensor presets: (width, height) in millimetres
 SENSORS = {
     "Super35": (24.89, 18.66),
@@ -62,6 +69,29 @@ STANDARD_VIEWS = {
     # length and 120 degrees apart, so you can measure along all of them.
     "isometric": (math.radians(-45), math.atan(1.0 / math.sqrt(2.0))),
 }
+
+#: The corners an isometric view can look from, as azimuths; the tilt is
+#: the isometric one from every corner. Front right is the one above.
+ISO_CORNERS = {
+    "front right": math.radians(-45), "front left": math.radians(-135),
+    "back left": math.radians(135), "back right": math.radians(45),
+}
+
+
+def iso_corner_named(word: str) -> str | None:
+    """The corner a typed word means: "backleft", "back-left", "bl", or
+    as much of one as says which. None when it says none, or two."""
+    w = "".join(c for c in word.lower() if c.isalpha())
+    if not w:
+        return None
+    squashed = {c.replace(" ", ""): c for c in ISO_CORNERS}
+    if w in squashed:
+        return squashed[w]
+    initials = {"".join(p[0] for p in c.split()): c for c in ISO_CORNERS}
+    if w in initials:
+        return initials[w]
+    hits = [c for s, c in squashed.items() if s.startswith(w)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def projection_for(name: str) -> str:
@@ -167,6 +197,7 @@ class Camera:
         self.scene_bounds = None               # ((x,y,z),(x,y,z)); clip_planes
         self.drawing_bounds = None             # the same, without the grid
         self._vp_cache = None                  # see _view_proj
+        self._eye = None                       # (side, ratio); see as_eye
 
     @property
     def sensor(self) -> tuple[float, float]:
@@ -202,7 +233,24 @@ class Camera:
                            -math.sin(self.azimuth) * sign, 0.0])
         else:
             up = Z_UP
-        return look_at(self.position, self.target, up)
+        view = look_at(self.position, self.target, up)
+        if self._eye is None:
+            return view
+        side, ratio = self._eye
+        half = 0.5 * ratio * self.distance
+        if self.projection == "parallel":
+            # No perspective to shift, so the eye turns about the target
+            # (which sits at -distance on the view's Z) instead.
+            angle = -side * math.atan2(half, self.distance)
+            c, s = math.cos(angle), math.sin(angle)
+            turn = np.eye(4)
+            turn[0, 0], turn[0, 2], turn[2, 0], turn[2, 2] = c, s, -s, c
+            to, back = np.eye(4), np.eye(4)
+            to[2, 3], back[2, 3] = self.distance, -self.distance
+            return back @ turn @ to @ view
+        step = np.eye(4)
+        step[0, 3] = -side * half
+        return step @ view
 
     def clip_planes(self) -> tuple[float, float]:
         """Near and far planes wrapped around the scene, not the zoom.
@@ -271,7 +319,33 @@ class Camera:
             half_h = self.distance * math.tan(math.radians(self.fov) / 2)
             half_w = half_h * aspect
             return ortho(-half_w, half_w, -half_h, half_h, near, far)
-        return perspective(self.fov, aspect, near, far)
+        proj = perspective(self.fov, aspect, near, far)
+        if self._eye is not None:
+            # Off-axis: shift the eye's frustum back over the target, so
+            # what sits there lands where the centre camera puts it.
+            side, ratio = self._eye
+            proj[0] += proj[0, 0] * side * 0.5 * ratio * proj[3]
+        return proj
+
+    @contextmanager
+    def as_eye(self, side: int, ratio: float):
+        """Be one eye of a stereo pair for the matrices asked for inside.
+
+        `side` is -1 for the left eye and 1 for the right; the eyes stand
+        `ratio` of the viewing distance apart, so the depth holds as the
+        camera zooms. Both look the way the camera does, their frustums
+        shifted so the target stays where it was: it lands on the screen
+        plane, nearer things come out of it and farther ones sink in.
+        Turning the eyes in towards the target would tilt their pictures
+        apart and give off-centre points a vertical offset as well, which
+        is what makes toe-in stereo tiring. Only the matrices change; the
+        camera's `position`, which picking and sorting use, stays put.
+        """
+        self._eye = (side, float(ratio))
+        try:
+            yield self
+        finally:
+            self._eye = None
 
     def right_up(self) -> tuple[np.ndarray, np.ndarray]:
         fwd = normalize(self.target - self.position)
@@ -331,8 +405,10 @@ class Camera:
         assumes a square window, which only ever leaves room spare.
         """
         if bbox is None:
+            # As much as a new camera shows from 60 away, at any lens.
             self.target = np.zeros(3)
-            self.distance = 60.0
+            self.distance = (60.0 * math.tan(math.radians(45.0) / 2)
+                             / math.tan(math.radians(self.fov) / 2))
             return
         mn, mx = np.asarray(bbox[0], float), np.asarray(bbox[1], float)
         self.target = (mn + mx) / 2
@@ -444,7 +520,7 @@ class Camera:
         """
         bounds, drawn = self.scene_bounds, self.drawing_bounds
         key = (width, height, self.projection, self.fov, self.distance,
-               self.azimuth, self.elevation, tuple(self.target),
+               self.azimuth, self.elevation, tuple(self.target), self._eye,
                None if bounds is None else (tuple(bounds[0]),
                                             tuple(bounds[1])),
                None if drawn is None else (tuple(drawn[0]),

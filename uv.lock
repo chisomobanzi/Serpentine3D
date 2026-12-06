@@ -1594,7 +1594,7 @@ wheels = [
 
 [[package]]
 name = "openskp"
-version = "1.3.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "defusedxml" },
@@ -1605,9 +1605,9 @@ dependencies = [
     { name = "shapely" },
     { name = "trimesh" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cb/51/35c6235e0ff3dae8008881b3a334c4e44da95b8960c51aeb72e9693ab49b/openskp-1.3.0.tar.gz", hash = "sha256:37e73425c610629aa9b564f3ee937bc48fbae843fdd3041d8f98c6e29f753233", size = 372278, upload-time = "2026-09-18T05:35:34.042Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ec/da/e687a689a0b807f9944ef3aa1f646b10efb6419fdedb7315cdbb833309d6/openskp-1.8.0.tar.gz", hash = "sha256:ea8350fd13d0d1ac027289e0c1f182232fd4c5a019c83b64d8ead5c1b07bcf97", size = 486293, upload-time = "2026-12-04T07:12:32.042Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/20/55/8ce51a45f3e5a4efd4558a619bdab3732a4f5411719d2ecff849eff9ed2d/openskp-1.3.0-py3-none-any.whl", hash = "sha256:0a50c54fec2fa6049b213c736053df6fe20e3bfc2a8379b93aa76385791a17a3", size = 261971, upload-time = "2026-09-18T05:35:32.688Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/ad/726e2e4f613b74f3dd907b2ac394afef6424315797b727fdcc17e783b4b0/openskp-1.8.0-py3-none-any.whl", hash = "sha256:33bfb1c485f16180009b7ed5b1c8b17e88bf6c2e93246d3138fb687812f8f034", size = 513158, upload-time = "2026-12-04T07:12:30.645Z" },
 ]
 
 [[package]]
@@ -2552,7 +2552,7 @@ wheels = [
 
 [[package]]
 name = "serpentine3d"
-version = "0.13.1"
+version = "0.14.0"
 source = { editable = "." }
 dependencies = [
     { name = "cadquery-ocp" },
@@ -2590,7 +2590,7 @@ requires-dist = [
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
     { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
     { name = "numpy", specifier = ">=1.26" },
-    { name = "openskp", specifier = ">=1.3,<1.4" },
+    { name = "openskp", specifier = ">=1.8,<1.9" },
     { name = "pye57", specifier = ">=0.4.19,<0.5" },
     { name = "pyopengl", specifier = ">=3.1" },
     { name = "pyside6", specifier = ">=6.6" },

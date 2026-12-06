@@ -117,7 +117,10 @@ def cmd_lockother(ctx):
 def cmd_unlockall(ctx):
     """Unlock every locked object, and every locked item on every sheet,
     whichever space it is run from. A detail's view lock is not one of
-    them: that is `detaillock`'s."""
+    them: that is `detaillock`'s. What was selected stays selected, as
+    `show` leaves it: locking what was in the way, picking what was behind
+    it, then unlocking the rest is the same move."""
+    ctx.keep_selection()
     scene = ctx.scene
     held = [item for lay in scene.layouts
             for _kind, item in _sheet_items(lay) if item.item_locked]
@@ -564,22 +567,44 @@ def cmd_sendbackward(ctx):
         ctx.echo(f"Sent {len(objs)} object(s) backward.")
 
 
+def _resolve_layer(ctx, raw_name: str):
+    """The layer called `raw_name`, made if it is missing; None if blank."""
+    name = raw_name.strip()
+    if not name:
+        ctx.echo("No layer name given.")
+        return None
+    layer = ctx.scene.layers.find_by_name(name)
+    if layer is None:
+        layer = ctx.scene.layers.create(name)
+        ctx.echo(f"Created layer {layer.name}.")
+    return layer
+
+
 @command("changelayer", aliases=("tolayer",))
 def cmd_changelayer(ctx):
     """Move objects to a layer by name (created if missing)."""
     objs = yield SelectReq("Select objects to move to a layer")
     name = yield TextReq("Layer name")
-    name = name.strip()
-    if not name:
-        ctx.echo("No layer name given.")
-        return
-    layer = ctx.scene.layers.find_by_name(name)
+    layer = _resolve_layer(ctx, name)
     if layer is None:
-        layer = ctx.scene.layers.create(name)
-        ctx.echo(f"Created layer {layer.name}.")
+        return
     ctx.scene.update_many([o.id for o in objs], layer_id=layer.id)
     ctx.scene.notify("layers")
     ctx.echo(f"Moved {len(objs)} object(s) to {layer.name}.")
+
+
+@command("copytolayer")
+def cmd_copytolayer(ctx):
+    """Copy objects to a layer by name (created if missing)."""
+    objs = yield SelectReq("Select objects to copy to a layer")
+    name = yield TextReq("Layer name")
+    layer = _resolve_layer(ctx, name)
+    if layer is None:
+        return
+    copies = ctx.scene.copy_to_layer([o.id for o in objs], layer.id)
+    # the originals stay selected, as after Copy and the layer menu's Copy
+    ctx.select_result(objs)
+    ctx.echo(f"Copied {len(copies)} object(s) to {layer.name}.")
 
 
 @command("audit", mutates=False)

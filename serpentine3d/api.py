@@ -12,6 +12,7 @@ from contextlib import contextmanager
 
 from . import fileio
 from .core import geometry as g
+from .utils import math3d
 
 
 # What `layers(action="style")` can set, in the order it sets them, and the
@@ -383,6 +384,7 @@ class SerpApi:
                 if operation == "move":
                     offset = tuple(params.get("offset", (0, 0, 0)))
                     new_shape = g.translate(o.shape, offset)
+                    matrix = math3d.translation(offset)
                 elif operation == "copy":
                     offset = tuple(params.get("offset", (0, 0, 0)))
                     made.append(self.scene.add(
@@ -393,18 +395,22 @@ class SerpApi:
                     axis = tuple(params.get("axis", (0, 0, 1)))
                     angle = float(params.get("angle", 0.0))
                     new_shape = g.rotate(o.shape, center, axis, angle)
+                    matrix = math3d.rotation(center, axis, angle)
                 elif operation == "scale":
                     center = tuple(params.get("center", (0, 0, 0)))
                     if "factors" in params:
+                        factor = tuple(params["factors"])
                         new_shape = g.scale(o.shape, center, 1.0,
-                                            factors=tuple(params["factors"]))
+                                            factors=factor)
                     else:
-                        new_shape = g.scale(o.shape, center,
-                                            float(params.get("factor", 1.0)))
+                        factor = float(params.get("factor", 1.0))
+                        new_shape = g.scale(o.shape, center, factor)
+                    matrix = math3d.scaling(center, factor)
                 elif operation == "mirror":
                     point = tuple(params.get("plane_point", (0, 0, 0)))
                     normal = tuple(params.get("plane_normal", (1, 0, 0)))
                     new_shape = g.mirror(o.shape, point, normal)
+                    matrix = math3d.reflection(point, normal)
                     if params.get("keep_original", False):
                         made.append(self.scene.add(new_shape,
                                                    layer_id=o.layer_id))
@@ -412,7 +418,8 @@ class SerpApi:
                 else:
                     raise ApiError(
                         "operation must be move|copy|rotate|scale|mirror")
-                self.scene.replace_shape(o.id, new_shape)
+                self.scene.replace_shape(o.id, new_shape,
+                                         moved=(o.shape, matrix))
         except g.GeometryError as exc:
             self.history.discard_checkpoint()
             raise ApiError(str(exc)) from exc
@@ -642,6 +649,28 @@ class SerpApi:
             out["projected"] = [[float(p[0]), float(p[1])] for p in scr]
         return out
 
+    def render(self, path: str, width: int = 1920, height: int = 1080,
+               samples: int = 256, camera=None,
+               timeout: float | None = None) -> dict:
+        """Render the model with Cycles to a PNG at `path`.
+
+        `camera` None renders the active view; a standard view's name
+        ("perspective", "top", ...) frames the whole model from there; and
+        {"eye": [x, y, z], "target": [x, y, z], "up": ..., "fov": degrees}
+        places it. Perspective whatever the view, lit and finished as
+        raytraced mode is. `timeout` None waits
+        SERP3D_CYCLES_RENDER_TIMEOUT seconds (600)."""
+        from .raytrace import still
+        self._land_view_flights()
+        vp = self.viewport
+        try:
+            view = still.view_for(self.scene, width, height, camera,
+                                  vp.camera if vp is not None else None)
+            return still.render_to_file(self.scene, path, width, height,
+                                        view, samples, timeout=timeout)
+        except Exception as exc:
+            raise ApiError(f"Render failed: {exc}") from exc
+
     def undo(self) -> dict:
         label = self.history.undo()
         return {"undone": label}
@@ -659,7 +688,7 @@ class SerpApi:
         if display_mode:
             self.viewport.set_display_mode(display_mode)
         if grid is not None:
-            self.viewport.grid_visible = bool(grid)
+            self.viewport.set_grid_visible(bool(grid))
         if zoom_extents:
             self.viewport.zoom_extents()
         self.viewport.update()

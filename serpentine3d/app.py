@@ -29,7 +29,6 @@ from .core.selection import SelectionManager
 from .ui import theme
 from .ui.command_line import CommandLine
 from .ui.dialogs import untether
-from .ui.display_panel import DisplaySettingsDialog
 from .ui.layers_panel import LayersPanel
 from .ui.properties import PropertiesPanel, SubjectTitleBar
 from .ui.dock_title import TabbedTitleBar
@@ -214,10 +213,9 @@ class MainWindow(QMainWindow):
         self._prop_dock.setTitleBarWidget(
             SubjectTitleBar(self.properties, self._prop_dock))
 
-        # Display controls belong to the viewport title menu. Create their
-        # modeless window only when requested, leaving this column for
-        # Properties and Layers.
-        self._display_settings = None
+        # The Cycles download, when offered, and the panes waiting on it.
+        self._cycles_dialog = None
+        self._cycles_panes: list = []
 
         # The panels a field's Enter must stay in, and whose splitter the
         # user drags: see eventFilter.
@@ -243,6 +241,7 @@ class MainWindow(QMainWindow):
         self.ctx.current_path = None
         self.processor = CommandProcessor(self.ctx)
         self._cursor_preview = None
+        self._last_cursor_world = None
         self._file_picker_open = False
         self._form_dialog_open = False
         self._offered_form = None
@@ -553,9 +552,9 @@ class MainWindow(QMainWindow):
 
     def _viewport_title(self, vp) -> str:
         """What a pane is showing, in the order you would say it: the view,
-        then how it is drawn, then whether a clipping plane cuts it. A
-        layout says which sheet instead of the view, since a sheet has no
-        camera to name.
+        then how it is drawn, its lens and whether it is in stereo, then
+        whether a clipping plane cuts it. A layout says which sheet instead
+        of the view, since a sheet has no camera to name.
 
         A hidden plane still cuts, as in Rhino, with nothing on screen to
         show it, so a model missing a part says why where you look first,
@@ -566,7 +565,8 @@ class MainWindow(QMainWindow):
             lay = next((l for l in self.scene.layouts if l.id == vp.space),
                        None)
             place = lay.name if lay else "Layout"
-        title = f"{place} · {vp.display_mode.capitalize()}"
+        from .ui.view_card import pane_summary
+        title = f"{place} · {pane_summary(vp)}"
         return f"{title} · Cut" if vp.is_cut() else title
 
     def _refresh_viewport_titles(self):
@@ -630,8 +630,9 @@ class MainWindow(QMainWindow):
         for mode in vp.DISPLAY_MODES:
             toggle(mode.capitalize(), vp.display_mode == mode,
                    lambda m=mode: vp.set_display_mode(m))
-        self._action(menu, "Display settings…", None,
-                     lambda: self._show_display_settings(vp))
+        if vp.space == "model":
+            toggle("Anaglyph Stereo", vp.stereo,
+                   lambda: self._toggle_stereo(vp))
         self._clip_planes_menu(vp, menu)
         if self.scene.layouts:
             # A space tab swaps the whole arrangement, but a space is still
@@ -655,6 +656,14 @@ class MainWindow(QMainWindow):
         self._action(menu, "Single Viewport", None,
                      lambda: self.run_command("1view"))
         return menu
+
+    def _toggle_stereo(self, vp):
+        """Stereo on or off in `vp`, which need not be the active pane."""
+        vp.set_stereo(not vp.stereo)
+        self.statusBar().showMessage(
+            f"Anaglyph stereo {'on' if vp.stereo else 'off'} in this "
+            "viewport. The stereo command sets the separation and colours.",
+            5000)
 
     def _clip_planes_menu(self, vp, menu):
         """Which clipping planes cut this pane, each one a tick to switch
@@ -719,25 +728,34 @@ class MainWindow(QMainWindow):
             self.scene, plane_id, view, on,
             before=lambda: self.history.checkpoint("clipping plane views"))
 
-    def _show_display_settings(self, vp):
-        """Open one set of controls for the pane whose menu was used."""
-        dialog = self._display_settings
-        if dialog is not None and dialog.viewport is not vp:
-            dialog.close()
-            dialog = None
+    def offer_cycles_download(self, pane=None):
+        """Raytraced mode was asked for and there is no Cycles build to
+        load, but there is a download: say what it is, fetch it if wanted,
+        and switch ``pane`` over once it is in. Not while the window is
+        unseen (tests, scripts): there is nobody to ask."""
+        if not self.isVisible():
+            return
+        if pane is not None and pane not in self._cycles_panes:
+            self._cycles_panes.append(pane)
+        dialog = self._cycles_dialog
         if dialog is None:
-            dialog = DisplaySettingsDialog(vp, self)
-            self._display_settings = dialog
-
-            def forget(_result):
-                if self._display_settings is dialog:
-                    self._display_settings = None
-
-            dialog.finished.connect(forget)
-        dialog.panel.refresh()
+            from .ui.cycles_download import CyclesDownloadDialog
+            dialog = self._cycles_dialog = CyclesDownloadDialog(self)
+            dialog.installed.connect(self._cycles_installed)
+            dialog.rejected.connect(self._cycles_panes.clear)
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+
+    def _cycles_installed(self, prefix: str):
+        import shiboken6
+        panes, self._cycles_panes = self._cycles_panes, []
+        for vp in panes:
+            if shiboken6.isValid(vp):
+                vp.set_display_mode("raytraced")
+        # After the switch, which rewrites the status line.
+        self.statusBar().showMessage(
+            f"The Cycles renderer is installed in {prefix}.", 8000)
 
     def _wire_viewport(self, vp):
         # Object snaps belong to the drawing, including while a command moves
@@ -747,6 +765,8 @@ class MainWindow(QMainWindow):
         vp.setAcceptDrops(True)
         vp.installEventFilter(self)
         vp.displayModeChanged.connect(self._update_status)
+        vp.cyclesWanted.connect(
+            lambda pane=vp: self.offer_cycles_download(pane))
         vp.layoutSelectionChanged.connect(self._update_status)
         vp.layoutSelectionChanged.connect(self.properties.refresh)
         vp.history = self.history
@@ -1001,7 +1021,8 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         groups = [
             [("Line", "line"), ("Polyline", "polyline"), ("Curve", "curve"),
-             ("Circle", "circle"), ("Arc", "arc"), ("Rectangle", "rectangle")],
+             ("Circle", "circle"), ("Arc", "arc"), ("Rectangle", "rectangle"),
+             ("Polygon", "polygon")],
             [("Extrude", "extrude"), ("Revolve", "revolve"),
              ("Loft", "loft"), ("Planar surface", "planarsrf"),
              ("Sweep 1 rail", "sweep1"), ("Sweep 2 rails", "sweep2")],
@@ -1013,7 +1034,7 @@ class MainWindow(QMainWindow):
              ("Boolean difference", "booleandifference"),
              ("Boolean intersection", "booleanintersection")],
             [("Trim", "trim"), ("Split", "split"), ("Offset", "offset"),
-             ("Fillet", "fillet")],
+             ("Fillet", "fillet"), ("Chamfer", "chamfer")],
             [("Join", "join"), ("Explode", "explode"),
              ("Control points", "pointson"), ("Delete", "delete")],
         ]
@@ -1102,6 +1123,8 @@ class MainWindow(QMainWindow):
                      lambda: self.run_command("ghosted"))
         self._action(m_view, "Rendered", None,
                      lambda: self.run_command("rendered"))
+        self._action(m_view, "Raytraced", None,
+                     lambda: self.run_command("raytraced"))
         self._action(m_view, "Technical", None,
                      lambda: self.run_command("technical"))
         m_view.addSeparator()
@@ -1128,6 +1151,9 @@ class MainWindow(QMainWindow):
         m_view.addSeparator()
         self._action(m_view, "Toggle Grid", "F7",
                      lambda: self.run_command("grid"))
+        self._action(m_view, "Anaglyph Stereo", None,
+                     lambda: self.run_command("stereo toggle"),
+                     binding="stereo")
 
         m_draft = mb.addMenu("&Drafting")
         self._action(m_draft, "New Layout...", None,
@@ -1205,7 +1231,7 @@ class MainWindow(QMainWindow):
         # and replace its repeat target with the toggle.
         control = resolve(name)
         if (self.processor.busy and control is not None
-                and control.name in ("ortho", "gridsnap")):
+                and control.name in ("ortho", "gridsnap", "gumball")):
             for _ in control.fn(self.ctx):
                 pass
             self.osnap_bar.refresh()
@@ -1277,6 +1303,10 @@ class MainWindow(QMainWindow):
         self.command_line.submit_input()
 
     def _on_option_chip(self, name: str):
+        if self.processor.is_value_option(name):
+            current = dict(self.processor.option_chips()).get(name, "")
+            self.command_line.prefill_option(name, current)
+            return
         self.processor.set_option(name)
         self._live_preview(self.command_line.input.text(), use_cursor=True)
         self.command_line.focus()
@@ -1312,18 +1342,45 @@ class MainWindow(QMainWindow):
             return self.processor.preview_for(req.default)
         return None
 
+    def _typed_constraint(self, cursor=None):
+        if (not self.processor.busy
+                or self.command_workspace.mode == "ai"):
+            return None
+        from .commands.typed_measure import resolve_typed_constraint
+        return resolve_typed_constraint(
+            self.processor.request,
+            self.command_line.input.text(),
+            self.ctx,
+            cursor=cursor,
+        )
+
     def _live_preview(self, text: str, *, use_cursor=False):
         req = self.processor.request
         # Typing supersedes the cursor, even when the text is invalid or
         # cleared. An option chip alone can reuse the current mouse point.
         if not use_cursor:
             self._cursor_preview = None
-        if req is not None and getattr(req, "preview_fn", None) and \
+        tc = None
+        if text.strip() and isinstance(req, PointReq):
+            from .commands.typed_measure import resolve_typed_constraint
+            tc = resolve_typed_constraint(
+                req, text, self.ctx, cursor=self._last_cursor_world)
+        if tc is not None:
+            shape = self.processor.preview_for(tc.preview_value)
+            if tc.rubber_point is not None:
+                self._refresh_rubber(tc.rubber_point)
+        elif req is not None and getattr(req, "preview_fn", None) and \
                 text.strip():
             shape = self.processor.preview_shape(text)
         elif (use_cursor and self._cursor_preview is not None
               and self._cursor_preview[0] is req):
             shape = self.processor.preview_for(self._cursor_preview[1])
+        elif (not text.strip() and self._last_cursor_world is not None
+              and isinstance(req, PointReq)):
+            self._refresh_rubber(self._last_cursor_world)
+            shape = (self.processor.preview_for(self._last_cursor_world)
+                     if getattr(req, "preview_fn", None)
+                     else self._standing_ghost())
         else:
             shape = self._standing_ghost()
         # every pane. A ghost is a shape in the world, not a picture belonging
@@ -1389,7 +1446,11 @@ class MainWindow(QMainWindow):
                 vp.picked_points = picked
                 vp.point_space = space
             self._refresh_rubber(None)
+            if self.command_line.input.text().strip():
+                self._live_preview(
+                    self.command_line.input.text(), use_cursor=True)
         else:
+            self._last_cursor_world = None
             for vp in self.all_viewports():
                 vp.set_point_mode(False)
                 vp.snap_base = None
@@ -1801,6 +1862,16 @@ class MainWindow(QMainWindow):
 
     def _on_point_picked(self, point):
         if isinstance(self.processor.request, PointReq):
+            self._last_cursor_world = point
+            tc = self._typed_constraint(cursor=point)
+            if tc is not None:
+                from .commands.typed_measure import commit_radial_assignment
+                text = self.command_line.take_input().strip()
+                commit_radial_assignment(self.processor.request, text, self.ctx)
+                if isinstance(tc.commit_value, tuple):
+                    self.ctx.last_point = tc.commit_value
+                self.processor.provide(tc.commit_value)
+                return
             self.ctx.last_point = point
             self.processor.provide(point)
 
@@ -1812,24 +1883,37 @@ class MainWindow(QMainWindow):
         self._update_status()
 
     def _on_mouse_world(self, point):
+        self._last_cursor_world = point
+        req = self.processor.request
+        tc = self._typed_constraint(cursor=point)
+        if tc is not None:
+            if tc.rubber_point is not None:
+                self._refresh_rubber(tc.rubber_point, source=self.sender())
+            if isinstance(req, PointReq) and getattr(req, "preview_fn", None):
+                self._cursor_preview = (req, tc.preview_value)
+                self._ghost_now(tc.preview_value)
+            return
         # whichever pane the cursor is in, which is not the same as the one
         # last clicked in: the whole point of picking across panes is that
         # you can leave the one you started in without clicking on the way
         self._refresh_rubber(point, source=self.sender())
-        req = self.processor.request
         if isinstance(req, PointReq) and getattr(req, "preview_fn", None):
             self._cursor_preview = (req, point)
-            # ghost of the pending result under the cursor, ~30Hz cap
-            from PySide6.QtCore import QElapsedTimer
-            timer = getattr(self, "_ghost_timer", None)
-            due = timer is None or timer.elapsed() >= 33
-            if timer is None:
-                timer = self._ghost_timer = QElapsedTimer()
-            if due:
-                timer.restart()
-                ghost = self.processor.preview_for(point)
-                for vp in self.all_viewports():
-                    vp.set_ghost(ghost)
+            self._ghost_now(point)
+
+    def _ghost_now(self, value):
+        """The pending result's ghost for `value`, in every pane, at most
+        about 30 times a second: building one is building the shape."""
+        from PySide6.QtCore import QElapsedTimer
+        timer = getattr(self, "_ghost_timer", None)
+        due = timer is None or timer.elapsed() >= 33
+        if timer is None:
+            timer = self._ghost_timer = QElapsedTimer()
+        if due:
+            timer.restart()
+            ghost = self.processor.preview_for(value)
+            for vp in self.all_viewports():
+                vp.set_ghost(ghost)
 
     def _refresh_rubber(self, cursor, source=None):
         """`source` is the pane the cursor is in, and gets the number."""
@@ -2527,6 +2611,12 @@ class MainWindow(QMainWindow):
         # user chose with default-constructed geometry.
         if self.isVisible():
             self._remember_window()
+        # A raytraced pane renders on threads of its own, and every pane
+        # meshes on workers: stop them with the window, not whenever the
+        # interpreter gets round to it.
+        for pane in self.findChildren(Viewport):
+            pane.close_live_source()
+            pane.stop_workers()
         if self.command_workspace.console is not None:
             self.command_workspace.console.shutdown()
         if self.command_workspace.assistant is not None:
@@ -3018,7 +3108,8 @@ class MainWindow(QMainWindow):
         from .utils.updates import check_for_update
 
         def worker():
-            rel = check_for_update(__version__, platform.system())
+            rel = check_for_update(__version__, platform.system(),
+                                   machine=platform.machine())
             if rel:
                 self.updateAvailable.emit(rel)
 
@@ -3053,7 +3144,7 @@ class MainWindow(QMainWindow):
         from . import __version__
         from .utils.updates import check_for_update
         rel = self._pending_update or check_for_update(
-            __version__, platform.system())
+            __version__, platform.system(), machine=platform.machine())
         self._show_update_result(rel)
 
     def _show_update_result(self, rel):
@@ -3189,6 +3280,16 @@ class MainWindow(QMainWindow):
                 and not self.command_line.input.hasFocus()):
             self.command_line.focus()
             self.command_line.input.insert(text)
+            self._live_preview(self.command_line.input.text(), use_cursor=True)
+            return
+        if (ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and self.processor.busy):
+            # A click in a viewport gives it the keyboard, and picking is
+            # clicking: the Enter that ends the picking arrives here, not at
+            # the command line. It answers the prompt the same way, with
+            # whatever has been typed there.
+            self.command_line.submit_input()
+            ev.accept()
             return
         if ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             if not self.processor.busy and self.processor.last_command:
@@ -3274,6 +3375,7 @@ class _ViewportTitleBar(QWidget):
 
         vp.viewChanged.connect(lambda _name: self.refresh())
         vp.displayModeChanged.connect(self.refresh)
+        vp.viewSettingsChanged.connect(self.refresh)
         self.refresh()
 
     def mouseDoubleClickEvent(self, ev):

@@ -5,6 +5,8 @@ import numpy as np
 from ..core import geometry as g
 from .base import (
     UNDO_POINT, IntReq, PointReq, SelectReq, command, frame_sides, quadrant)
+from .session_options import set_sticky
+from .typed_measure import pick_radius
 
 
 def _back_at_the_start(p, pts) -> bool:
@@ -108,8 +110,20 @@ def cmd_curve(ctx):
     The curve is pulled toward the points rather than run through them,
     and Degree decides how far.
     """
-    degree = 3
+    degree = max(1, int(ctx.opt("Degree", "3")))
     pts = []
+
+    def _sync_degree():
+        # the Degree chip, typed as Degree=2: refused below 1 as the
+        # Degree prompt refuses it, rather than quietly made 1
+        nonlocal degree
+        asked = int(ctx.opt("Degree", str(degree)))
+        if asked < 1:
+            ctx.echo("Degree must be at least 1.")
+            return False
+        degree = asked
+        return True
+
     while True:
         opts = ["Degree"]
         if len(pts) >= 3:
@@ -123,13 +137,19 @@ def cmd_curve(ctx):
         p = yield PointReq(
             prompt, rubber_pts=list(pts), allow_empty=len(pts) >= 2,
             extra_options=tuple(opts),
+            choices={"Degree": [str(degree)]},
+            option_changed=_sync_degree,
             # the chain between control points is the control polygon, which
-            # is part of what you are drawing rather than a stand-in for it
-            preview_fn=_curve_ghost(g.make_control_curve, pts, degree=degree))
+            # is part of what you are drawing rather than a stand-in for it;
+            # read the degree as drawn, so a changed Degree shows at once
+            preview_fn=lambda p: _curve_ghost(
+                g.make_control_curve, pts, degree=degree)(p))
         if p is None:
             break
         if p == "Degree":
             degree = yield IntReq("Degree", default=degree, minimum=1)
+            ctx.options["Degree"] = str(degree)
+            set_sticky(ctx, ctx.current_command, "Degree", str(degree))
             continue
         if p == "Close" or _back_at_the_start(p, pts):
             obj = ctx.add(g.make_control_curve(pts, degree=degree,
@@ -223,18 +243,7 @@ def cmd_circle(ctx):
         return g.make_circle(center, r, normal=normal) if r > 1e-9 else None
 
     xdir = tuple(ctx.cplane.xdir)
-    rp = yield PointReq("Radius (click, or type a number)",
-                        number_from=(center, xdir),
-                        rubber_from=center, preview_fn=_circle_to,
-                        extra_options=("Diameter",))
-    if rp == "Diameter":
-        # the click means the same thing either way — a point on the rim —
-        # but a typed number is now the width across rather than to the edge
-        rp = yield PointReq(
-            "Diameter (click, or type a number)",
-            number_from=lambda v: tuple(
-                c + (v / 2) * d for c, d in zip(center, xdir)),
-            rubber_from=center, preview_fn=_circle_to)
+    rp = yield from pick_radius(ctx, center, xdir, _circle_to)
     r = math.dist(center, rp)
     if r < 1e-9:
         ctx.echo("Zero radius — no circle created.")
@@ -259,9 +268,10 @@ def cmd_arc(ctx):
             return (g.make_circle(center, r, normal=normal)
                     if r > 1e-9 else None)
 
-        start = yield PointReq("Start of arc (click, or type the radius)",
-                               number_from=(center, tuple(ctx.cplane.xdir)),
-                               rubber_from=center, preview_fn=_ring_to)
+        start = yield from pick_radius(
+            ctx, center, tuple(ctx.cplane.xdir), _ring_to,
+            radius_prompt="Start of arc (click, or type the radius)",
+            diameter_prompt="Start of arc (click, or type the diameter)")
         if math.dist(center, start) < 1e-9:
             ctx.echo("Zero radius — no arc created.")
             return
@@ -420,7 +430,47 @@ def cmd_ellipse(ctx):
              f"{ctx.as_typed(math.dist(center, tp)):g}).")
 
 
-def _rect_from_center(ctx):
+def _finish_rectangle(ctx, shape, anchor, axis_dir, rounded: bool):
+    """Commit a sharp rectangle, or prompt for a corner radius with live preview."""
+    if not rounded:
+        obj = ctx.add(shape)
+        ctx.echo(f"Created {obj.name}.")
+        return
+
+    import math
+
+    def _round_to(p):
+        r = math.dist(anchor, p)
+        if r < 1e-9:
+            return shape
+        try:
+            return g.fillet_corners(shape, r)
+        except g.GeometryError:
+            return None
+
+    rp = yield PointReq(
+        "Corner radius (click, or type a number)",
+        number_from=(anchor, axis_dir),
+        number_any_way=True,
+        radial=True,
+        rubber_from=anchor,
+        preview_fn=_round_to,
+    )
+    r = math.dist(anchor, rp)
+    if r < 1e-9:
+        obj = ctx.add(shape)
+        ctx.echo(f"Created {obj.name}.")
+        return
+    try:
+        final = g.fillet_corners(shape, r)
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc} — no rectangle created.")
+        return
+    obj = ctx.add(final)
+    ctx.echo(f"Created {obj.name} (r={ctx.as_typed(r):g}).")
+
+
+def _rect_from_center(ctx, rounded: bool = False):
     """Center then a corner — or a length and a width, both spread evenly."""
     cpt = yield PointReq("Center of rectangle")
     cp = ctx.cplane          # after the pick: it may have entered a detail
@@ -463,11 +513,11 @@ def _rect_from_center(ctx):
     if shape is None:
         ctx.echo("Zero width — no rectangle created.")
         return
-    obj = ctx.add(shape)
-    ctx.echo(f"Created {obj.name}.")
+    yield from _finish_rectangle(
+        ctx, shape, cpt, tuple(float(a) for a in cp.xdir), rounded)
 
 
-def _rect_from_edge(ctx):
+def _rect_from_edge(ctx, rounded: bool = False):
     """One whole side then a width, so the rectangle can lean.
 
     The corner-to-corner rectangle stands square to the plane's axes; this
@@ -507,21 +557,22 @@ def _rect_from_edge(ctx):
     if shape is None:
         ctx.echo("Zero width — no rectangle created.")
         return
-    obj = ctx.add(shape)
-    ctx.echo(f"Created {obj.name}.")
+    yield from _finish_rectangle(
+        ctx, shape, a, tuple(float(x) for x in cp.xdir), rounded)
 
 
 @command("rectangle", aliases=("rect", "rec"), space="any")
 def cmd_rectangle(ctx):
-    """Rectangle corner to corner; or Center out, or 3Point to lean it."""
-    c1 = yield PointReq("First corner",
-                        extra_options=("Center", "3Point"))
+    """Rectangle corner to corner; or Center out, 3Point to lean it, and Rounded for filleted corners."""
+    c1 = yield PointReq("First corner", extra_options=("Center", "3Point"),
+                        choices={"Rounded": ["No", "Yes"]})
+    rounded = ctx.opt("Rounded", "No") == "Yes"
 
     if c1 == "Center":
-        yield from _rect_from_center(ctx)
+        yield from _rect_from_center(ctx, rounded=rounded)
         return
     if c1 == "3Point":
-        yield from _rect_from_edge(ctx)
+        yield from _rect_from_edge(ctx, rounded=rounded)
         return
     cp = ctx.cplane
 
@@ -567,7 +618,7 @@ def cmd_rectangle(ctx):
         _u, wv, _w = cp.from_world(wp)
         c2 = cp.to_world(far_u, wv, w1)
     if cp.is_world_xy():
-        obj = ctx.add(g.make_rectangle(c1, c2))
+        shape = g.make_rectangle(c1, c2)
     else:
         u1, v1, _ = cp.from_world(c1)
         u2, v2, _ = cp.from_world(c2)
@@ -576,8 +627,211 @@ def cmd_rectangle(ctx):
             raise GeometryError("Degenerate rectangle")
         pts = [cp.to_world(u1, v1), cp.to_world(u2, v1),
                cp.to_world(u2, v2), cp.to_world(u1, v2)]
-        obj = ctx.add(g.make_polyline(pts, closed=True))
-    ctx.echo(f"Created {obj.name}.")
+        shape = g.make_polyline(pts, closed=True)
+    yield from _finish_rectangle(
+        ctx, shape, c1, tuple(float(a) for a in cp.xdir), rounded)
+
+
+def _sync_polygon_state(ctx, state: dict, include_mode: bool = False):
+    raw = ctx.opt("NumSides", str(state["sides"]))
+    try:
+        val = int(round(float(raw)))
+    except (TypeError, ValueError):
+        ctx.echo("Number of sides must be at least 3.")
+        return False
+    if val < 3:
+        ctx.echo("Number of sides must be at least 3.")
+        return False
+    if val != state["sides"]:
+        state["sides"] = val
+        set_sticky(ctx, ctx.current_command, "NumSides", str(val))
+    if include_mode:
+        mode = ctx.opt("Mode", state["mode"])
+        if mode in ("Inscribed", "Circumscribed") and mode != state["mode"]:
+            state["mode"] = mode
+            set_sticky(ctx, ctx.current_command, "Mode", mode)
+    return True
+
+
+def _ask_polygon_sides(ctx, state: dict):
+    n = yield IntReq("Number of sides", default=state["sides"], minimum=3)
+    state["sides"] = max(3, int(n))
+    ctx.options["NumSides"] = str(state["sides"])
+    set_sticky(ctx, ctx.current_command, "NumSides", str(state["sides"]))
+
+
+def _polygon_from_edge(ctx, state: dict):
+    """Regular polygon built from one picked edge and optional Flip side."""
+    import math
+    while True:
+        a = yield PointReq(
+            "Start of edge",
+            extra_options=("NumSides",),
+            choices={"NumSides": [str(state["sides"])], "Flip": ["No", "Yes"]},
+            option_changed=lambda: _sync_polygon_state(ctx, state),
+        )
+        if a == "NumSides":
+            yield from _ask_polygon_sides(ctx, state)
+            continue
+        break
+    normal = tuple(ctx.cplane.normal)
+    xdir = tuple(ctx.cplane.xdir)
+    flip = ctx.opt("Flip", "No") == "Yes"
+
+    def _sync_edge():
+        nonlocal flip
+        if _sync_polygon_state(ctx, state) is False:
+            return False
+        flip = ctx.opt("Flip", "No") == "Yes"
+        return True
+
+    def _edge_to(p):
+        try:
+            return g.make_polygon_edge(
+                a, p, sides=state["sides"], normal=normal, flip=flip)
+        except g.GeometryError:
+            return None
+
+    b = yield PointReq(
+        "End of edge (click, or type a number)",
+        number_from=(a, xdir),
+        number_any_way=True,
+        rubber_from=a,
+        preview_fn=_edge_to,
+        choices={"NumSides": [str(state["sides"])], "Flip": ["No", "Yes"]},
+        option_changed=_sync_edge,
+    )
+    if math.dist(a, b) < 1e-9:
+        ctx.echo("Zero edge — no polygon created.")
+        return
+    obj = ctx.add(g.make_polygon_edge(
+        a, b, sides=state["sides"], normal=normal, flip=flip))
+    ctx.echo(f"Created {obj.name} ({state['sides']} sides).")
+
+
+def _polygon_star(ctx, state: dict):
+    """Closed 2N-vertex star polygon from center, outer corner, and inner radius."""
+    import math
+    while True:
+        center = yield PointReq(
+            "Center of star",
+            extra_options=("NumSides",),
+            choices={"NumSides": [str(state["sides"])]},
+            option_changed=lambda: _sync_polygon_state(ctx, state),
+        )
+        if center == "NumSides":
+            yield from _ask_polygon_sides(ctx, state)
+            continue
+        break
+    normal = tuple(ctx.cplane.normal)
+    xdir = tuple(ctx.cplane.xdir)
+
+    def _outer_to(p):
+        try:
+            return g.make_polygon(center, p, sides=state["sides"], normal=normal)
+        except g.GeometryError:
+            return None
+
+    corner = yield from pick_radius(
+        ctx, center, xdir, _outer_to,
+        radius_prompt="Corner of star (click, or type the radius)",
+        diameter_prompt="Outer diameter of star (click, or type a number)",
+        choices={"NumSides": [str(state["sides"])]},
+        option_changed=lambda: _sync_polygon_state(ctx, state),
+    )
+    if math.dist(center, corner) < 1e-9:
+        ctx.echo("Zero outer radius — no star created.")
+        return
+
+    def _star_to(p):
+        r2 = math.dist(center, p)
+        if r2 < 1e-9:
+            return None
+        try:
+            return g.make_star_polygon(
+                center, corner, r2, sides=state["sides"], normal=normal)
+        except g.GeometryError:
+            return None
+
+    inner = yield PointReq(
+        "Second radius of star (click, or type a number)",
+        number_from=(center, xdir),
+        number_any_way=True,
+        rubber_from=center,
+        preview_fn=_star_to,
+        choices={"NumSides": [str(state["sides"])]},
+        option_changed=lambda: _sync_polygon_state(ctx, state),
+    )
+    r2 = math.dist(center, inner)
+    if r2 < 1e-9:
+        ctx.echo("Zero inner radius — no star created.")
+        return
+    obj = ctx.add(g.make_star_polygon(
+        center, corner, r2, sides=state["sides"], normal=normal))
+    ctx.echo(f"Created {obj.name} ({state['sides']}-point star).")
+
+
+@command("polygon", aliases=("pg",), space="any",
+         per_run_options=("Flip",))
+def cmd_polygon(ctx):
+    """Regular closed N-sided polygon; Inscribed, Circumscribed, Edge, or Star."""
+    import math
+
+    state = {
+        "sides": max(3, int(round(float(ctx.opt("NumSides", "6"))))),
+        "mode": ctx.opt("Mode", "Inscribed"),
+    }
+    if state["mode"] not in ("Inscribed", "Circumscribed"):
+        state["mode"] = "Inscribed"
+
+    while True:
+        center = yield PointReq(
+            "Center of polygon",
+            extra_options=("NumSides", "Edge", "Star"),
+            choices={"NumSides": [str(state["sides"])],
+                     "Mode": ["Inscribed", "Circumscribed"]},
+            option_changed=lambda: _sync_polygon_state(
+                ctx, state, include_mode=True),
+        )
+        if center == "NumSides":
+            yield from _ask_polygon_sides(ctx, state)
+            continue
+        if center == "Edge":
+            yield from _polygon_from_edge(ctx, state)
+            return
+        if center == "Star":
+            yield from _polygon_star(ctx, state)
+            return
+        break
+
+    normal = tuple(ctx.cplane.normal)
+    xdir = tuple(ctx.cplane.xdir)
+
+    def _poly_to(p):
+        try:
+            return g.make_polygon(
+                center, p, sides=state["sides"], normal=normal,
+                circumscribed=(state["mode"] == "Circumscribed"))
+        except g.GeometryError:
+            return None
+
+    rp = yield from pick_radius(
+        ctx, center, xdir, _poly_to,
+        radius_prompt="Corner or midpoint of polygon (click, or type the radius)",
+        diameter_prompt="Diameter of polygon (click, or type the diameter)",
+        choices={"NumSides": [str(state["sides"])],
+                 "Mode": ["Inscribed", "Circumscribed"]},
+        option_changed=lambda: _sync_polygon_state(
+            ctx, state, include_mode=True),
+    )
+    if math.dist(center, rp) < 1e-9:
+        ctx.echo("Zero radius — no polygon created.")
+        return
+    obj = ctx.add(g.make_polygon(
+        center, rp, sides=state["sides"], normal=normal,
+        circumscribed=(state["mode"] == "Circumscribed")))
+    ctx.echo(f"Created {obj.name} ({state['sides']} sides, "
+             f"r={ctx.as_typed(math.dist(center, rp)):g}).")
 
 
 @command("closecrv", aliases=("cc", "closecurve"))

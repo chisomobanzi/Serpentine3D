@@ -15,6 +15,46 @@ def cmd_selcrv(ctx):
     yield from ()
 
 
+def _curve_is_closed(shape) -> bool:
+    """Closed when every piece is: an offset to both sides of a circle is
+    two rings in one compound, and one open piece makes the whole open."""
+    from ..core import geometry as g
+    from ..core import occ
+    if shape.ShapeType() != occ.COMPOUND:
+        return g.is_closed_curve(shape)
+    pieces = g.joined_pieces(shape)
+    return bool(pieces) and all(_curve_is_closed(p) for p in pieces)
+
+
+def _select_curves(ctx, *, closed: bool):
+    from ..core.text import TextShape
+    # Text and block instances count as curves elsewhere, but neither is a
+    # curve to open or close.
+    ids = [
+        o.id for o in ctx.scene.selectable_objects()
+        if o.kind == "curve" and not o.block_id
+        and not isinstance(o.shape, TextShape)
+        and _curve_is_closed(o.shape) is closed
+    ]
+    ctx.selection.set(ids)
+    label = "closed curve(s)" if closed else "open curve(s)"
+    ctx.echo(f"Selected {len(ids)} {label}.")
+
+
+@command("selclosedcrv", aliases=("selclosedcurves",), mutates=False)
+def cmd_selclosedcrv(ctx):
+    """Select every closed curve."""
+    _select_curves(ctx, closed=True)
+    yield from ()
+
+
+@command("selopencrv", aliases=("selopencurves",), mutates=False)
+def cmd_selopencrv(ctx):
+    """Select every open curve."""
+    _select_curves(ctx, closed=False)
+    yield from ()
+
+
 @command("selhatch", aliases=("selhatches",), mutates=False)
 def cmd_selhatch(ctx):
     _select_kind(ctx, "hatch", "hatch(es)")
@@ -69,6 +109,24 @@ def cmd_selname(ctx):
     ctx.echo(f"Selected {len(ids)} object(s) matching '{text}'.")
 
 
+def _color_key(rgb: tuple[float, float, float]) -> tuple[int, int, int]:
+    """Compare display colours at 8-bit RGB precision."""
+    return tuple(round(float(c) * 255) for c in rgb[:3])
+
+
+@command("selcolor", mutates=False)
+def cmd_selcolor(ctx):
+    """Select objects with the same display colour as the picked object(s)."""
+    objs = yield SelectReq("Select objects to match colour")
+    targets = {_color_key(ctx.scene.color_of(o)) for o in objs}
+    ids = [
+        o.id for o in ctx.scene.selectable_objects()
+        if _color_key(ctx.scene.color_of(o)) in targets
+    ]
+    ctx.selection.set(ids)
+    ctx.echo(f"Selected {len(ids)} object(s) matching colour.")
+
+
 @command("sellast", mutates=False)
 def cmd_sellast(ctx):
     objs = ctx.scene.all()
@@ -111,6 +169,8 @@ def cmd_isolate(ctx):
 
 @command("unisolate")
 def cmd_unisolate(ctx):
+    # what was picked among the isolated stays picked, as `show` leaves it
+    ctx.keep_selection()
     hidden = getattr(ctx, "_isolated", [])
     n = ctx.scene.update_many((i for i in hidden if ctx.scene.get(i)),
                               visible=True)

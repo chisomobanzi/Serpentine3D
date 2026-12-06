@@ -1,6 +1,7 @@
 """Editing commands: delete, join, hide/show, selection, undo/redo, layers."""
 
 from ..core import geometry as g
+from ..core.materials import PRESETS as _MATERIAL_PRESETS
 from .base import (
     NumberReq, OptionReq, PointReq, SelectReq, TextReq, command)
 
@@ -233,35 +234,50 @@ def cmd_join(ctx):
 
 @command("offset")
 def cmd_offset(ctx):
-    objs = yield SelectReq("Select curve to offset", kinds=("curve",),
-                           max_count=1)
+    """Offset a planar curve; BothSides offsets both ways, Cap closes open ends."""
     from . import dragging
     from .base import PointReq
+
+    choices = {"BothSides": ["No", "Yes"], "Cap": ["None", "Flat", "Round"]}
+    objs = yield SelectReq("Select curve to offset", kinds=("curve",),
+                           max_count=1, choices=choices)
     shape = objs[0].shape
+    normal = tuple(ctx.cplane.normal)
     mid = dragging.curve_middle(shape)
-    out = dragging.offset_direction(shape, tuple(ctx.cplane.normal))
+    out = dragging.offset_direction(shape, normal)
     read = dragging.signed_along(mid, out)
+
+    def _build(v):
+        return g.offset_curve_ribbon(
+            shape, v,
+            both_sides=(ctx.opt("BothSides", "No") == "Yes"),
+            cap=ctx.opt("Cap", "None"),
+            normal=normal,
+        )
 
     def _offset_to(p):
         v = read(p)
         if abs(v) < 1e-9:
             return None
         try:
-            return g.offset_curve(shape, v)
+            shapes = _build(v)
         except g.GeometryError:
             return None
+        return shapes[0] if len(shapes) == 1 else g.make_compound(shapes)
 
     dp = yield PointReq("Offset distance (click a side, or type a number)",
                         axis_lock=(mid, out),
                         number_from=(mid, out), rubber_from=mid,
-                        preview_fn=_offset_to)
+                        choices=choices, preview_fn=_offset_to)
     dist = read(dp)
     if abs(dist) < 1e-9:
         ctx.echo("Zero offset — nothing created.")
         return
-    new_shape = g.offset_curve(shape, dist)
-    obj = ctx.scene.add(new_shape, layer_id=objs[0].layer_id)
-    ctx.echo(f"Offset -> {obj.name}.")
+    shapes = _build(dist)
+    made = [ctx.scene.add(s, layer_id=objs[0].layer_id) for s in shapes]
+    ctx.select_result(made)
+    names = ", ".join(o.name for o in made)
+    ctx.echo(f"Offset -> {names}.")
 
 
 # What a fillet is made of, carried on the prompt rather than asked for
@@ -326,9 +342,48 @@ def cmd_fillet(ctx):
                         want_point=True)
     near_b = ctx.pick_points.get(b[0].id)
     if b[0].id == a[0].id:
-        ctx.echo("A curve cannot be filleted with itself.")
+        _fillet_same_curve(ctx, a[0], near_a, near_b)
         return
     _fillet_the_corner(ctx, a[0], b[0], near_a, near_b)
+
+
+def _fillet_same_curve(ctx, obj, near_a, near_b):
+    """Round a corner between two meeting segments of the same polyline."""
+    edges = g.edges_of(obj.shape)
+    if near_a is None or near_b is None or len(edges) < 2:
+        ctx.echo("A curve cannot be filleted with itself.")
+        return
+    ea = g.occ.to_edge(g.edge_near(obj.shape, near_a))
+    eb = g.occ.to_edge(g.edge_near(obj.shape, near_b))
+    if ea.IsSame(eb):
+        ctx.echo("A curve cannot be filleted with itself.")
+        return
+    if g._shared_end(ea, eb) is None:
+        ctx.echo("Those segments do not meet at a corner.")
+        return
+    radius = _fillet_radius(ctx)
+    trim = ctx.opt("Trim", "Yes") == "Yes"
+    if radius <= 0:
+        if not trim:
+            ctx.echo("Radius 0 with Trim=No leaves the curves as they are.")
+        else:
+            ctx.echo("Radius is 0 — that corner is already sharp "
+                     "(type a radius to round it).")
+        return
+    try:
+        joined, arc = g.fillet_polyline_corner(
+            obj.shape, radius, near_a, near_b, plane=ctx.cplane)
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc}")
+        return
+    if trim:
+        new = ctx.scene.replace_shape(obj.id, joined)
+        ctx.select_result([new])
+        ctx.echo(f"Filleted into {new.name} (r={radius:g}).")
+        return
+    added = ctx.scene.add(arc, layer_id=obj.layer_id)
+    ctx.select_result([added])
+    ctx.echo(f"Fillet arc added (r={radius:g}).")
 
 
 def _fillet_the_corner(ctx, first, second, near_a, near_b):
@@ -347,7 +402,8 @@ def _fillet_the_corner(ctx, first, second, near_a, near_b):
         else:
             ea, arc, eb = g.fillet_curves(first.shape, second.shape, radius,
                                           near_a, plane=ctx.cplane)
-            pieces = [ea, arc, eb]
+            # A curve the radius used all of has nothing left to join.
+            pieces = [p for p in (ea, arc, eb) if p is not None]
     except g.GeometryError as exc:
         ctx.echo(f"{exc}")
         return
@@ -406,6 +462,28 @@ def cmd_filletcorners(ctx):
     ctx.echo(f"Rounded every corner of {new.name} (r={radius:g}).")
 
 
+@command("chamfercorners")
+def cmd_chamfercorners(ctx):
+    """Bevel every sharp corner of a polyline at once with one distance."""
+    from .solids_edit import _edge_size_req
+    objs = yield SelectReq("Select polyline to chamfer every corner of",
+                           kinds=("curve",), max_count=1)
+    read, req = _edge_size_req(
+        ctx, objs, "Chamfer distance (click, or type a number)",
+        lambda d: g.chamfer_corners(objs[0].shape, d))
+    dist = read((yield req))
+    if dist < 1e-9:
+        ctx.echo("Zero distance — nothing chamfered.")
+        return
+    try:
+        new = ctx.scene.replace_shape(
+            objs[0].id, g.chamfer_corners(objs[0].shape, dist))
+    except g.GeometryError as exc:
+        ctx.echo(f"{objs[0].name}: {exc}")
+        return
+    ctx.echo(f"Chamfered every corner of {new.name} (d={dist:g}).")
+
+
 @command("explode", aliases=("x",))
 def cmd_explode(ctx):
     objs = yield SelectReq("Select objects to explode")
@@ -430,9 +508,7 @@ def _add_split_piece(ctx, shape, target):
     """Keep a picture's display attributes with each cropped region."""
     if target.kind == "picture":
         obj = ctx.scene.add_from(shape, target)
-        ctx.scene.update(obj.id, linetype=target.linetype,
-                         draw_order=target.draw_order, block_id=target.block_id)
-        return obj
+        return ctx.scene.update(obj.id, block_id=target.block_id)
     return ctx.scene.add(shape, layer_id=target.layer_id)
 
 
@@ -815,6 +891,11 @@ def cmd_hide(ctx):
 
 @command("show", aliases=("unhide",))
 def cmd_show(ctx):
+    """Show every hidden object. What was selected stays selected: hiding
+    something to get at what was behind it, picking that, then showing the
+    rest again is how you find one curve in a big model, and the pick is
+    the point of it."""
+    ctx.keep_selection()
     n = ctx.scene.update_many([o.id for o in ctx.scene.all() if not o.visible],
                               visible=True)
     ctx.echo(f"Showed {n} object(s).")
@@ -890,7 +971,9 @@ def cmd_hideindetail(ctx):
 
 @command("showindetail")
 def cmd_showindetail(ctx):
-    """Show everything the detail you are inside has hidden."""
+    """Show everything the detail you are inside has hidden. What was
+    selected stays selected, as `show` leaves it."""
+    ctx.keep_selection()
     detail = _detail_here(ctx)
     if detail is None:
         return
@@ -1068,19 +1151,15 @@ def cmd_layer(ctx):
     ctx.scene.notify()
 
 
-_MATERIAL_PRESETS = {
-    "Matte":   {"metallic": 0.0, "roughness": 0.9, "opacity": 1.0},
-    "Plastic": {"metallic": 0.0, "roughness": 0.35, "opacity": 1.0},
-    "Metal":   {"metallic": 1.0, "roughness": 0.25, "opacity": 1.0},
-    "Glass":   {"metallic": 0.0, "roughness": 0.05, "opacity": 0.35},
-}
-
-
 @command("material", aliases=("mat",))
 def cmd_material(ctx):
-    """Assign a look (metallic/roughness/opacity) for rendered display
-    and GLB/USD export."""
+    """Give objects a look: a preset such as Gold or Diamond, or your own.
+
+    Rendered and raytraced display show it, and GLB/USD export carries it.
+    A custom look sets metallic, roughness and opacity."""
     objs = yield SelectReq("Select objects for the material")
+    # Each preset is stored whole, its name included, so raytraced mode
+    # finds its transmission and ior and a panel can say which it was.
     preset = yield OptionReq(
         "Material", options=[*_MATERIAL_PRESETS, "Custom", "Remove"],
         default="Matte")
@@ -1099,8 +1178,8 @@ def cmd_material(ctx):
     else:
         mat = dict(_MATERIAL_PRESETS[preset])
     ctx.scene.update_many([o.id for o in objs], material=mat)
-    ctx.echo(f"{preset if preset != 'Custom' else 'Custom'} material on "
-             f"{len(objs)} object(s) — see it with 'rendered'.")
+    ctx.echo(f"{preset} material on {len(objs)} object(s). See it with "
+             "'rendered' or 'raytraced'.")
 
 
 @command("recordhistory", aliases=("history",), mutates=False)
@@ -1176,28 +1255,83 @@ def cmd_smooth(ctx):
     ctx.echo(f"Smoothed {n} curve(s).")
 
 
+def _parse_chamfer_distances(text: str, units: str):
+    """Parse 'd' or 'd1,d2' chamfer distance text in document units."""
+    from ..utils.units import parse_length
+    if "," in text:
+        s1, _, s2 = text.partition(",")
+        d1 = parse_length(s1, units)
+        d2 = parse_length(s2, units)
+        if d1 is None or d2 is None:
+            return None, None
+        return d1, d2
+    d1 = parse_length(text, units)
+    return d1, None
+
+
 @command("chamfer")
 def cmd_chamfer(ctx):
-    """Bevel the corner between two curves with straight cut-offs."""
-    a = yield SelectReq("Select first curve to chamfer", kinds=("curve",),
-                        max_count=1)
-    b = yield SelectReq("Select second curve", kinds=("curve",),
-                        max_count=1, allow_preselected=False)
+    """Bevel the corner between two curves (or within a polyline) with straight cut-offs."""
     from .base import TextReq
-    from ..utils.units import parse_length
+    from .solids_edit import cmd_chamferedge
+
+    held = ctx.selection.objects()
+    edge_objects = [ctx.scene.get(oid)
+                    for oid, kind, _ in ctx.selection.subobjects
+                    if kind == "edge"]
+    if (any(o is not None and o.kind in ("solid", "surface")
+            for o in edge_objects)
+            or (held and all(o.kind in ("solid", "surface") for o in held))):
+        yield from cmd_chamferedge(ctx)
+        return
+
+    trim_choices = {"Trim": ["Yes", "No"]}
+    a = yield SelectReq("Select first curve to chamfer",
+                        kinds=("curve", "solid", "surface"),
+                        max_count=1, choices=trim_choices,
+                        want_point=True, allow_preselected=False)
+    if a[0].kind != "curve":
+        yield from cmd_chamferedge(ctx, objs=a)
+        return
+    near_a = ctx.pick_points.get(a[0].id)
+    b = yield SelectReq("Select second curve", kinds=("curve",),
+                        max_count=1, allow_preselected=False,
+                        choices=trim_choices, want_point=True)
+    near_b = ctx.pick_points.get(b[0].id)
+    same_curve = (b[0].id == a[0].id)
+    if same_curve:
+        try:
+            g._same_curve_corner_edges(a[0].shape, near_a, near_b, "chamfered")
+        except g.GeometryError as exc:
+            ctx.echo(f"{exc}")
+            return
+
     t = yield TextReq("Chamfer distance (or d1,d2)", default="1")
-    if "," in t:
-        s1, _, s2 = t.partition(",")
-        d1 = parse_length(s1, ctx.scene.units)
-        d2 = parse_length(s2, ctx.scene.units)
-    else:
-        d1 = parse_length(t, ctx.scene.units)
-        d2 = None
+    d1, d2 = _parse_chamfer_distances(t, ctx.scene.units)
     if d1 is None:
         ctx.echo("Could not parse distance.")
         return
-    ea, bevel, eb = g.chamfer_curves(a[0].shape, b[0].shape, d1, d2)
-    joined = g.join_curves([ea, bevel, eb])
-    ctx.scene.remove(b[0].id)
-    new = ctx.scene.replace_shape(a[0].id, joined)
-    ctx.echo(f"Chamfered into {new.name}.")
+
+    trim = ctx.opt("Trim", "Yes") == "Yes"
+    try:
+        if same_curve:
+            joined, bevel = g.chamfer_polyline_corner(
+                a[0].shape, d1, d2, near_a=near_a, near_b=near_b)
+        else:
+            ea, bevel, eb = g.chamfer_curves(
+                a[0].shape, b[0].shape, d1, d2, near_a=near_a, near_b=near_b)
+            pieces = [p for p in (ea, bevel, eb) if p is not None]
+            joined = g.join_curves(pieces) if trim else None
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc}")
+        return
+    if trim:
+        if not same_curve:
+            ctx.scene.remove(b[0].id)
+        new = ctx.scene.replace_shape(a[0].id, joined)
+        ctx.select_result([new])
+        ctx.echo(f"Chamfered into {new.name}.")
+    else:
+        added = ctx.scene.add(bevel, layer_id=a[0].layer_id)
+        ctx.select_result([added])
+        ctx.echo("Chamfer bevel added.")

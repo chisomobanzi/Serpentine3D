@@ -19,7 +19,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFontComboBox,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QSpinBox, QStackedWidget, QTabBar, QTableWidget,
+    QPushButton, QSpinBox, QSplitter, QStackedWidget, QTabBar, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -43,6 +43,7 @@ from ..utils.units import (TO_MM, format_paper_length, format_paper_size,
 from . import icons, theme
 from .dock_title import DockTitleBar
 from .layout_view import LINE_VISIBLE
+from .view_card import ViewCard
 from .object_chooser import kind_label
 
 # What the layer page offers for its two widths. Typed values work too; these
@@ -968,6 +969,34 @@ class SubjectHeader(QWidget):
         self.detail.setVisible(bool(subject.detail))
 
 
+class _CurrentPageStack(QStackedWidget):
+    """A stack as tall as the page on show rather than its tallest page,
+    so the View card below gets what the page doesn't use."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def sizeHint(self):
+        page = self.currentWidget()
+        hint = super().sizeHint()
+        return hint if page is None else QSize(hint.width(),
+                                               page.sizeHint().height())
+
+    def minimumSizeHint(self):
+        page = self.currentWidget()
+        hint = super().minimumSizeHint()
+        return hint if page is None else QSize(
+            hint.width(), page.minimumSizeHint().height())
+
+    # A wrapped label gives a page a height that depends on its width, and
+    # the column then asks the stack's own layout, which answers for the
+    # tallest page and never reaches this class. Without it the column
+    # goes by the hints above.
+    def hasHeightForWidth(self):
+        return False
+
+
 class PropertiesPanel(QWidget):
     # How long a selection has to sit still before its exact volume and area
     # are worked out. Long enough that clicking through a drawing measures
@@ -1330,18 +1359,48 @@ class PropertiesPanel(QWidget):
         page.addWidget(self.object_head)
         page.addSpacing(6)
         page.addWidget(_seam())
-        page.addLayout(form)
+        # In a box of its own so that, with nothing selected, the greyed-out
+        # fields make room for the View card rather than sit above it.
+        self._form_box = QWidget()
+        self._form_box.setLayout(form)
+        page.addWidget(self._form_box)
         page.addStretch(1)
         self._build_layer_page()
         self._build_sheet_page()
-        self.pages = QStackedWidget()
+        self.pages = _CurrentPageStack()
         self.pages.addWidget(self.object_page)
         self.pages.addWidget(self.layer_page)
         self.pages.addWidget(self.sheet_page)
 
+        # The pane you last clicked: how it draws, its view, lens and
+        # stereo. Open while there is nothing above it to show.
+        self.view_card = ViewCard(viewport_source, self)
+        # It sits at the foot, as tall as it needs: the page above takes
+        # the spare room, under its header, and the line between them can
+        # be dragged. More grows the card upwards.
+        self._card_height = None        # dragged to, or as tall as it needs
+        self._placing = False
+        self.split = QSplitter(Qt.Orientation.Vertical)
+        self.split.setObjectName("propertiesSplit")
+        self.split.setChildrenCollapsible(False)
+        self.split.setHandleWidth(5)
+        self.split.setStyleSheet(
+            f"#propertiesSplit::handle {{ background: {theme.SEAM}; }}"
+            f"#propertiesSplit::handle:hover {{ background: "
+            f"{theme.ACCENT_DIM}; }}")
+        self.split.addWidget(self.pages)
+        self.split.addWidget(self.view_card)
+        self.split.setStretchFactor(0, 1)
+        self.split.setStretchFactor(1, 0)
+        self.split.splitterMoved.connect(self._card_dragged)
+        self.view_card.openChanged.connect(lambda _on: self._place_card())
+        self.view_card.moreChanged.connect(self._fit_card)
+        self.view_card.contentChanged.connect(self._place_card)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.pages)
+        layout.setSpacing(0)
+        layout.addWidget(self.split)
 
         # Which subject the user last chose to see, "objects" or "layers";
         # shown() falls back to whatever is live when it is not.
@@ -1720,6 +1779,39 @@ class PropertiesPanel(QWidget):
         finally:
             self._letting_go = False
 
+    def _place_card(self):
+        """The View card at the foot: as tall as it was dragged to, else
+        as it needs, never squeezing the page above under its own least.
+        Folded it is its one line, and its line can't be dragged."""
+        total = self.split.height() - self.split.handleWidth()
+        if total <= 0:
+            return
+        card = self.view_card
+        want = card.natural_height()
+        if card.is_open() and self._card_height is not None:
+            want = self._card_height
+        room = total - self.pages.minimumSizeHint().height()
+        height = max(min(want, room), card.minimumSizeHint().height())
+        self._placing = True
+        try:
+            self.split.setSizes([total - height, height])
+        finally:
+            self._placing = False
+        self.split.handle(1).setEnabled(card.is_open())
+
+    def _fit_card(self):
+        """More opened or closed: as tall as the card now needs."""
+        self._card_height = None
+        self._place_card()
+
+    def _card_dragged(self, _pos, _index):
+        if not self._placing and self.view_card.is_open():
+            self._card_height = self.split.sizes()[1]
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._place_card()
+
     def _sync_subject(self):
         """Show the page for the subject on show, then hold the selection
         while it is not the one being edited. Holding tells the selection's
@@ -1733,6 +1825,16 @@ class PropertiesPanel(QWidget):
             self.pages.setCurrentWidget(self.sheet_page)
         else:
             self.pages.setCurrentWidget(self.object_page)
+        live = self.subjects()
+        # Text placing model text shows its lettering and plane here before
+        # there is anything selected, so that counts as something to show.
+        self._form_box.setVisible("objects" in live
+                                  or self._model_text_command_active)
+        # the page is now as tall as what it shows, which the column has
+        # to hear about before it shares the height out again
+        self.object_page.updateGeometry()
+        self.pages.updateGeometry()
+        self.view_card.refresh()
         self.subjectsChanged.emit()
         # Only while the panel can be seen: with Properties closed nothing
         # on screen says why the selection went dim.
@@ -1743,6 +1845,7 @@ class PropertiesPanel(QWidget):
     def showEvent(self, ev):
         super().showEvent(ev)
         self._sync_subject()
+        self._place_card()
 
     def hideEvent(self, ev):
         super().hideEvent(ev)
