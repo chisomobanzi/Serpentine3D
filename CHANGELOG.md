@@ -15,6 +15,10 @@
   After the rectangle it asks for the corner radius and shows the result as
   you move; a radius of 0 keeps the corners sharp. The option stays on for
   the next rectangle until you turn it off.
+- **The Tools toolbar can be dragged wider**, into two to six columns
+  (#189, thanks LCmaster). Drag its right edge and it snaps to whole
+  columns, each group's tools running left to right. One column stays
+  the default, and the width you choose is kept for the next session.
 
 ### Changed
 
