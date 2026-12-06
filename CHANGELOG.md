@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.14.1 (2026-12-06)
+
 ### Added
 
 - **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
@@ -19,14 +29,6 @@
   (#189, thanks LCmaster). Drag its right edge and it snaps to whole
   columns, each group's tools running left to right. One column stays
   the default, and the width you choose is kept for the next session.
-
-### Changed
-
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
 
 ### Fixed
 
