@@ -53,6 +53,9 @@ class PointReq(Req):
     choices: dict | None = None
     preview_fn: object = None             # value/point -> ghost shape
     axis_lock: tuple | None = None        # (base, dir): pick along this axis
+    guides: tuple | None = None           # ((base, dir), ...): lines drawn
+                                          # while picking that the cursor
+                                          # snaps onto near them, and can leave
     number_from: object = None            # (base, dir) or point-fn: '10' ->
                                           # base+10*dir / number_from(10.0)
     number_any_way: bool = False          # that number is a distance from

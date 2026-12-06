@@ -1439,6 +1439,7 @@ class MainWindow(QMainWindow):
                 vp.set_point_mode(True)
                 vp.snap_base = base
                 vp.point_axis = req.axis_lock
+                vp.point_guides = req.guides
                 # a prompt that drags out sides is a frame, which ortho
                 # squares rather than flattening onto an axis
                 vp.point_frame = req.rubber_sides is not None
@@ -1455,6 +1456,7 @@ class MainWindow(QMainWindow):
                 vp.set_point_mode(False)
                 vp.snap_base = None
                 vp.point_axis = None
+                vp.point_guides = None
                 vp.point_frame = False
                 vp.pending_points = []
                 vp.picked_points = []

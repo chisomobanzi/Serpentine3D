@@ -64,6 +64,29 @@ def _what_to_transform(ctx, prompt, **kw):
     return held, objs
 
 
+def _tangent_lines(ctx, held, through) -> tuple | None:
+    """The lines a held control point can move along and keep its curve
+    tangent to the curve its end runs on from (a blend's second point), laid
+    through the point the move is taken from: moving along one of them
+    moves the point along its tangent."""
+    lines = []
+    for obj_id, idxs in (held or {}).get("cv", {}).items():
+        obj = ctx.scene.get(obj_id)
+        if obj is None or obj.kind != "curve":
+            continue
+        others = [o.shape for o in ctx.scene.visible_objects()
+                  if o.kind == "curve" and o.id != obj_id]
+        guides = g.tangent_guides(obj.shape, others)
+        for i in idxs:
+            if i not in guides:
+                continue
+            along = tuple(float(c) for c in guides[i][1])
+            if not any(abs(sum(a * b for a, b in zip(along, d))) > 1 - 1e-9
+                       for _, d in lines):
+                lines.append((tuple(through), along))
+    return tuple(lines) or None
+
+
 def _copy_choices(ctx, default="No"):
     """Copy=No/Yes, offered for whole objects only. A held face or edge is
     part of its object, so there is no copy to make of it: it is turned,
@@ -352,7 +375,8 @@ def cmd_move(ctx):
 
     target = PointReq("Point to move to (click, or type a distance)",
                       rubber_from=p1, choices=choices, preview_fn=_preview,
-                      option_changed=_constraints)
+                      option_changed=_constraints,
+                      guides=_tangent_lines(ctx, held, p1))
     _constraints()
     p2 = yield target
     offset = _offset(p2)
