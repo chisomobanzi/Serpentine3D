@@ -2,9 +2,11 @@
 
 Holding nothing it offers things to make; holding something, the commands
 that can take it; while a command runs, that command's question, at
-clicking size and where you are already looking. It shrinks to a sliver
-while the view moves, so it never sits on what you are turning; or stays
-open, or stays a sliver until clicked, or is off, as you choose (`MODES`).
+clicking size and where you are already looking. By default it is a
+sliver that opens by itself for a command that asks you something, and
+goes back once the command is done; or it stays open, shrinking to a
+sliver while the view moves, or stays open even then, or is off, as you
+choose (`MODES`).
 It keeps to the bottom edge of the pane, or the left, right or top
 (`EDGES`); on a side it stands upright, a column rather than a row.
 
@@ -56,7 +58,7 @@ TUCK_MS = 700         # a peek stays this long after the mouse leaves it
 # How present it is, most to least, as the menus list them.
 MODES = (("open", "Always open"),
          ("auto", "Shrinks while you orbit"),
-         ("minimised", "Minimised"),
+         ("minimised", "Minimised until a command runs"),
          ("off", "Off"))
 
 # Where it keeps to, as the menus list them; on a side it stands upright.
@@ -320,9 +322,9 @@ class Capsule(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.mode = window.cfg.get("capsule", "mode", default="auto")
+        self.mode = window.cfg.get("capsule", "mode", default="minimised")
         if self.mode not in dict(MODES):
-            self.mode = "auto"
+            self.mode = "minimised"
         self.edge = window.cfg.get("capsule", "edge", default="bottom")
         if self.edge not in dict(EDGES):
             self.edge = "bottom"
@@ -417,6 +419,11 @@ class Capsule(QObject):
         self._place()
         self.widget.show()
         self.widget.raise_()
+        if (self._view is not None
+                and not cm.answered_elsewhere(self.window.processor)):
+            # a command is asking: minimised, it opens for the question
+            # without a click, and goes back once the command is done
+            self.peek()
         if (self._peeking and not self.window.processor.busy
                 and not self.near and not self._tuck_later.isActive()):
             self._tuck_later.start()     # the command it stayed for is done
@@ -427,7 +434,8 @@ class Capsule(QObject):
 
     @property
     def busy_tint(self) -> bool:
-        """Minimised with a command waiting behind it: the sliver says so."""
+        """Minimised with a command waiting behind it, as it is while
+        the view turns mid-command: the sliver says so."""
         return self.mode == "minimised" and self.window.processor.busy
 
     def set_mode(self, mode: str):
@@ -444,7 +452,8 @@ class Capsule(QObject):
     def peek(self):
         """Open the minimised capsule until the mouse leaves it, or, with
         a command running, until that command is done: its options turn
-        up while you work in the view, and are there to click."""
+        up while you work in the view, and are there to click. A click on
+        the sliver peeks, and so does any command that asks something."""
         if self.mode != "minimised" or self._peeking:
             return
         self._peeking = True

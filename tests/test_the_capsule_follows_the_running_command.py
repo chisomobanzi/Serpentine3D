@@ -5,7 +5,8 @@ chips, and Done when Enter would finish something."""
 import pytest
 
 import serpentine3d.commands  # noqa: F401  registers every command
-from serpentine3d.commands.base import CommandContext, CommandProcessor
+from serpentine3d.commands.base import (CommandContext, CommandProcessor,
+                                        OptionReq)
 from serpentine3d.core import geometry as g
 from serpentine3d.core.history import History
 from serpentine3d.core.scene import Scene
@@ -93,3 +94,19 @@ def test_a_number_default_reads_without_a_trailing_zero(env):
     assert view.field == "number"
     assert view.placeholder == "360"
     assert view.accept == "OK"
+
+
+def test_a_question_with_a_window_of_its_own_is_answered_there(env):
+    """A path has its file chooser, typography its editor: a minimised
+    capsule has nothing to open for. A point or a number it does."""
+    _scene, _sel, proc = env
+    proc.run("pictureframe")
+    if isinstance(proc.request, OptionReq):
+        proc.provide_text("Add")
+    assert cm.running_from(proc) is not None
+    assert cm.answered_elsewhere(proc), proc.request
+    proc.cancel()
+    proc.run("circle")
+    assert not cm.answered_elsewhere(proc)
+    proc.cancel()
+    assert not cm.answered_elsewhere(proc), "nothing running asks nothing"

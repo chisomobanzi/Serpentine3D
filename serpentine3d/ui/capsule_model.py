@@ -383,6 +383,13 @@ def _shown(value) -> str:
     return str(value)
 
 
+def answered_elsewhere(processor) -> bool:
+    """Whether the running command's question has a window of its own (a
+    path its file chooser, typography the text editor), so a minimised
+    capsule has nothing to open for."""
+    return isinstance(processor.request, (FileReq, TextEditorReq))
+
+
 def running_from(processor) -> RunView | None:
     """The running command's question for the capsule, or None when no
     command is running."""

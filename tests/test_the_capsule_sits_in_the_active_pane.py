@@ -156,6 +156,8 @@ def test_it_moves_to_the_pane_you_work_in_and_survives_it_closing(windows):
 
 def test_it_shrinks_while_the_view_moves_and_comes_back(windows):
     window = windows()
+    window.capsule.set_mode("auto")      # "Shrinks while you orbit"
+    window.capsule.finish_animation()
     full = window.capsule.widget.height()
     window.active_viewport.cameraMoved.emit()
     window.capsule.finish_animation()

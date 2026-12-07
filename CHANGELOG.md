@@ -11,11 +11,12 @@
   for everything else by family. While a command runs it shows that
   command's question, a box with the value Enter would use, its options and
   answers as buttons, and OK or Done. Typing works exactly as before and
-  shows in the capsule as you type. View › Capsule, or a right-click on it,
-  sets how present it is: always open, shrinking out of the way while you
-  orbit, pan or zoom (the default), minimised to a sliver you click to open
-  (gold while a command waits behind it, and staying open until a command
-  you start from it is done), or off. The tool strip stays, and
+  shows in the capsule as you type. By default it is minimised to a sliver
+  that opens by itself when a command asks you something, however you
+  started it, and goes back once the command is done; click the sliver to
+  open it any time. View › Capsule, or a right-click on it, sets how
+  present it is instead: always open, open but shrinking out of the way
+  while you orbit, pan or zoom, or off. The tool strip stays, and
   is switched on and off on its own. The capsule sits at the bottom of the
   view, or on its left, right or top edge: drag it there, or choose under
   Position. On a side it stands upright, a column of commands, with the

@@ -108,10 +108,11 @@ DEFAULTS = {
     "shortcuts": DEFAULT_SHORTCUTS,    # key sequence -> command name
     "shortcut_defaults_version": SHORTCUT_DEFAULTS_VERSION,
     # The floating control over the active pane: how present it is
-    # (open | auto, shrinking while the view moves | minimised | off), and
-    # which edge of the pane it keeps to (bottom | left | right | top).
+    # (open | auto, shrinking while the view moves | minimised, a sliver
+    # that opens for a command | off), and which edge of the pane it
+    # keeps to (bottom | left | right | top).
     "capsule": {
-        "mode": "auto",
+        "mode": "minimised",
         "edge": "bottom",
     },
     # The Library's pinned tools, by command name, in the order pinned.

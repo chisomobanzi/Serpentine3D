@@ -1,13 +1,15 @@
 """How present the capsule is, your choice: always open, shrinking while
-the view moves (the default), minimised to a sliver you click to open, or
-off. The tool strip stays an option beside it, whichever you choose."""
+the view moves, minimised to a sliver that opens for a command (the
+default), or off. The tool strip stays an option beside it, whichever you
+choose."""
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QMenu
 
-MODES = ["Always open", "Shrinks while you orbit", "Minimised", "Off"]
+MINIMISED = "Minimised until a command runs"
+MODES = ["Always open", "Shrinks while you orbit", MINIMISED, "Off"]
 
 
 @pytest.fixture
@@ -73,8 +75,7 @@ def test_the_view_menu_offers_four_ways_and_the_strip(windows):
     assert [a.text() for a in actions] == MODES + ["Position"]
     actions = actions[:4]
     assert all(a.isCheckable() for a in actions)
-    assert [a.text() for a in actions if a.isChecked()] == [
-        "Shrinks while you orbit"]
+    assert [a.text() for a in actions if a.isChecked()] == [MINIMISED]
     strip, = [a for a in _view_menu(window).actions()
               if a.text() == "Tools Toolbar"]
     assert strip.isChecked() and window._tools_toolbar.isVisible(), (
@@ -94,7 +95,7 @@ def test_always_open_does_not_shrink_while_the_view_moves(windows):
 
 def test_minimised_is_a_sliver_a_click_opens(windows):
     window = windows()
-    _choose(window, "Minimised")
+    _choose(window, MINIMISED)
     capsule = window.capsule
     assert capsule.widget.isVisible()
     assert capsule.openness == 0.0
@@ -112,24 +113,67 @@ def test_minimised_is_a_sliver_a_click_opens(windows):
     assert windows().capsule.mode == "minimised", "the choice is kept"
 
 
-def test_minimised_stays_down_while_a_command_runs(windows):
+def _titles(window):
+    return [w.text() for w in window.capsule.widget.findChildren(QLabel)
+            if w.objectName() == "capsuleTitle" and w.isVisible()]
+
+
+def test_minimised_opens_by_itself_for_a_command_that_asks(windows):
+    """A typed command opens it, with the command's question and choices
+    there to click, and it goes back to the sliver once the command is
+    done."""
     window = windows()
-    _choose(window, "Minimised")
+    _choose(window, MINIMISED)
+    capsule = window.capsule
     window.command_line.run_command("circle")
     _settle(window)
-    capsule = window.capsule
-    assert capsule.openness == 0.0, "it waits to be asked"
-    assert capsule.busy_tint, "but says a command is waiting"
-    capsule.peek()
+    assert capsule.openness == 1.0, "open without a click"
+    assert _titles(window) == ["Circle"]
+    assert "3Point" in _chips(window)
+    _mouse_leaves(window)
+    assert capsule.openness == 1.0, "and stays open while it asks"
+
+    window.processor.provide_text("0,0,0")
+    window.processor.provide_text("5")
     _settle(window)
-    titles = [w.text() for w in capsule.widget.findChildren(QLabel)
-              if w.objectName() == "capsuleTitle" and w.isVisible()]
-    assert titles == ["Circle"]
+    assert not window.processor.busy
+    assert capsule._tuck_later.isActive(), "done, it waits a moment"
+    capsule._tuck_later.stop()
+    capsule._tuck_later.timeout.emit()
+    capsule.finish_animation()
+    assert capsule.openness == 0.0, "then goes back to the sliver"
+
+
+def test_a_command_that_asks_nothing_leaves_it_minimised(windows):
+    window = windows()
+    _choose(window, MINIMISED)
+    window.command_line.run_command("zoomextents")
+    _settle(window)
+    assert not window.processor.busy
+    assert window.capsule.openness == 0.0
+    assert not window.capsule._tuck_later.isActive(), "nothing to tuck"
+
+
+def test_minimised_opens_again_for_the_next_command(windows):
+    window = windows()
+    _choose(window, MINIMISED)
+    capsule = window.capsule
+    window.command_line.run_command("circle")
+    _settle(window)
+    window.processor.cancel()
+    _settle(window)
+    _mouse_leaves(window)
+    assert capsule.openness == 0.0
+    window.command_line.run_command("line")
+    _settle(window)
+    capsule.finish_animation()
+    assert capsule.openness == 1.0
+    assert _titles(window) == ["Line"]
 
 
 def test_a_peek_tucks_away_once_the_mouse_leaves(windows):
     window = windows()
-    _choose(window, "Minimised")
+    _choose(window, MINIMISED)
     capsule = window.capsule
     capsule.peek()
     capsule.finish_animation()
@@ -161,7 +205,7 @@ def test_a_command_started_from_a_peek_keeps_it_open_until_done(windows):
     """Its options turn up while you work in the view, so the capsule
     stays open to click them, and tucks away once the command is done."""
     window = windows()
-    _choose(window, "Minimised")
+    _choose(window, MINIMISED)
     capsule = window.capsule
     capsule.peek()
     capsule.mouse_near(True)
@@ -194,20 +238,19 @@ def test_a_command_started_from_a_peek_keeps_it_open_until_done(windows):
     assert capsule.openness == 0.0, "then tucks away"
 
 
-def test_the_gold_sliver_clicked_mid_command_stays_open_for_it(windows):
+def test_mid_command_the_view_turning_leaves_a_gold_sliver(windows):
     window = windows()
-    _choose(window, "Minimised")
+    _choose(window, MINIMISED)
+    capsule = window.capsule
     window.command_line.run_command("circle")
     _settle(window)
-    capsule = window.capsule
-    assert capsule.openness == 0.0
-    capsule.peek()
-    _mouse_leaves(window)
-    assert capsule.openness == 1.0
-    window.processor.cancel()
-    _settle(window)
-    _mouse_leaves(window)
-    assert capsule.openness == 0.0
+    window.active_viewport.cameraMoved.emit()
+    capsule.finish_animation()
+    assert capsule.openness == 0.0, "out of the way while the view turns"
+    assert capsule.busy_tint, "a sliver that says a command is waiting"
+    capsule.settle_now()
+    capsule.finish_animation()
+    assert capsule.openness == 1.0, "and back for the rest of the command"
 
 
 def test_off_hides_it_even_while_a_command_runs(windows):
@@ -234,10 +277,10 @@ def test_right_click_offers_the_same_choices_and_the_strip(windows):
     QApplication.processEvents()
     assert not window._tools_toolbar.isVisible()
     assert window.capsule.widget.isVisible(), "the capsule is not the strip"
-    mode, = [a for a in menu.actions() if a.text() == "Minimised"]
+    mode, = [a for a in menu.actions() if a.text() == "Always open"]
     mode.trigger()
     _settle(window)
-    assert window.capsule.mode == "minimised"
+    assert window.capsule.mode == "open"
     checked = [a.text() for a in _capsule_menu(window).actions()
                if a.isChecked()]
-    assert checked == ["Minimised"], "both menus say the same"
+    assert checked == ["Always open"], "both menus say the same"
