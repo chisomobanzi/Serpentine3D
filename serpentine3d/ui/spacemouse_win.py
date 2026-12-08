@@ -10,8 +10,11 @@ Receiver (VID 256F, PID C652) on a 3DxWare machine:
   and then never receives a single input report. Motion instead comes
   from their SDK, ``siappdll.dll``, which posts a privately registered
   window message; ``SiGetEvent`` turns that into an event buffer.
-* **3DxWare absent** -> :func:`open_hid`. The device falls back to the
-  generic HID stack and its input reports can be read directly.
+* **3DxWare absent** -> :func:`hid_candidates`. The device falls back
+  to the generic HID stack and its input reports can be read directly.
+  Every interface that looks like one is handed up as an unread
+  :class:`HidCandidate`; the navigator says which of them to read, and
+  the reading itself is :class:`HidSource`, one thread per device.
 
 Both routes hand buffers to the navigator's ``feed_sdk_event`` /
 ``feed_hid_report``, which do the decoding; nothing here parses motion.
@@ -240,14 +243,18 @@ def _win32():
     return su, hid, k32
 
 
-def _find_device(su, hid, k32):
-    """(handle, report length) for the multi-axis controller, or None."""
+def _find_devices(su, hid, k32):
+    """(handle, report length) for every multi-axis controller found.
+
+    All of them, not the first: several interfaces on one machine look
+    exactly alike and only one of them carries the gestures.
+    """
     guid = _GUID()
     hid.HidD_GetHidGuid(ctypes.byref(guid))
     dev = su.SetupDiGetClassDevsW(ctypes.byref(guid), None, None, 0x12)
-    found, i = None, 0
+    found, i = [], 0
     try:
-        while found is None:
+        while True:
             did = _DEVICE_INTERFACE_DATA()
             did.cbSize = ctypes.sizeof(did)
             if not su.SetupDiEnumDeviceInterfaces(dev, None,
@@ -283,8 +290,8 @@ def _find_device(su, hid, k32):
                 hid.HidD_FreePreparsedData(pre)
                 if (caps.UsagePage == _USAGE_PAGE and caps.Usage == _USAGE
                         and caps.InputReportByteLength > 0):
-                    found = (handle, caps.InputReportByteLength)
-                    break
+                    found.append((handle, caps.InputReportByteLength))
+                    continue
             k32.CloseHandle(handle)
     finally:
         su.SetupDiDestroyDeviceInfoList(dev)
@@ -352,23 +359,46 @@ class HidSource:
         self.k32.CloseHandle(self._stop)
 
 
-def open_hid(nav):
-    """Connect to the device on Windows' generic HID stack, or None.
+class HidCandidate:
+    """One opened look-alike interface, not yet being read.
 
-    Declines outright when 3DxWare is installed. The interface would open
-    there and simply never deliver a report, and an opened-but-silent
-    device is worse than none: the navigator would count it as connected,
-    stop retrying, and sit on a dead route for the rest of the session.
-    Better to report nothing and let the SDK route keep being retried.
+    The navigator decides what to do with the list of these; all this
+    holds is the handle, so that an unstarted or closed candidate costs
+    no thread.
+    """
+
+    def __init__(self, k32, handle, length):
+        self.k32, self.handle, self.length = k32, handle, length
+        self._source = None
+
+    def start(self, nav):
+        if self._source is None:
+            self._source = HidSource(nav, self.k32, self.handle, self.length)
+
+    def close(self):
+        if self._source is not None:
+            self._source.close()         # joins its thread, frees the handle
+            self._source = None
+        elif self.handle is not None:
+            self.k32.CloseHandle(self.handle)
+        self.handle = None
+
+
+def hid_candidates(nav):
+    """Every device on this host that looks like a SpaceMouse, unopened.
+
+    Declines outright when 3DxWare is installed. The interfaces would
+    open there and simply never deliver a report, and an opened-but-
+    silent device is worse than none: the navigator would count it as
+    connected, stop retrying, and sit on a dead route for the rest of
+    the session. Better to report nothing and let the SDK route keep
+    being retried.
     """
     if _load_siapp() is not None:
-        return None
+        return []
     try:
         su, hid, k32 = _win32()
     except OSError:
-        return None
-    found = _find_device(su, hid, k32)
-    if found is None:
-        return None
-    handle, length = found
-    return HidSource(nav, k32, handle, length)
+        return []
+    return [HidCandidate(k32, handle, length)
+            for handle, length in _find_devices(su, hid, k32)]
