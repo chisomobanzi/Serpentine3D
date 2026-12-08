@@ -32,6 +32,13 @@ def win_sm(tmp_path, monkeypatch):
                         str(tmp_path / "nonexistent.sock"))
     monkeypatch.setattr(sm_mod.SpaceMouseNavigator, "_open_evdev",
                         lambda self: None)
+    # and keep the Windows routes off this machine's real hardware: on
+    # a Windows host with a puck attached they genuinely connect, which
+    # is right in the app and wrong in a test that means "no device"
+    monkeypatch.setattr(sm_mod.SpaceMouseNavigator, "_open_sdk",
+                        lambda self: None)
+    monkeypatch.setattr(sm_mod.SpaceMouseNavigator, "_open_hid",
+                        lambda self: None)
     w = MainWindow()
     a, b = socket.socketpair()      # AF_UNIX on POSIX, AF_INET on Windows
     w.spacemouse.attach_socket(b)
