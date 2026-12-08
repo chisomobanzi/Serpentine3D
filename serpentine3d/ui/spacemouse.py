@@ -1,15 +1,40 @@
 """3Dconnexion SpaceMouse navigation.
 
-Two sources, no third-party dependencies:
+Four sources, no third-party dependencies:
 
-1. **spacenavd** (preferred): speaks the FreeSpacenav daemon's socket
-   protocol directly (``/var/run/spnav.sock``, override with the
+1. **spacenavd** (POSIX, preferred): speaks the FreeSpacenav daemon's
+   socket protocol directly (``/var/run/spnav.sock``, override with the
    ``SPNAV_SOCKET`` env var). Display-server agnostic — works on X11
    and Wayland — and inherits the daemon's calibration and deadzones.
-2. **evdev fallback**: reads the kernel input device straight from
-   ``/dev/input/eventN`` (found via ``/proc/bus/input/devices``) using
-   only the stdlib. Needs read access to the device node (usually the
-   ``input`` group).
+2. **evdev fallback** (Linux): reads the kernel input device straight
+   from ``/dev/input/eventN`` (found via ``/proc/bus/input/devices``)
+   using only the stdlib. Needs read access to the device node (usually
+   the ``input`` group).
+3. **raw USB HID** (Windows, no vendor driver): the bare form Windows
+   presents the device in, where neither of the above exists.
+   :func:`parse_hid_report` turns one input report -- six axes in one
+   report, or three translation and three rotation axes in two -- into
+   spacenavd-style motion and
+   :meth:`SpaceMouseNavigator.feed_hid_report` applies it.
+4. **3Dconnexion SDK** (Windows, 3DxWare installed): the vendor driver
+   claims the device for itself, so the HID path above goes silent and
+   motion comes back as 3DxWare event buffers instead.
+   :func:`parse_sdk_event` turns one buffer into spacenavd-style motion
+   and :meth:`SpaceMouseNavigator.feed_sdk_event` applies it.
+
+3 and 4 are mutually exclusive -- which of them carries the gesture is
+decided by whether the driver is installed, never by us -- and either
+way the view moves exactly as it does on Linux. So on Windows
+``_connect`` tries 4 first and falls back to 3, keeps whichever source
+answered, and names the route it is on; those sources own their own
+delivery and push motion in through :meth:`feed_sdk_event` /
+:meth:`feed_hid_report` rather than through the ``QSocketNotifier`` 1
+and 2 are read with (on Windows that only works for sockets).
+
+1 and 2 cannot exist on Windows (no ``AF_UNIX`` socket, no
+``/dev/input``) and 3 and 4 are never tried off it, so
+:meth:`SpaceMouseNavigator.status` advises the route the host could
+have. ``PLATFORM`` below is that host.
 
 Mapping (turntable camera — the app has no roll):
   - slide left/right  -> pan X
@@ -30,9 +55,13 @@ from __future__ import annotations
 import os
 import socket
 import struct
+import sys
 import time
 
 from PySide6.QtCore import QObject, QSocketNotifier, QTimer
+
+# A seam, so either host's advice can be exercised anywhere.
+PLATFORM = sys.platform
 
 SPNAV_SOCKET = os.environ.get("SPNAV_SOCKET", "/var/run/spnav.sock")
 
@@ -149,6 +178,85 @@ def mapping_for(frame, mode="camera", flip=()):
 
 _DIAL_TIMEOUT = 0.5   # seconds; a daemon that is there answers at once
 
+# Raw device axis order/signs -> spacenavd's (x, y, z, rx, ry, rz).
+# Calibrated against real hardware; shared by the evdev and the Windows
+# HID readers, which both see the same raw axes.
+_RAW_ORDER = (0, 2, 1, 3, 5, 4)
+_RAW_SIGN = (1, -1, -1, 1, -1, -1)
+
+# A SpaceMouse USB HID input report: ID byte then int16 LE axes, either
+# three of them (7 bytes) or six (13 bytes). Those axes already deflect
+# to about +-_FULL, so unlike the evdev ones (+-500) they need no
+# rescaling.
+_HID_REPORT3 = struct.Struct("<Bhhh")
+_HID_REPORT6 = struct.Struct("<Bhhhhhh")
+# Split form: which raw axis report ID 1 and ID 2 each start at.
+_HID_AXIS_BASE = {1: 0, 2: 3}
+
+
+def _hid_report_form(data: bytes):
+    """The layout of one HID input report as (struct, first raw axis).
+
+    None for anything that is not motion (a button or feature report,
+    or a runt). The device decides this, not us; the two forms are:
+
+    - **combined**: report ID 1, 13 bytes -- all six raw axes at once.
+      Many devices send only this, the Universal Receiver among them.
+    - **split**: report ID 1, 7 bytes -- raw axes 0-2 (translation);
+      report ID 2, 7 bytes -- raw axes 3-5 (rotation).
+
+    Report ID 1 serves both, so its form follows the report's length.
+    """
+    if len(data) >= _HID_REPORT6.size and data[0] == 1:
+        return _HID_REPORT6, 0
+    if len(data) >= _HID_REPORT3.size and data[0] in _HID_AXIS_BASE:
+        return _HID_REPORT3, _HID_AXIS_BASE[data[0]]
+    return None
+
+
+def parse_hid_report(data: bytes) -> list[float] | None:
+    """One raw USB HID input report as spacenavd-style motion, or None.
+
+    Pure and platform-independent: no device, no Windows calls. None for
+    a runt report or anything that is not motion (see
+    :func:`_hid_report_form`).
+    """
+    form = _hid_report_form(data)
+    if form is None:
+        return None
+    report, first_axis = form
+    motion = [0.0] * 6
+    for offset, value in enumerate(report.unpack_from(data)[1:]):
+        raw = first_axis + offset
+        motion[_RAW_ORDER[raw]] = value * _RAW_SIGN[raw]
+    return motion
+
+
+# A 3Dconnexion SDK (3DxWare) event buffer: signed native int32 words,
+# word 0 the event type (2 = motion, other types carry no motion) and
+# words 5..10 the six axes TX, TY, TZ, RX, RY, RZ, which begin at byte
+# offset 20. Measured on a Universal Receiver; every other word is an
+# unrelated field. The axes are in the same right-handed frame
+# spacenavd reports in, so they are already its (x, y, z, rx, ry, rz) --
+# no reordering, no sign changes, no rescaling here.
+_SDK_MOTION = 2
+_SDK_TYPE = struct.Struct("i")
+_SDK_AXES = struct.Struct("6i")
+_SDK_AXES_OFF = 5 * _SDK_TYPE.size      # word 5 -> byte 20
+
+
+def parse_sdk_event(data: bytes) -> list[float] | None:
+    """One 3Dconnexion SDK event buffer as spacenavd-style motion, or None.
+
+    Pure and platform-independent: no device, no siappdll, no Windows
+    calls. None for a runt buffer or any event that is not motion.
+    """
+    if len(data) < _SDK_AXES_OFF + _SDK_AXES.size:
+        return None
+    if _SDK_TYPE.unpack_from(data)[0] != _SDK_MOTION:
+        return None
+    return [float(v) for v in _SDK_AXES.unpack_from(data, _SDK_AXES_OFF)]
+
 
 def _dial_spacenavd(path: str):
     """A connected, non-blocking socket to spacenavd, or None.
@@ -183,7 +291,9 @@ class SpaceMouseNavigator(QObject):
         self.sock = None
         self._notifier = None
         self._buf = b""
-        self.source = None            # "spacenavd" | "evdev" | None
+        # "spacenavd" | "evdev" | "3DxWare SDK" | "raw HID" | None
+        self.source = None
+        self._win_source = None       # a Windows route's live source
         self.diag_until = 0.0
         self._diag_last = 0.0
         # set by a calibration while it listens: it is handed every
@@ -202,22 +312,80 @@ class SpaceMouseNavigator(QObject):
     def _connect(self):
         if self.source is not None:
             return
-        fd = None
+        fd = self._connect_posix()
+        if fd is not None:
+            # A POSIX source is a file descriptor: Qt watches it and
+            # calls _read when there is something to read.
+            self._notifier = QSocketNotifier(fd, QSocketNotifier.Type.Read,
+                                             self)
+            self._notifier.activated.connect(self._read)
+        elif PLATFORM.startswith("win"):
+            # A Windows source owns its own delivery instead and pushes
+            # motion in through feed_sdk_event / feed_hid_report.
+            self._connect_windows()
+        if self.source is not None:
+            self._retry.stop()
+
+    def _connect_posix(self):
+        """A readable fd for a POSIX source, or None if there is none.
+
+        Names the route it took in ``self.source``: the daemon first,
+        then the kernel device it speaks for.
+        """
         s = _dial_spacenavd(SPNAV_SOCKET)
         if s is not None:
             self.sock = s
-            fd = s.fileno()
             self.source = "spacenavd"
-        if fd is None:
-            fd = self._open_evdev()
-            if fd is not None:
-                self.source = "evdev"
-        if fd is None:
-            return
-        self._retry.stop()
-        self._notifier = QSocketNotifier(fd, QSocketNotifier.Type.Read,
-                                         self)
-        self._notifier.activated.connect(self._read)
+            return s.fileno()
+        fd = self._open_evdev()
+        if fd is not None:
+            self.source = "evdev"
+        return fd
+
+    def _connect_windows(self):
+        """Look for the device on Windows; True once a route is live.
+
+        The two routes are mutually exclusive, so the preferred one (the
+        vendor SDK, which claims the device whenever 3DxWare is
+        installed) is tried first and the fallback is left untouched
+        when it answers. Neither is given to the QSocketNotifier above:
+        each source owns its delivery and pushes motion in through
+        feed_sdk_event / feed_hid_report.
+        """
+        for name, open_route in (("3DxWare SDK", self._open_sdk),
+                                 ("raw HID", self._open_hid)):
+            src = open_route()
+            if src is not None:
+                self._win_source = src     # keep it alive and delivering
+                self.source = name
+                return True
+        return False
+
+    def _open_sdk(self):
+        """A live 3Dconnexion SDK source, or None without 3DxWare."""
+        return self._open_win_route("open_sdk")
+
+    def _open_hid(self):
+        """A live raw USB HID source, or None if there is no such device."""
+        return self._open_win_route("open_hid")
+
+    def _open_win_route(self, func):
+        """One of ``spacemouse_win``'s openers, or None if it cannot run.
+
+        Everything behind these two names is a vendor DLL or a real
+        device node, so a failure is a thing in the world and not a bug
+        to raise through: a missing 3DxWare, a puck someone unplugged
+        mid-enumeration, a driver in a mood. None of that may stop the
+        app from starting, so the route simply reports itself
+        unavailable and the retry timer tries again later.
+        """
+        if not PLATFORM.startswith("win"):
+            return None
+        try:
+            from . import spacemouse_win
+            return getattr(spacemouse_win, func)(self)
+        except Exception:
+            return None
 
     def _open_evdev(self):
         try:
@@ -252,11 +420,39 @@ class SpaceMouseNavigator(QObject):
                                          QSocketNotifier.Type.Read, self)
         self._notifier.activated.connect(self._read)
 
+    def feed_hid_report(self, data: bytes):
+        """Hook for a Windows HID source: one raw input report."""
+        motion = parse_hid_report(data)
+        if motion is not None:
+            self._apply(motion, [])
+
+    def feed_sdk_event(self, data: bytes, scale: float = 1.0):
+        """Hook for a 3Dconnexion SDK source: one event buffer.
+
+        3DxWare's numbers run several times larger than spacenavd's
+        nominal full deflection, so a live source passes the ratio as
+        ``scale`` to arrive at the same speed as the POSIX routes. The
+        default of 1.0 takes the buffer's axes exactly as they are.
+        """
+        motion = parse_sdk_event(data)
+        if motion is not None:
+            if scale != 1.0:
+                motion = [v * scale for v in motion]
+            self._apply(motion, [])
+
     def status(self) -> str:
-        if self.source is None:
-            return ("no SpaceMouse source — is spacenavd running? "
-                    f"(looked for {SPNAV_SOCKET} and /dev/input)")
-        return f"connected via {self.source}"
+        """Where motion comes from, or how to get it on this host."""
+        if self.source is not None:
+            return f"connected via {self.source}"
+        # Same opening either way, then only the route this host has.
+        if PLATFORM.startswith("win"):
+            advice = ("install 3Dconnexion's 3DxWare driver, or plug the "
+                      "device in and Windows will offer it as a generic "
+                      "HID device.")
+        else:
+            advice = ("is spacenavd running? "
+                      f"(looked for {SPNAV_SOCKET} and /dev/input)")
+        return f"no SpaceMouse source — {advice}"
 
     # ------------------------------------------------------------ events
 
@@ -303,10 +499,9 @@ class SpaceMouseNavigator(QObject):
                         "qqHHi", data, off)
                     if etype == 3 and code < 6:          # EV_ABS
                         # raw kernel axes: X, Y(fwd/back), Z(up/down)
-                        order = (0, 2, 1, 3, 5, 4)
-                        sign = (1, -1, -1, 1, -1, -1)
-                        i = order[code]
-                        motion[i] += value * sign[code] * (_FULL / 500.0)
+                        i = _RAW_ORDER[code]
+                        motion[i] += (value * _RAW_SIGN[code]
+                                      * (_FULL / 500.0))
                     elif etype == 1 and value in (0, 1):  # EV_KEY
                         buttons.append((code - 0x100, value == 1))
         except BlockingIOError:
@@ -317,10 +512,25 @@ class SpaceMouseNavigator(QObject):
         self._apply(motion, buttons)
 
     def _disconnect(self):
+        """Drop whatever route we were on and go back to retrying.
+
+        The one teardown path, so it lets go of every route a connect
+        can take -- a Windows source as well as a watched fd. Only the
+        notifier-driven reads reach it today, but a retry timer running
+        behind a source still held here would be a live-source leak.
+        """
         if self._notifier is not None:
             self._notifier.setEnabled(False)
             self._notifier = None
         self.sock = None
+        if self._win_source is not None:
+            close = getattr(self._win_source, "close", None)
+            if close is not None:
+                try:
+                    close()           # hands back the DLL handle or the
+                except Exception:     # device, and stops its reader
+                    pass
+            self._win_source = None
         self.source = None
         self._retry.start()
 

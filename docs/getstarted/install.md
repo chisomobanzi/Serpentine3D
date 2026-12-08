@@ -50,13 +50,25 @@ A self-contained AppImage recipe lives in `packaging/appimage`:
 
 ## SpaceMouse
 
-3Dconnexion devices work out of the box when
-[spacenavd](https://spacenav.sourceforge.net/) is running
-(`sudo apt install spacenavd`) — Serpentine3D speaks the daemon's
-socket directly, on X11 and Wayland alike. Slide to pan, push/pull to
-zoom, tilt/twist to orbit; buttons default to Fit and Perspective.
-Sensitivity and inversion live in *Settings → Mouse*; the `spacemouse`
-command shows status and a live axis readout (`Diag`).
+3Dconnexion devices work out of the box, by whichever route the host
+offers. Slide to pan, push/pull to zoom, tilt/twist to orbit; buttons
+default to Fit and Perspective. Sensitivity and inversion live in
+*Settings → Mouse*; the `spacemouse` command shows which route you are
+on, plus a live axis readout (`Diag`).
+
+**Linux** — install [spacenavd](https://spacenav.sourceforge.net/)
+(`sudo apt install spacenavd`) and Serpentine3D speaks the daemon's
+socket directly, on X11 and Wayland alike, inheriting its calibration.
+Without the daemon it falls back to reading `/dev/input` itself, which
+needs read access to the device node (usually the `input` group).
+
+**Windows** — install [3Dconnexion's 3DxWare
+driver](https://3dconnexion.com/drivers/) and Serpentine3D takes motion
+from its SDK. With no vendor driver the device turns up on Windows'
+generic HID stack instead and is read directly, so either way works —
+but not both at once: 3DxWare claims the device for itself, so when it
+is installed the generic-HID route goes quiet and the SDK is the one
+that carries your gestures.
 
 If the cap moves the view the wrong way, calibrate it: *Settings → Mouse
 → Calibrate…* (or `spacemouse` then `Calibrate`) asks for five movements
