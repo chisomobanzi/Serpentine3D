@@ -15,7 +15,10 @@ Four sources, no third-party dependencies:
    :func:`parse_hid_report` turns one input report -- six axes in one
    report, or three translation and three rotation axes in two -- into
    spacenavd-style motion and
-   :meth:`SpaceMouseNavigator.feed_hid_report` applies it.
+   :meth:`SpaceMouseNavigator.feed_hid_report` applies it. A host
+   often offers several devices with that same HID usage and only one
+   of them carries the gestures, so this route is a :class:`_HidFanOut`
+   over every candidate rather than a bet on the first enumerated.
 4. **3Dconnexion SDK** (Windows, 3DxWare installed): the vendor driver
    claims the device for itself, so the HID path above goes silent and
    motion comes back as 3DxWare event buffers instead.
@@ -281,6 +284,52 @@ def _dial_spacenavd(path: str):
         return None
 
 
+def _close_hid_candidate(cand):
+    """Hand one candidate's device back, whatever state it is in.
+
+    Closing is housekeeping on a device that may already be gone --
+    unplugged under us, or a handle its driver has given up on -- and a
+    failure there must not strand the candidates beside it, each of
+    which is an OS handle and a reader thread.
+    """
+    try:
+        cand.close()
+    except Exception:
+        pass
+
+
+class _HidFanOut:
+    """Every SpaceMouse look-alike on the host, listened to at once.
+
+    A Windows machine routinely offers several devices with the same HID
+    usage and report length -- a Universal Receiver and the puck on its
+    cable, say -- and only one of them carries the gestures. Which one
+    cannot be told apart before it delivers, so the route starts them
+    all and lets whichever is alive speak. Each candidate pushes only
+    its own device's reports, so a report still arrives exactly once.
+    """
+
+    name = "raw HID"
+
+    def __init__(self, nav, candidates):
+        self.candidates = []
+        for cand in candidates:
+            try:
+                cand.start(nav)
+            except Exception:
+                # One device that will not start -- gone, or claimed by
+                # something else -- may not keep its neighbours shut:
+                # it is handed back and the rest still start.
+                _close_hid_candidate(cand)
+                continue
+            self.candidates.append(cand)
+
+    def close(self):
+        for cand in self.candidates:
+            _close_hid_candidate(cand)
+        self.candidates = []
+
+
 class SpaceMouseNavigator(QObject):
     """Owns the event source and drives the active viewport's camera."""
 
@@ -367,7 +416,25 @@ class SpaceMouseNavigator(QObject):
 
     def _open_hid(self):
         """A live raw USB HID source, or None if there is no such device."""
-        return self._open_win_route("open_hid")
+        candidates = self._hid_candidates()
+        if not candidates:
+            return None
+        fan = _HidFanOut(self, candidates)
+        if not fan.candidates:
+            # None of them would start, so there is no route here. Held
+            # as a live source anyway it would stop the retry timer and
+            # leave the session on a dead route.
+            return None
+        return fan
+
+    def _hid_candidates(self):
+        """Every look-alike on this host, unopened, in enumeration order.
+
+        The seam the raw HID route is built on: enumerating real devices
+        is Win32/ctypes work, so it lives in ``spacemouse_win`` and
+        nothing above here touches a handle.
+        """
+        return self._open_win_route("hid_candidates") or []
 
     def _open_win_route(self, func):
         """One of ``spacemouse_win``'s openers, or None if it cannot run.
