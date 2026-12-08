@@ -100,8 +100,12 @@ class SdkSource:
 
     name = "3DxWare SDK"
 
-    def __init__(self, nav, si, hdl):
+    def __init__(self, nav, si, hdl, odata):
         self.nav, self.si, self.hdl = nav, si, hdl
+        # Held for the life of the connection on purpose: SiOpen is not
+        # documented to copy what it is given, and a buffer freed under
+        # the DLL is the kind of bug that looks like "no events".
+        self._odata = odata
         self.scale = 350.0 / SDK_FULL
         self.evbuf = ctypes.create_string_buffer(_SI_BUF)
         self.gdata = ctypes.create_string_buffer(_SI_BUF)
@@ -141,7 +145,7 @@ def open_sdk(nav):
     hdl = si.SiOpen(b"Serpentine3D", _SI_ANY_DEVICE, None, _SI_EVENT, odata)
     if not hdl:
         return None                      # driver there, no device paired
-    return SdkSource(nav, si, hdl)
+    return SdkSource(nav, si, hdl, odata)
 
 
 # ----------------------------------------------------------------- HID route
