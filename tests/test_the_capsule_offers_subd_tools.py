@@ -33,7 +33,7 @@ def test_held_subd_edges_and_vertices_have_their_own_tools():
     sd = scene.add(sb.box((0, 0, 0), (2, 2, 2), (1, 1, 1)))
     sel = SelectionManager(scene)
     sel.set_subobjects([(sd.id, "edge", 0), (sd.id, "edge", 1)])
-    assert "insertedge" in _commands(cm.held_from(sel))
+    assert {"insertedge", "bevel"} <= set(_commands(cm.held_from(sel)))
     sel.set_subobjects([(sd.id, "vertex", 3)])
     held = cm.held_from(sel)
     assert held.label == "1 Sub-D vertex"

@@ -254,6 +254,7 @@ _PART_VERBS = {
                  _v("mergefaces", "Merge", None, SUBDS),
                  _v("crease", "Crease", None, SUBDS)),
     "subdedge": (_v("insertedge", "Insert edge", None, SUBDS),
+                 _v("bevel", "Bevel", None, SUBDS),
                  _v("crease", "Crease", None, SUBDS),
                  _v("removecrease", "Uncrease", None, SUBDS),
                  _v("dissolve", "Dissolve", None, SUBDS),
