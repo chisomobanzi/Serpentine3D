@@ -180,3 +180,17 @@ def test_move_rotate_and_scale_take_held_subd_parts():
     assert out.topology is shape.topology
     assert set(ctx.selection.subobjects) == {(obj.id, "face", top),
                                              (obj.id, "vertex", 0)}
+
+
+def test_bevel_turns_held_edges_into_strips():
+    scene, ctx, proc, obj = _proc(_box(1))
+    _hold(ctx, obj, *[("edge", e) for e in range(obj.shape.n_edges)])
+    _run(proc, "bevel", "0.5")
+    out = scene.get(obj.id).shape
+    assert out.n_faces == 26 and out.is_closed
+    # an edge that is not held says how to hold it
+    scene, ctx, proc, obj = _proc(_box(1))
+    said = []
+    ctx.echo = said.append
+    _run(proc, "bevel")
+    assert "Ctrl+Shift" in said[-1]

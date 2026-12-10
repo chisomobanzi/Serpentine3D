@@ -299,6 +299,7 @@ Commands that need a file open a filtered chooser by default. Append
 
 | Command | Does |
 |---|---|
+| `bevel` | Bevel held Sub-D edges into strips, so the surface turns tighter. |
 | `bridge` | Join two held Sub-D faces with a curving tube, such as a handle. |
 | `crease` | Make held Sub-D edges sharp, hard or for a number of steps. |
 | `dissolve` (`removeedge`) | Take held Sub-D edges out, merging the faces either side. |

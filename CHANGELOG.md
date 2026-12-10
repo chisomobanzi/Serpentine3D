@@ -16,7 +16,8 @@
   where the curves meet. `Crease` makes edges
   hard or, given a number, softly sharp, and `RemoveCrease` smooths them
   again. To model with it there are `ExtrudeSubD`, `InsertEdge` (an edge
-  loop), `Bridge` (a tube from one face to another: a cup's handle),
+  loop), `Bevel` (edges into strips, for tighter corners), `Bridge` (a
+  tube from one face to another: a cup's handle),
   `Inset`, `MergeFaces`, `Dissolve`, `Fill`, `Reflect` (a half mirrored
   and welded), `OffsetSubD` (a wall with a rim), `Subdivide` and `Join`,
   and Delete takes out held faces. `ToNURBS` turns a Sub-D into sewn NURBS

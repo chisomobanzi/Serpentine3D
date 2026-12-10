@@ -297,3 +297,82 @@ def test_a_bridge_between_faces_on_one_side_stays_a_round_tube():
     gap = np.linalg.norm(mid[b] - mid[a])
     reach = np.max(new @ np.array([np.cos(np.pi / 8), np.sin(np.pi / 8), 0]))
     assert reach - 3.0 > 0.35 * gap
+
+
+# -- bevel -------------------------------------------------------------------
+
+def _edges_where(shape, pred):
+    P = shape.vertices
+    return [i for i, (a, b) in enumerate(shape.edge_keys())
+            if pred(P[a], P[b])]
+
+
+def _euler(shape):
+    return len(shape.vertices) - shape.n_edges + shape.n_faces
+
+
+def test_bevelling_one_box_edge_cuts_a_strip_and_trims_its_ends():
+    box = _box(1)
+    # the edge along x at y = z = 2
+    (e,) = _edges_where(box, lambda p, q: p[1] == q[1] == 2 and
+                        p[2] == q[2] == 2)
+    out = se.bevel_edges(box, [e], 0.5)
+    assert out.is_closed and _consistent(out) and _euler(out) == 2
+    assert out.n_faces == 7 and len(out.vertices) == 10
+    # the end faces lost their corner and gained the strip's two ends
+    assert sorted(len(f) for f in out.faces()) == [4, 4, 4, 4, 4, 5, 5]
+    # nothing is left where the edge was
+    assert not np.any(np.all(np.isclose(out.vertices[:, 1:], 2), axis=1))
+    # the cage lost the chamfer's worth; the smooth surface, now held in
+    # by more cage at that corner, turns it more tightly instead
+    cage_volume = lambda s: _signed_volume(s.with_display("box"))
+    assert np.isclose(cage_volume(box) - cage_volume(out),
+                      0.5 * 0.5 * 0.5 * 4)
+    assert _signed_volume(out) > _signed_volume(box)
+
+
+def test_bevelling_every_box_edge_chamfers_the_cube():
+    box = _box(1)
+    out = se.bevel_edges(box, range(box.n_edges), 0.5)
+    assert out.is_closed and _consistent(out) and _euler(out) == 2
+    # six faces, twelve strips, eight corner triangles
+    assert out.n_faces == 26 and len(out.vertices) == 24
+    assert sorted(len(f) for f in out.faces()).count(3) == 8
+
+
+def test_two_bevelled_edges_meet_at_a_mitre():
+    box = _box(1)
+    a = _edges_where(box, lambda p, q: p[1] == q[1] == 2 and p[2] == q[2] == 2)
+    b = _edges_where(box, lambda p, q: p[0] == q[0] == 2 and p[2] == q[2] == 2)
+    out = se.bevel_edges(box, a + b, 0.5)
+    assert out.is_closed and _consistent(out) and _euler(out) == 2
+
+
+def test_a_loop_of_edges_bevels_into_a_band():
+    box = _box(2)
+    loop = _edges_where(box, lambda p, q: abs(p[2]) < 1e-9 and
+                        abs(q[2]) < 1e-9)
+    assert len(loop) == 8
+    out = se.bevel_edges(box, loop, 0.4)
+    assert out.is_closed and _consistent(out) and _euler(out) == 2
+    assert out.n_faces == 24 + 8
+
+
+def test_an_edge_ending_inside_a_grid_closes_with_a_triangle():
+    box = _box(2)
+    # a top edge from the middle of the top face to the middle of a side
+    top_mid = int(np.argmin(np.linalg.norm(box.vertices - (0, 0, 2),
+                                           axis=1)))
+    (e,) = [i for i, (p, q) in enumerate(box.edge_keys())
+            if top_mid in (p, q) and np.allclose(
+                box.vertices[q if p == top_mid else p], (2, 0, 2))]
+    out = se.bevel_edges(box, [e], 0.3)
+    assert out.is_closed and _consistent(out) and _euler(out) == 2
+
+
+def test_a_bevel_wider_than_its_edges_is_held_back():
+    box = _box(1)
+    out = se.bevel_edges(box, range(box.n_edges), 10.0)
+    # still a sound cage: the width was kept under half of every edge
+    assert out.is_closed and _consistent(out)
+    assert np.all(np.abs(out.vertices) <= 2 + 1e-9)

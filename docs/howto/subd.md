@@ -45,6 +45,7 @@ between the smooth surface and the cage itself (`SubDDisplayToggle`).
 | `RemoveCrease` | smooths them again; with whole Sub-Ds selected, every crease |
 | `ExtrudeSubD` | pulls held faces out by a distance, or grows held open edges |
 | `InsertEdge` | cuts a new edge loop round the ring of quads across a held edge |
+| `Bevel` | turns held edges into strips, so the surface turns those corners tighter |
 | `Bridge` | joins two held faces with a tube that curves out of one and into the other |
 | `Inset` | puts a smaller face inside each held face |
 | `MergeFaces`, `Dissolve` | makes faces one polygon, or takes edges out |

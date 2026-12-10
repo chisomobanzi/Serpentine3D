@@ -599,3 +599,135 @@ def join(shapes, tol: float | None = None) -> SubDShape:
                     for (a, b), x in creases.items()}
     cage.corners = {canon[v]: x for v, x in corners.items()}
     return cage.shape()
+
+
+# -- bevel -------------------------------------------------------------------
+
+def bevel_edges(shape: SubDShape, edges, width: float) -> SubDShape:
+    """Cage edges bevelled: each becomes a strip `width` in from it on
+    both faces, the way a chamfer cuts a box's edge, so the smooth surface
+    turns that corner more tightly. Worked face corner by face corner, so
+    any number of bevelled edges may meet at a vertex:
+
+    - a corner on one bevelled edge slides along its other edge;
+    - a corner between two bevelled edges is inset into its face;
+    - a corner beside a slid edge on both sides gives up its vertex to the
+      two slid points, and on one side takes the slid point in beside it.
+
+    What is left open round a vertex (where a bevel ends among four or
+    more edges, or where three bevelled edges meet) gets a face of its
+    own. `width` is held under half of every edge it slides along."""
+    keys = shape.edge_keys()
+    chosen = {keys[int(e)] for e in edges if 0 <= int(e) < len(keys)}
+    if not chosen:
+        return shape
+    cage = _Cage(shape)
+    P = [np.asarray(p, float) for p in cage.points]
+    by_edge = cage.edge_faces()
+    for k in chosen:
+        if len(by_edge.get(k, [])) != 2:
+            raise ValueError("only edges with a face on both sides can be "
+                             "bevelled")
+    old_open = {k for k, users in by_edge.items() if len(users) == 1}
+
+    # which unselected edges a bevel slides along, and how far it can go
+    slid = set()
+    reach = []
+    for f in cage.faces:
+        n = len(f)
+        for i, v in enumerate(f):
+            u, x = f[i - 1], f[(i + 1) % n]
+            before, after = _key(u, v) in chosen, _key(v, x) in chosen
+            if before and not after:
+                slid.add((v, x))
+            if after and not before:
+                slid.add((v, u))
+            if before or after:
+                reach += [np.linalg.norm(P[u] - P[v]),
+                          np.linalg.norm(P[x] - P[v])]
+    w = min(float(width), 0.45 * min(reach)) if reach else float(width)
+
+    slide = {}
+    on_edge = {}                      # slide vertex -> the edge it is on
+
+    def slid_point(v, other):
+        if (v, other) not in slide:
+            d = P[other] - P[v]
+            slide[(v, other)] = cage.add_point(P[v] + d / np.linalg.norm(d)
+                                               * w)
+            on_edge[slide[(v, other)]] = _key(v, other)
+        return slide[(v, other)]
+
+    replaced = {}                     # (face, vertex) -> what took its place
+    out = []
+    for fi, f in enumerate(cage.faces):
+        n = len(f)
+        new = []
+        for i, v in enumerate(f):
+            u, x = f[i - 1], f[(i + 1) % n]
+            before, after = _key(u, v) in chosen, _key(v, x) in chosen
+            if before and after:
+                du = (P[u] - P[v]) / np.linalg.norm(P[u] - P[v])
+                dx = (P[x] - P[v]) / np.linalg.norm(P[x] - P[v])
+                q = cage.add_point(P[v] + (du + dx) * w)
+                new.append(q)
+                replaced[(fi, v)] = q
+            elif before:
+                q = slid_point(v, x)
+                new.append(q)
+                replaced[(fi, v)] = q
+            elif after:
+                q = slid_point(v, u)
+                new.append(q)
+                replaced[(fi, v)] = q
+            else:
+                back, ahead = (v, u) in slid, (v, x) in slid
+                if back:
+                    new.append(slid_point(v, u))
+                if not (back and ahead):
+                    new.append(v)
+                if ahead:
+                    new.append(slid_point(v, x))
+        out.append(new)
+    # a strip for each bevelled edge, between the corners that replaced its
+    # ends on the face either side
+    for (a, b) in chosen:
+        (f1, k1), (f2, k2) = by_edge[(a, b)]
+        if cage.faces[f1][k1] != a:
+            (f1, k1), (f2, k2) = (f2, k2), (f1, k1)
+        # f1 walks a -> b, f2 walks b -> a
+        out.append([replaced[(f1, b)], replaced[(f1, a)],
+                    replaced[(f2, a)], replaced[(f2, b)]])
+        s = cage.creases.pop((a, b), None)
+        if s:
+            cage.creases[_key(replaced[(f1, a)], replaced[(f1, b)])] = s
+            cage.creases[_key(replaced[(f2, a)], replaced[(f2, b)])] = s
+    for (v, other), q in slide.items():
+        s = cage.creases.get(_key(v, other))
+        if s:
+            cage.creases[_key(v, q)] = s
+            cage.creases[_key(q, other)] = s
+    cage.faces = out
+
+    # what the bevel left open round a vertex gets a face; a hole the cage
+    # had already (its open edges, now perhaps cut by slid points) stays
+    def was_open(p, q):
+        if _key(p, q) in old_open:
+            return True
+        for one, two in ((p, q), (q, p)):
+            if one in on_edge:
+                e = on_edge[one]
+                if e in old_open and (two in e or on_edge.get(two) == e):
+                    return True
+        return False
+    rim = []
+    for (p, q), users in cage.edge_faces().items():
+        if len(users) == 1:
+            fi, k = users[0]
+            f = cage.faces[fi]
+            rim.append((f[(k + 1) % len(f)], f[k]))
+    for loop in _loops(rim):
+        pairs = list(zip(loop, loop[1:] + loop[:1]))
+        if not any(was_open(p, q) for p, q in pairs):
+            cage.faces.append(loop)
+    return cage.shape()

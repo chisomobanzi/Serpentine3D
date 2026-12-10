@@ -767,6 +767,60 @@ def cmd_offsetsubd(ctx):
     ctx.echo(f"Offset {len(objs)} Sub-D(s).")
 
 
+@command("bevel", label="Bevel Sub-D edges")
+def cmd_bevel(ctx):
+    """Bevel held Sub-D edges into strips, so the surface turns tighter.
+
+    Any number of edges may meet at a vertex; the width is how far in from
+    each edge the strip's sides run on its faces."""
+    from ..core import subd_edit as se
+    held = _need(ctx, _held_subd(ctx), ("edge",), "edges to bevel")
+    if not held:
+        return
+    oid0, parts0 = next(iter(held.items()))
+    first = ctx.scene.get(oid0).shape
+    a, b = first.edge_keys()[parts0["edge"][0]]
+    # dragged in from the edge's middle, square to it along a face
+    mid = (first.vertices[a] + first.vertices[b]) / 2
+    along = first.vertices[b] - first.vertices[a]
+    inward = None
+    for f in first.faces():
+        if a in f and b in f:
+            inward = np.asarray(first.vertices[list(f)]).mean(axis=0) - mid
+            break
+    if inward is None:
+        inward = np.asarray(ctx.cplane.normal, float)
+    inward = inward - np.dot(inward, along) / np.dot(along, along) * along
+    inward = inward / np.linalg.norm(inward)
+    mid_t = tuple(float(c) for c in mid)
+    in_t = tuple(float(c) for c in inward)
+
+    def _width(p):
+        return abs(float(np.dot(np.subtract(p, mid), inward)))
+
+    def _cut(shape, parts, w):
+        return se.bevel_edges(shape, parts["edge"], w)
+
+    def _preview(p):
+        w = _width(p)
+        if w < 1e-12 or len(held) != 1:
+            return None
+        try:
+            return _cut(first, parts0, w)
+        except ValueError:
+            return None
+
+    p = yield PointReq("Bevel width (click, or type a number)",
+                       axis_lock=(mid_t, in_t), number_from=(mid_t, in_t),
+                       rubber_from=mid_t, preview_fn=_preview)
+    w = _width(p)
+    if w < 1e-12:
+        ctx.echo("Zero width: nothing bevelled.")
+        return
+    n = _each(ctx, held, lambda s, parts: _cut(s, parts, w))
+    ctx.echo(f"Bevelled edges on {n} Sub-D(s).")
+
+
 @command("tonurbs", aliases=("subdtonurbs",), label="To NURBS")
 def cmd_tonurbs(ctx):
     """Turn Sub-Ds into NURBS, a solid when the Sub-D is closed.
