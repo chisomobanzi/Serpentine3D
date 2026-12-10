@@ -13,6 +13,16 @@
 
 ### Changed
 
+- **Raytraced mode ends on a clean image once the view settles.** While
+  you orbit, drag or edit, the pane shows the same quick, grainy frames as
+  before. Once the view and the model hold still, the render stops after
+  128 samples (32 on the processor) and denoises that last frame, so the
+  grain clears in one step. On a gold ring with a diamond, on an RTX 5070
+  Laptop GPU, the clean image comes about two seconds after you let go;
+  before, the image stayed grainy as it went on refining for 12 seconds.
+  Moving again goes straight back to the quick frames, and once the image
+  is done the graphics card rests. `SERP3D_CYCLES_DENOISE` sets another
+  number of samples to stop at, or `off` keeps the raw image as before.
 - **The Windows installer is signed**, with a certificate from SignPath
   Foundation, so Windows shows a verified publisher instead of an unknown one.
   Every signature is approved by hand; the

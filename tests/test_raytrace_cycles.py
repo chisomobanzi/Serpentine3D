@@ -417,8 +417,22 @@ def test_scene_goes_in_once_and_waits_for_a_camera(fake):
     src.close()
 
 
-def test_gpu_renders_raw_with_the_sky(fake, monkeypatch, tmp_path):
-    # a denoiser makes every move cost hundreds of ms, even on OptiX
+class CappedFakeRenderer(NewFakeRenderer):
+    """The binding since it could stop at a sample count (set_samples)."""
+
+    def __init__(self, device, width, height):
+        super().__init__(device, width, height)
+        self.samples_set = None             # None: the binding's own 1024
+
+    def set_samples(self, n):
+        assert n >= 1
+        self.samples_set = n
+
+
+def test_a_build_that_cannot_stop_renders_raw(fake, monkeypatch, tmp_path):
+    """Without set_samples the denoiser could only run on every update
+    from some sample on, which makes samples come several times slower:
+    such a build renders raw, as it always did."""
     mod, _ = fake
     mod.listing = ["CPU: x", "OPTIX: y"]
     sky = tmp_path / "sky.exr"
@@ -431,26 +445,74 @@ def test_gpu_renders_raw_with_the_sky(fake, monkeypatch, tmp_path):
     src.close()
 
 
-def test_denoise_on_request_once_samples_pile_up(fake, monkeypatch):
+@pytest.mark.parametrize("device, samples", [
+    ("OPTIX", cycles.SETTLE_SAMPLES), ("CUDA", cycles.SETTLE_SAMPLES),
+    ("CPU", cycles.CPU_SETTLE_SAMPLES)])
+def test_a_live_view_ends_on_one_denoised_frame(fake, device, samples):
+    """The session stops at a sample count and denoises once, on the last
+    sample: frames before it are raw, so an orbit and holding still sample
+    as fast as before, and a view held still ends clean."""
     mod, _ = fake
-    monkeypatch.setenv(cycles.DENOISE_ENV, "on")
+    mod.listing = ["CPU: x", f"{device}: y"]
+    mod.renderer = CappedFakeRenderer
     src = cycles.CyclesSource(_box_scene(), 320, 180)
-    assert mod.renderers[0].denoise == (True, 64)
+    r, = mod.renderers
+    assert r.device == device
+    assert r.samples_set == samples and r.denoise == (True, samples)
     src.close()
 
 
+def test_the_cpu_stops_sooner_than_a_gpu():
+    # its denoiser runs on the CPU too, and its samples come far slower
+    assert 1 <= cycles.CPU_SETTLE_SAMPLES < cycles.SETTLE_SAMPLES
+
+
 @pytest.mark.parametrize("value, want", [
-    ("4", (True, 4)), (" 16 ", (True, 16)), ("1", (True, 1)),
-    ("off", (False, 1)), ("0", (False, 1)), ("", (False, 1)),
-    ("yes", (True, 64)), ("nonsense", (True, 64))])
-def test_denoise_can_start_at_any_sample(fake, monkeypatch, value, want):
-    """A number says from which sample: 4 denoises a view as soon as it
-    holds still (a moving view never gets that far, so it costs a move
-    nothing), 64 only once it has settled."""
+    ("64", 64), (" 16 ", 16), ("1", 1), ("-3", 1),
+    ("", cycles.SETTLE_SAMPLES), ("on", cycles.SETTLE_SAMPLES),
+    ("nonsense", cycles.SETTLE_SAMPLES)])
+def test_the_environment_says_where_the_view_settles(fake, monkeypatch,
+                                                     value, want):
+    """A number is the sample a live view denoises at and stops on, for
+    any device; anything else that is not "off" leaves the default."""
     mod, _ = fake
+    mod.listing = ["CPU: x", "OPTIX: y"]
+    mod.renderer = CappedFakeRenderer
     monkeypatch.setenv(cycles.DENOISE_ENV, value)
     src = cycles.CyclesSource(_box_scene(), 320, 180)
-    assert mod.renderers[0].denoise == want
+    r, = mod.renderers
+    assert r.samples_set == want and r.denoise == (True, want)
+    src.close()
+
+
+@pytest.mark.parametrize("value", ["off", "0", "no", "false", " OFF "])
+def test_denoising_off_renders_raw_as_far_as_cycles_goes(fake, monkeypatch,
+                                                         value):
+    """Off is the live view as it was: raw frames, refining to the
+    binding's own limit, with no cap that would leave it grainy."""
+    mod, _ = fake
+    mod.listing = ["CPU: x", "OPTIX: y"]
+    mod.renderer = CappedFakeRenderer
+    monkeypatch.setenv(cycles.DENOISE_ENV, value)
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    r, = mod.renderers
+    assert r.samples_set is None and r.denoise == (False, 1)
+    src.close()
+
+
+def test_a_rebuilt_session_settles_the_same_way(fake):
+    mod, clock = fake
+    mod.listing = ["CPU: x", "OPTIX: y"]
+    mod.renderer = CappedFakeRenderer
+    src = cycles.CyclesSource(_box_scene(), 320, 180)
+    src.set_camera(*CAM)
+    src.resize(640, 360)
+    clock.t += cycles.REBUILD_QUIET_S
+    src.frame()
+    old, new = mod.renderers
+    assert old.closed and new.size == (640, 360)
+    assert new.samples_set == cycles.SETTLE_SAMPLES
+    assert new.denoise == (True, cycles.SETTLE_SAMPLES)
     src.close()
 
 
@@ -1318,6 +1380,75 @@ def test_cycles_renders_a_box_live(monkeypatch):
               f"{settled} samples 1 s later")
     finally:
         src.close()
+        src.close()
+
+
+def _grain(rgba) -> float:
+    """Mean difference between horizontal neighbours where the model is
+    (alpha 255), 8-bit: noise, mostly, on a flat-lit box."""
+    rgb = rgba[..., :3].astype(np.int16)
+    solid = rgba[..., 3] == 255
+    both = solid[:, 1:] & solid[:, :-1]
+    return float(np.abs(np.diff(rgb, axis=1)).mean(axis=2)[both].mean())
+
+
+def test_cycles_live_view_ends_clean_and_moves_on(monkeypatch):
+    """Held still, the live session stops at its last sample with one
+    denoised frame; a camera move after that starts it again, raw."""
+    why = raytrace.why_unavailable()
+    if why is not None:
+        pytest.skip(why)
+    if cycles.choose_hdri() is None:
+        pytest.skip("no HDRI to light the scene (set SERP3D_CYCLES_HDRI)")
+    monkeypatch.setenv(cycles.DEVICE_ENV,
+                       os.environ.get(cycles.DEVICE_ENV) or "CPU")
+    monkeypatch.delenv(cycles.DENOISE_ENV, raising=False)
+    for name in SETUP_ENVS[1:]:
+        monkeypatch.delenv(getattr(cycles, name), raising=False)
+    from serpentine3d.ui.camera import Camera
+
+    scene = _box_scene()
+    w, h = 160, 90
+    cam = Camera()
+    cam.set_standard_view("perspective")
+    cam.zoom_extents(scene.bbox(), aspect=w / h)
+
+    def view():
+        return (tuple(map(float, cam.position)), tuple(map(float, cam.target)),
+                (0.0, 0.0, 1.0), float(cam.fov))
+
+    src = raytrace.open_source(scene, w, h)
+    try:
+        r = src._renderer
+        if not hasattr(r, "set_samples"):
+            pytest.skip("this Cycles build cannot stop at a sample count")
+        cap = cycles.settle_samples(src.device, None)
+        t0 = time.perf_counter()
+        src.set_camera(*view())
+        raw = None
+        while not r.is_finished():
+            assert time.perf_counter() - t0 < 60.0, "the view never settled"
+            f = src.frame()
+            if f is not None and f[2].shape == (h, w, 4) and f[1] < cap:
+                raw = f
+            time.sleep(0.002)
+        settled = time.perf_counter() - t0
+        clean = src.frame()
+        assert raw is not None, "no raw frame on the way"
+        assert clean[1] == cap and clean[2].shape == (h, w, 4)
+        assert _grain(clean[2]) < 0.6 * _grain(raw[2]), (
+            f"not denoised: grain {_grain(clean[2]):.2f} at {cap} samples, "
+            f"{_grain(raw[2]):.2f} raw at {raw[1]}")
+        cam.azimuth += math.radians(20)
+        src.set_camera(*view())
+        f = _wait(src, clean[0], 10.0)
+        assert f is not None, "no frame after moving on"
+        assert f[1] < cap
+        print(f"\nCYCLES {src.device} {w}x{h}: clean at {cap} samples "
+              f"{1000 * settled:.0f} ms after the camera; grain "
+              f"{_grain(raw[2]):.2f} raw at {raw[1]}, "
+              f"{_grain(clean[2]):.2f} denoised")
+    finally:
         src.close()
 
 
