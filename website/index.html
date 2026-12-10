@@ -476,14 +476,14 @@ doc.<span class="c-fn">export</span>(args[<span class="c-num">0</span>] <span cl
           <div class="dl-card" data-os="Windows">
             <div class="dl-top"><svg class="ico windows os" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="8" height="8" rx=".6"/><rect x="13" y="3" width="8" height="8" rx=".6"/><rect x="3" y="13" width="8" height="8" rx=".6"/><rect x="13" y="13" width="8" height="8" rx=".6"/></svg><span class="yours">Your system</span></div>
             <h3>Windows</h3>
-            <p class="kind">Installer · x86_64 · 124 MB</p>
+            <p class="kind">Installer · x86_64 · 126 MB</p>
             <p class="note">Unsigned for now: if Windows warns you, choose <b>More info</b>, then <b>Run anyway</b>.</p>
             <a class="btn ghost" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe" data-goatcounter-click="dl-windows">Download <span class="ext">.exe</span></a>
           </div>
           <div class="dl-card" data-os="macOS">
             <div class="dl-top"><svg class="ico macos os" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><span class="yours">Your system</span></div>
             <h3>macOS</h3>
-            <p class="kind">Disk image · Apple Silicon · macOS 14+ · 276 MB</p>
+            <p class="kind">Disk image · Apple Silicon · macOS 14+ · 277 MB</p>
             <p class="note">Unsigned for now: right-click the app and choose <b>Open</b> the first time.</p>
             <a class="btn ghost" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.15.0-arm64.dmg" data-goatcounter-click="dl-macos">Download <span class="ext">.dmg</span></a>
           </div>
@@ -546,8 +546,8 @@ doc.<span class="c-fn">export</span>(args[<span class="c-num">0</span>] <span cl
     // phones and tablets keep the plain button, which goes to the cards.
     var ua = navigator.userAgent;
     if (/Android|iPhone|iPad/.test(ua) || (/Mac OS X/.test(ua) && navigator.maxTouchPoints > 1)) return;
-    var pick = /Windows/.test(ua) ? ["Windows", "Serpentine3D-Setup-x86_64.exe", "124 MB"]
-             : /Mac OS X/.test(ua) ? ["macOS", "Serpentine3D-0.15.0-arm64.dmg", "276 MB"]
+    var pick = /Windows/.test(ua) ? ["Windows", "Serpentine3D-Setup-x86_64.exe", "126 MB"]
+             : /Mac OS X/.test(ua) ? ["macOS", "Serpentine3D-0.15.0-arm64.dmg", "277 MB"]
              : /Linux/.test(ua) ? (/aarch64|arm64/.test(ua) ? ["Linux", "Serpentine3D-aarch64.AppImage", "516 MB"]
                                 : ["Linux", "Serpentine3D-x86_64.AppImage", "523 MB"]) : null;
     if (!pick) return;
