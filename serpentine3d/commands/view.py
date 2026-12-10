@@ -1227,7 +1227,7 @@ def cmd_ortho(ctx):
 
 @command("angle", mutates=False)
 def cmd_angle(ctx):
-    """Angle at a vertex point between two directions."""
+    """Measure the angle at a vertex point between two directions."""
     import math
 
     import numpy as np
@@ -1247,7 +1247,7 @@ def cmd_angle(ctx):
 
 @command("radius", mutates=False)
 def cmd_radius(ctx):
-    """Radius of curvature of a curve at a picked point."""
+    """Measure a curve's radius of curvature at a picked point."""
     curves = yield SelectReq("Select curve", kinds=("curve",), max_count=1)
     p = yield PointReq("Point on curve")
     try:

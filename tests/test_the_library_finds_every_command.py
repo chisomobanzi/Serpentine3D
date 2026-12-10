@@ -196,3 +196,11 @@ def test_fuzzy_score_ranking():
     assert exact is not None and sub is not None
     assert exact > sub
     assert lm.fuzzy_score("ze", "zoomextents") > lm.fuzzy_score("ze", "size")
+
+
+def test_the_measuring_tools_read_alike_side_by_side():
+    by = {e.command: e for e in lm.entries()}
+    for command in ("distance", "angle", "radius", "length", "area",
+                    "volume", "curvature"):
+        assert by[command].summary.startswith("Measure "), (
+            command, by[command].summary)
