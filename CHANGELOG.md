@@ -18,6 +18,15 @@
   Every signature is approved by hand; the
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
+- **Raytraced mode renders cleaner, and a sun in the sky casts its
+  shadows.** The Cycles renderer moves to serpcycles 0.2.1, which samples
+  the sky by where its light is, instead of finding a bright softbox or the
+  sun only by chance. On the studio sky the image carries about a seventh of
+  the noise for the same samples, each sample taking about a fifth longer;
+  under an outdoor sky the sun now lights the model and casts shadows rather
+  than scattering bright specks. Where 0.2.0 is installed, picking Raytraced
+  offers the new download once (92 MB on Linux, 84 MB on Windows) and
+  replaces it.
 
 ### Fixed
 

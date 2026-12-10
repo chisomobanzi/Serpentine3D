@@ -86,16 +86,16 @@ class Build(NamedTuple):
 #: The builds this version of Serpentine works with, by platform.
 BUILDS = {
     "linux-x86_64": Build(
-        version="0.2.0", platform="linux-x86_64",
-        sha256="89c98de3ebe113a8db8a384fbb9e5585"
-               "dccf0be96493dd69e2bf36a61887947c",
-        size=91_728_640, unpacked=214_636_272,
+        version="0.2.1", platform="linux-x86_64",
+        sha256="4ec823d8e9b1ad5545b326329f54bb7b"
+               "b2ba7d9c09d4fce65540ac0be95c2fb6",
+        size=91_630_100, unpacked=214_644_560,
         pythons=("3.10", "3.11", "3.12", "3.13", "3.14")),
     "windows-x86_64": Build(
-        version="0.2.0", platform="windows-x86_64",
-        sha256="26f1391ec04b451361e632ffb04212ed"
-               "bb07b2a6f0fa48d7cf2146cb9b0d226a",
-        size=83_553_136, unpacked=195_992_222,
+        version="0.2.1", platform="windows-x86_64",
+        sha256="b4b2438cd4c0abe31b17704ee395cf14"
+               "4f2cdee2261464893eb507812bd785ac",
+        size=83_550_176, unpacked=195_995_294,
         pythons=("3.10", "3.11", "3.12", "3.13", "3.14")),
 }
 
