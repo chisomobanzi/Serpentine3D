@@ -19,6 +19,16 @@
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
 
+### Fixed
+
+- **A graphics driver without depth clamp draws** (#224). On a phone with a
+  Mali GPU in Tiny Computer, Serpentine3D opened only with the OpenGL
+  version forced up (`MESA_GL_VERSION_OVERRIDE`), and then every viewport
+  stayed black: the driver claimed an OpenGL it does not wholly have and
+  refused depth clamp, which every frame used. The viewports now check for
+  it and draw without it. On such a driver a Top or Front view can lose the
+  grid when the model sits far above or in front of it.
+
 ## 0.14.1 (2026-12-06)
 
 ### Added
