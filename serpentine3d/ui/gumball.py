@@ -1466,15 +1466,8 @@ class Gumball:
         vp = self.vp
         sd = self._subd_target()
         if sd is not None:
-            if handle[0] == "ext":
-                return False
-            originals = {oid: vp.scene.get(oid).shape for oid in sd[0]
-                         if vp.scene.get(oid) is not None}
-            if not originals:
-                return False
-            self.vp.window_checkpoint("gumball " + handle[0])
-            return self._start(handle, px, py, anchor, axes, originals,
-                               subd={k: list(v) for k, v in sd[0].items()})
+            return self._begin_subd(handle, px, py, modifiers, anchor, axes,
+                                    sd)
         cv = self._cv_target()
         seg = None if cv is not None else self._segment_target()
         pp = None if (cv is not None or seg is not None) \
@@ -1637,6 +1630,41 @@ class Gumball:
         vp.selection.rebuilding = self.rebuilding_id()
         return True
 
+    def _begin_subd(self, handle, px, py, modifiers, anchor, axes, sd):
+        """A drag of held Sub-D parts. With Ctrl on an arrow, or on the
+        box on it, the held faces are extruded first and the drag moves
+        the extruded faces: walls grow behind them as they go, Rhino's
+        way of pulling a Sub-D's face out."""
+        vp = self.vp
+        faces = {}
+        for oid, kind, idx in vp.selection.subobjects:
+            if kind == "face":
+                faces.setdefault(oid, []).append(int(idx))
+        grow = bool(faces) and (handle[0] == "ext" or (
+            handle[0] == "move" and _ctrl_held(modifiers)))
+        if handle[0] == "ext" and not grow:
+            return False
+        originals = {oid: vp.scene.get(oid).shape for oid in sd[0]
+                     if vp.scene.get(oid) is not None}
+        if not originals:
+            return False
+        held = {k: list(v) for k, v in sd[0].items()}
+        before = None
+        vp.window_checkpoint("gumball extrude" if grow
+                             else "gumball " + handle[0])
+        if grow:
+            from ..core import subd_edit as se
+            before = dict(originals)
+            for oid, fs in faces.items():
+                grown = se.extrude_faces(originals[oid], fs,
+                                         offset=(0.0, 0.0, 0.0))
+                vp.scene.replace_shape(oid, grown)
+                originals[oid] = grown
+                held[oid] = grown.part_vertices(fs).tolist()
+            handle = ("move", handle[1])
+        return self._start(handle, px, py, anchor, axes, originals,
+                           subd=held, subd_before=before)
+
     def _start(self, handle, px, py, anchor, axes, originals, **extra):
         """The drag a part held outside the B-rep paths begins: the same
         reference on the handle as any other, and nothing else to set."""
@@ -1657,6 +1685,9 @@ class Gumball:
         else:
             ref = None
         if ref is None:
+            before = extra.get("subd_before")
+            for oid, shape in (before or {}).items():
+                vp.scene.replace_shape(oid, shape)
             vp.window_discard_checkpoint()
             return False
         self.drag = {
@@ -2263,6 +2294,13 @@ class Gumball:
             float(np.linalg.norm(d["offset"])) > 1e-9
             or abs(float(d.get("turned", 0.0))) > 1e-9
             or bool(d.get("reshaped")))
+        if d is not None and d.get("subd_before") and not changed:
+            # an extrude let go where it began grew walls of no height:
+            # put the cage back as it was, and the undo step with it
+            for oid, shape in d["subd_before"].items():
+                if self.vp.scene.get(oid) is not None:
+                    self.vp.scene.replace_shape(oid, shape)
+            self.vp.window_discard_checkpoint()
         if changed:
             if d.get("pp") and d.get("pp_planar", True):
                 self._resync_face(d)         # curved offsets keep their index

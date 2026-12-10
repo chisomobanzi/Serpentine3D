@@ -168,7 +168,9 @@ def cmd_delete(ctx):
         return
     # held control points, faces or curve segments are the picked thing
     # when no object is
-    if not ctx.selection.ids and (_delete_held_points(ctx)
+    from .subd import delete_held_subd_parts
+    if not ctx.selection.ids and (delete_held_subd_parts(ctx)
+                                  or _delete_held_points(ctx)
                                   or _delete_held_faces(ctx)
                                   or _delete_held_segments(ctx)):
         return
@@ -177,8 +179,8 @@ def cmd_delete(ctx):
     objs = yield SelectReq("Select objects or control points to delete",
                            min_count=0)
     if not objs:
-        if (_delete_held_points(ctx) or _delete_held_faces(ctx)
-                or _delete_held_segments(ctx)):
+        if (delete_held_subd_parts(ctx) or _delete_held_points(ctx)
+                or _delete_held_faces(ctx) or _delete_held_segments(ctx)):
             return
         ctx.echo("Nothing selected to delete.")
         return

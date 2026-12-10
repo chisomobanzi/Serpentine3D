@@ -71,3 +71,172 @@ def test_points_on_reads_and_moves_the_cage():
     assert moved.topology is box.topology
     fewer = g.delete_control_points(box, [3])
     assert fewer.n_faces == 3
+
+
+def _signed_volume(shape):
+    from serpentine3d.core.subd import subd_to_display
+    dm = subd_to_display(shape, level=2)
+    P = np.asarray(dm.vertices, float)
+    t = dm.triangles.astype(np.int64)
+    return np.einsum("ij,ij->i", P[t[:, 0]],
+                     np.cross(P[t[:, 1]], P[t[:, 2]])).sum() / 6
+
+
+def _top(shape, z=2):
+    return _faces_where(shape, lambda p: np.all(np.abs(p[:, 2] - z) < 1e-9))
+
+
+# -- extrude -----------------------------------------------------------------
+
+def test_extruding_a_face_lifts_it_and_walls_it_in():
+    box = _box(2)
+    top = _top(box)[0]
+    out = se.extrude_faces(box, [top], offset=(0, 0, 3))
+    assert out.n_faces == 24 + 4
+    assert out.is_closed and _consistent(out)
+    # the face keeps its number and is where it was put
+    assert np.allclose(out.vertices[list(out.face(top)), 2], 5)
+    assert _signed_volume(out) > _signed_volume(box)
+
+
+def test_extruding_neighbouring_faces_moves_them_as_one_region():
+    box = _box(2)
+    tops = _top(box)
+    out = se.extrude_faces(box, tops, distance=2.0)
+    # one wall all round the four of them, none between them
+    assert out.n_faces == 24 + 8
+    assert out.is_closed and _consistent(out)
+    for f in tops:
+        assert np.allclose(out.vertices[list(out.face(f)), 2], 4)
+
+
+def test_extruding_an_open_edge_grows_the_sheet():
+    sheet = sb.plane((0, 0, 0), (2, 2), (2, 2))
+    keys = sheet.edge_keys()
+    P = sheet.vertices
+    edge = next(i for i, (a, b) in enumerate(keys)
+                if P[a][1] == 0 and P[b][1] == 0)
+    out = se.extrude_edges(sheet, [edge], offset=(0, -1, 0))
+    assert out.n_faces == 5 and _consistent(out)
+
+
+# -- edge loops --------------------------------------------------------------
+
+def test_insert_edge_runs_a_loop_round_the_ring_of_quads():
+    box = _box(1)
+    # an edge running along x: its ring goes round the box through y, z
+    keys = box.edge_keys()
+    P = box.vertices
+    e = next(i for i, (a, b) in enumerate(keys)
+             if abs(P[a][0] - P[b][0]) > 1)
+    out = se.insert_edge_ring(box, e, 0.5)
+    assert out.n_faces == 6 + 4
+    assert len(out.vertices) == 8 + 4
+    assert out.is_closed and _consistent(out)
+    new = out.vertices[8:]
+    assert np.allclose(new[:, 0], 0.0)          # half way along x
+
+
+def test_an_edge_loop_stops_at_a_polygon_that_is_not_a_quad():
+    from serpentine3d.core.subd import SubDShape
+    # two quads in a row, and a triangle on the far end of the second
+    pts = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0),
+           (3, 0.5, 0)]
+    s = SubDShape(pts, [(0, 1, 4, 3), (1, 2, 5, 4), (5, 2, 6)])
+    out = se.insert_edge_ring(s, s.edge_keys().index((1, 4)), 0.5)
+    assert _consistent(out)
+    # both quads cut in two, and the triangle took the cut into its outline
+    assert sorted(len(f) for f in out.faces()) == [4, 4, 4, 4, 4]
+    # the edge itself and the two across from it, one cut each
+    assert len(out.vertices) == 7 + 3
+
+
+# -- merge, dissolve, delete -------------------------------------------------
+
+def test_merging_faces_makes_one_polygon_of_them():
+    box = _box(2)
+    tops = _top(box)
+    out = se.merge_faces(box, tops)
+    assert out.n_faces == 24 - 3
+    assert sorted(len(f) for f in out.faces())[-1] == 8
+    assert out.is_closed and _consistent(out)
+
+
+def test_dissolving_an_edge_merges_the_faces_either_side():
+    box = _box(2)
+    keys = box.edge_keys()
+    tops = _top(box)
+    inner = [i for i, k in enumerate(keys)
+             if set(k) <= set(box.face(tops[0])) | set(box.face(tops[1]))
+             and sum(set(k) <= set(box.face(t)) for t in tops[:2]) == 2]
+    out = se.dissolve_edges(box, inner[:1])
+    assert out.n_faces == 23 and _consistent(out)
+
+
+# -- bridge, fill ------------------------------------------------------------
+
+def test_bridging_two_faces_makes_a_handle():
+    cyl = sb.cylinder((0, 0, 0), 2.0, 6.0, around=8, vertical=4,
+                      caps=True)
+    P = cyl.vertices
+    quads = [i for i, f in enumerate(cyl.faces()) if len(f) == 4]
+    mid = {i: P[list(cyl.face(i))].mean(axis=0) for i in quads}
+    # the column of side faces facing the most +x
+    far = max(mid[i][0] for i in quads)
+    side = [i for i in quads if mid[i][0] > far - 1e-9]
+    lo = min(side, key=lambda i: P[list(cyl.face(i)), 2].mean())
+    hi = max(side, key=lambda i: P[list(cyl.face(i)), 2].mean())
+    out = se.bridge_faces(cyl, lo, hi, segments=4)
+    assert out.is_closed and _consistent(out)
+    assert out.n_faces == cyl.n_faces - 2 + 4 * 4
+    # it reaches out from the body, as a handle does
+    assert out.vertices[:, 0].max() > 3.0
+    # one object with a hole through it: genus one, Euler characteristic 0
+    assert len(out.vertices) - out.n_edges + out.n_faces == 0
+
+
+def test_fill_closes_a_hole():
+    box = _box(1)
+    top = _top(box)
+    opened = se.delete_faces(box, top)
+    keys = opened.edge_keys()
+    boundary = [i for i in range(opened.n_edges)
+                if opened.topology.cage.edge_nfaces[i] == 1]
+    out = se.fill_hole(opened, boundary[0])
+    assert out.is_closed and _consistent(out)
+    assert out.n_faces == 6
+
+
+# -- mirror, subdivide, inset ------------------------------------------------
+
+def test_reflect_mirrors_a_half_and_welds_it_on_the_plane():
+    half = sb.box((0, -1, -1), (2, 2, 2), (1, 1, 1))
+    # the face on x = 0 is where the other half joins, so it goes
+    on_plane = _faces_where(half, lambda p: np.all(np.abs(p[:, 0]) < 1e-9))
+    half = se.delete_faces(half, on_plane)
+    whole = se.reflect(half, (0, 0, 0), (1, 0, 0))
+    assert whole.is_closed and _consistent(whole)
+    assert whole.n_faces == 10 and len(whole.vertices) == 12
+    lim = whole.limit_points(3)
+    assert np.isclose(lim[:, 0].min(), -lim[:, 0].max())
+
+
+def test_subdividing_keeps_the_surface_exactly():
+    box = _box(1).with_creases({(0, 1): 2.0})
+    finer = se.subdivide(box)
+    assert finer.n_faces == 24
+    a = box.limit_points(3)
+    b = finer.limit_points(2)
+    # every limit point of the finer cage is one of the original's
+    for p in b[:: 7]:
+        assert np.min(np.linalg.norm(a - p, axis=1)) < 1e-9
+
+
+def test_inset_puts_a_smaller_face_inside_each_held_face():
+    box = _box(1)
+    top = _top(box)[0]
+    out = se.inset_faces(box, [top], 0.25)
+    assert out.n_faces == 6 + 4
+    assert out.is_closed and _consistent(out)
+    inner = out.vertices[list(out.face(top))]
+    assert np.allclose(np.abs(inner[:, :2]), 1.5)

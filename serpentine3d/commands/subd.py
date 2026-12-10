@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from ..core import geometry as g
 from ..core import subd_build as sb
 from .base import PointReq, SelectReq, command
@@ -373,3 +375,314 @@ def cmd_removecrease(ctx):
         ctx.scene.replace_shape(oid, out)
     ctx.result_subobjects = keep
     ctx.echo("Crease removed.")
+
+
+# -- modelling on held parts ---------------------------------------------------
+
+def _need(ctx, held: dict, kinds: tuple, what: str) -> dict:
+    """Only the held parts of these kinds, or a word on how to hold them."""
+    out = {}
+    for oid, parts in held.items():
+        mine = {k: v for k, v in parts.items() if k in kinds}
+        if mine:
+            out[oid] = mine
+    if not out:
+        ctx.echo(f"Ctrl+Shift-click the Sub-D {what} first, then run "
+                 f"{ctx.current_command or 'the command'} again.")
+    return out
+
+
+def _each(ctx, held: dict, edit) -> int:
+    """`edit(shape, parts)` on each held Sub-D, its answer put back; how
+    many it changed. An edit that cannot be done says why."""
+    done = 0
+    for oid, parts in held.items():
+        obj = ctx.scene.get(oid)
+        try:
+            out = edit(obj.shape, parts)
+        except ValueError as exc:
+            ctx.echo(f"{obj.name}: {exc}")
+            continue
+        if out is not obj.shape:
+            ctx.scene.replace_shape(oid, out)
+            done += 1
+    return done
+
+
+@command("extrudesubd", aliases=("subdextrude",), label="Extrude Sub-D")
+def cmd_extrudesubd(ctx):
+    """Pull held Sub-D faces out by a distance, with walls round them; held
+    open edges grow a strip. Ctrl+drag on the gumball does it by hand."""
+    from .base import LengthReq
+    from ..core import subd_edit as se
+    held = _need(ctx, _held_subd(ctx), ("face", "edge"), "faces or open "
+                 "edges to extrude")
+    keep = list(ctx.selection.subobjects)
+    if not held:
+        return
+
+    def _pulled(shape, parts, d):
+        out = shape
+        if parts.get("face"):
+            out = se.extrude_faces(out, parts["face"], distance=d)
+        if parts.get("edge"):
+            lim = out.part_points(edges=parts["edge"]).mean(axis=0)
+            mid = out.part_points(faces=range(out.n_faces)).mean(axis=0)
+            away = lim - mid
+            n = np.linalg.norm(away)
+            out = se.extrude_edges(out, parts["edge"],
+                                   away / n * d if n > 1e-12 else away)
+        return out
+
+    def _preview(d):
+        try:
+            d = float(d)
+        except (TypeError, ValueError):
+            return None
+        shapes = [_pulled(ctx.scene.get(oid).shape, parts, d)
+                  for oid, parts in held.items()]
+        return shapes[0] if len(shapes) == 1 else None
+
+    d = yield LengthReq("Extrusion distance", preview_fn=_preview)
+    n = _each(ctx, held, lambda s, p: _pulled(s, p, float(d)))
+    ctx.result_subobjects = [e for e in keep if e[1] == "face"]
+    ctx.echo(f"Extruded on {n} Sub-D(s).")
+
+
+@command("insertedge", label="Insert Sub-D edge loop")
+def cmd_insertedge(ctx):
+    """Cut a new edge loop round the ring of quads across each held Sub-D
+    edge, a fraction of the way along."""
+    from ..core import subd_edit as se
+    from .base import NumberReq
+    held = _need(ctx, _held_subd(ctx), ("edge",), "edges to cut a loop "
+                 "across")
+    if not held:
+        return
+
+    def _cut(shape, parts, t):
+        keys = [shape.edge_keys()[e] for e in parts["edge"]]
+        out = shape
+        for k in keys:
+            out = se.insert_edge_ring(out, out.edge_keys().index(k), t)
+        return out
+
+    def _preview(t):
+        try:
+            t = float(t)
+        except (TypeError, ValueError):
+            return None
+        if not 0 < t < 1 or len(held) != 1:
+            return None
+        oid, parts = next(iter(held.items()))
+        return _cut(ctx.scene.get(oid).shape, parts, t)
+
+    while True:
+        t = yield NumberReq("Where along the edge (0 to 1)", default=0.5,
+                            preview_fn=_preview)
+        if 0 < float(t) < 1:
+            break
+        ctx.echo("Somewhere between 0 and 1, not at either end.")
+    n = _each(ctx, held, lambda s, p: _cut(s, p, float(t)))
+    ctx.echo(f"Inserted an edge loop on {n} Sub-D(s).")
+
+
+@command("mergefaces", label="Merge Sub-D faces")
+def cmd_mergefaces(ctx):
+    """Merge held Sub-D faces that touch into one polygon."""
+    from ..core import subd_edit as se
+    held = _need(ctx, _held_subd(ctx), ("face",), "faces to merge")
+    if not held:
+        return
+        yield  # pragma: no cover
+    n = _each(ctx, held, lambda s, p: se.merge_faces(s, p["face"]))
+    ctx.echo(f"Merged faces on {n} Sub-D(s).")
+
+
+@command("dissolve", aliases=("removeedge",), label="Dissolve Sub-D edge")
+def cmd_dissolve(ctx):
+    """Take held Sub-D edges out, merging the faces either side of each."""
+    from ..core import subd_edit as se
+    held = _need(ctx, _held_subd(ctx), ("edge",), "edges to dissolve")
+    if not held:
+        return
+        yield  # pragma: no cover
+    n = _each(ctx, held, lambda s, p: se.dissolve_edges(s, p["edge"]))
+    ctx.echo(f"Dissolved edges on {n} Sub-D(s).")
+
+
+@command("bridge", label="Bridge Sub-D faces")
+def cmd_bridge(ctx):
+    """Join two held Sub-D faces with a tube curving out of one and into
+    the other: a handle, an arm, a loop."""
+    from ..core import subd_edit as se
+    from .base import IntReq
+    held = _need(ctx, _held_subd(ctx), ("face",), "two faces to bridge")
+    if not held:
+        return
+    pairs = [(oid, p["face"]) for oid, p in held.items()]
+    if len(pairs) != 1 or len(pairs[0][1]) != 2:
+        ctx.echo("Hold exactly two faces of one Sub-D to bridge them. "
+                 "(Two Sub-Ds can be joined into one first.)")
+        return
+    oid, (f1, f2) = pairs[0]
+    shape = ctx.scene.get(oid).shape
+
+    def _preview(n):
+        try:
+            return se.bridge_faces(shape, f1, f2, int(n))
+        except (TypeError, ValueError):
+            return None
+
+    n = yield IntReq("Segments along the bridge", default=4, minimum=1,
+                     preview_fn=_preview)
+    try:
+        out = se.bridge_faces(shape, f1, f2, int(n))
+    except ValueError as exc:
+        ctx.echo(str(exc))
+        return
+    ctx.scene.replace_shape(oid, out)
+    ctx.echo(f"Bridged with {int(n)} segment(s).")
+
+
+@command("fill", aliases=("fillhole",), label="Fill Sub-D hole")
+def cmd_fill(ctx):
+    """Close the holes whose rims the held open edges are on, a face each;
+    with whole Sub-Ds selected, every hole in them."""
+    from ..core import subd_edit as se
+    held = _held_subd(ctx)
+    edges = _need(ctx, held, ("edge",), "rim edges of a hole") \
+        if held else {}
+    if held and not edges:
+        return
+    if not held:
+        objs = yield SelectReq("Select Sub-Ds to close every hole in",
+                               kinds=("subd",))
+        edges = {}
+        for o in objs:
+            c = o.shape.topology.cage
+            edges[o.id] = {"edge": np.flatnonzero(c.edge_nfaces == 1)
+                           .tolist()}
+
+    def _fill(shape, parts):
+        keys = [shape.edge_keys()[e] for e in parts["edge"]]
+        out = shape
+        for k in keys:
+            try:
+                i = out.edge_keys().index(k)
+            except ValueError:
+                continue
+            if out.topology.cage.edge_nfaces[i] == 1:
+                out = se.fill_hole(out, i)
+        return out
+    n = _each(ctx, edges, _fill)
+    ctx.echo(f"Filled holes in {n} Sub-D(s).")
+
+
+@command("reflect", aliases=("subdmirror",), label="Reflect Sub-D")
+def cmd_reflect(ctx):
+    """Mirror a Sub-D half across a plane and weld the halves into one."""
+    from ..core import subd_edit as se
+    objs = yield SelectReq("Select the Sub-D half to reflect",
+                           kinds=("subd",))
+    p1 = yield PointReq("Start of the mirror plane")
+    cp = ctx.cplane
+
+    def _normal(p):
+        n = np.cross(np.asarray(cp.normal, float), np.subtract(p, p1))
+        if np.linalg.norm(n) < 1e-12:
+            return None
+        return n / np.linalg.norm(n)
+
+    def _preview(p):
+        n = _normal(p)
+        if n is None or len(objs) != 1:
+            return None
+        return se.reflect(objs[0].shape, p1, n)
+
+    p2 = yield PointReq("End of the mirror plane", rubber_from=p1,
+                        preview_fn=_preview)
+    n = _normal(p2)
+    if n is None:
+        ctx.echo("The two points are the same — nothing reflected.")
+        return
+    for o in objs:
+        ctx.scene.replace_shape(o.id, se.reflect(o.shape, p1, n))
+    ctx.echo(f"Reflected {len(objs)} Sub-D(s).")
+
+
+@command("subdivide", label="Subdivide Sub-D cage")
+def cmd_subdivide(ctx):
+    """Make a Sub-D's cage one step finer, keeping its surface exactly."""
+    from ..core import subd_edit as se
+    objs = yield SelectReq("Select Sub-Ds to subdivide", kinds=("subd",))
+    for o in objs:
+        ctx.scene.replace_shape(o.id, se.subdivide(o.shape))
+    ctx.echo(f"Subdivided {len(objs)} Sub-D(s).")
+
+
+@command("inset", label="Inset Sub-D faces")
+def cmd_inset(ctx):
+    """Put a smaller face inside each held Sub-D face, a ring of quads
+    round it: the start of a boss, a hole or a button."""
+    from ..core import subd_edit as se
+    from .base import NumberReq
+    held = _need(ctx, _held_subd(ctx), ("face",), "faces to inset")
+    keep = list(ctx.selection.subobjects)
+    if not held:
+        return
+
+    def _preview(t):
+        try:
+            t = float(t)
+        except (TypeError, ValueError):
+            return None
+        if not 0 < t < 1 or len(held) != 1:
+            return None
+        oid, parts = next(iter(held.items()))
+        return se.inset_faces(ctx.scene.get(oid).shape, parts["face"], t)
+
+    while True:
+        t = yield NumberReq("How far in, as a fraction of the way to the "
+                            "middle", default=0.2, preview_fn=_preview)
+        if 0 < float(t) < 1:
+            break
+        ctx.echo("Somewhere between 0 and 1.")
+    n = _each(ctx, held, lambda s, p: se.inset_faces(s, p["face"],
+                                                     float(t)))
+    ctx.result_subobjects = [e for e in keep if e[1] == "face"]
+    ctx.echo(f"Inset faces on {n} Sub-D(s).")
+
+
+def delete_held_subd_parts(ctx) -> bool:
+    """Delete with Sub-D parts held: the held faces go, and the faces
+    round a held vertex or edge. True if that is what Delete meant."""
+    from ..core import subd_edit as se
+    held = _held_subd(ctx)
+    if not held:
+        return False
+    for oid, parts in held.items():
+        obj = ctx.scene.get(oid)
+        shape = obj.shape
+        gone = set(parts.get("face", ()))
+        verts = set(parts.get("vertex", ()))
+        edges = [shape.edge_keys()[e] for e in parts.get("edge", ())]
+        for i, f in enumerate(shape.faces()):
+            if verts.intersection(f) or any(
+                    set(k) <= set(f) and _on_edge(f, k) for k in edges):
+                gone.add(i)
+        try:
+            ctx.scene.replace_shape(oid, se.delete_faces(shape, gone))
+        except ValueError:
+            ctx.scene.remove(oid)
+            ctx.echo(f"{obj.name}: every face deleted, so the object went "
+                     "with them.")
+    ctx.selection.set_subobjects([])
+    ctx.echo("Deleted the held Sub-D parts.")
+    return True
+
+
+def _on_edge(face, key) -> bool:
+    n = len(face)
+    return any(tuple(sorted((face[i], face[(i + 1) % n]))) == key
+               for i in range(n))

@@ -181,3 +181,41 @@ def test_a_subd_part_and_a_brep_part_do_not_share_a_gumball():
     sel.set_subobjects([(sd.id, "face", 0), (bx.id, "face", 0)])
     gb = Gumball(_VP(scene, sel))
     assert gb._subd_target() is None
+
+
+CTRL = Qt.KeyboardModifier.ControlModifier
+
+
+def test_ctrl_dragging_a_held_face_extrudes_it():
+    shape = _box()
+    top = _top_face(shape)
+    gb, vp, obj = _holding(shape, ("face", top))
+    assert gb.begin_drag(("move", 2), 5.0, 10.0, CTRL)
+    gb.apply_scalar(3.0)
+    out = vp.scene.get(obj.id).shape
+    assert out.n_faces == shape.n_faces + 4
+    assert np.allclose(out.vertices[list(out.face(top)), 2], 5)
+    assert out.is_closed
+    gb.end_drag()
+    assert vp.checkpoints == ["gumball extrude"]
+    # the moved face is still the one held
+    assert vp.selection.subobjects == [(obj.id, "face", top)]
+
+
+def test_the_box_on_the_arrow_extrudes_too():
+    shape = _box()
+    top = _top_face(shape)
+    gb, vp, obj = _holding(shape, ("face", top))
+    assert gb.begin_drag(("ext", 2), 5.0, 10.0, NONE)
+    gb.apply_scalar(2.0)
+    assert vp.scene.get(obj.id).shape.n_faces == shape.n_faces + 4
+
+
+def test_an_extrude_let_go_where_it_began_leaves_the_cage_alone():
+    shape = _box()
+    top = _top_face(shape)
+    gb, vp, obj = _holding(shape, ("face", top))
+    assert gb.begin_drag(("move", 2), 5.0, 10.0, CTRL)
+    gb.end_drag()
+    assert vp.scene.get(obj.id).shape is shape
+    assert vp.checkpoints == []
