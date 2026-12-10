@@ -48,21 +48,32 @@ LOOK_ENV = "SERP3D_CYCLES_LOOK"
 BACKDROP_ENV = "SERP3D_CYCLES_BACKDROP"
 SCALE_ENV = "SERP3D_CYCLES_SCALE"
 MESH_ENV = "SERP3D_CYCLES_MESH"
-# With the denoiser on ("on", "yes"...), it waits for this many samples
-# first; a number in SERP3D_CYCLES_DENOISE says from which sample instead.
-DENOISE_FROM_SAMPLE = 64
+# A live view held still samples this far, denoises once on the last sample
+# and stops: every frame before it is raw, so the denoiser costs an orbit
+# nothing and the samples on the way about 5%. On the ring with a Diamond
+# stone at 960x540 (OptiX, RTX 5070 Laptop), 128 is clean about 2 s after
+# the view settles, closer to a 2,048-sample reference than the 1,024 raw
+# samples the view used to end on after 12 s. The CPU samples that scene
+# at a quarter of the speed, or less, and denoises on the CPU too, which
+# takes one to two seconds, so it stops at 32: clean in about 4 s, and
+# closer to the reference than 256 raw samples.
+# SERP3D_CYCLES_DENOISE: a number stops there instead, "off" never denoises.
+SETTLE_SAMPLES = 128
+CPU_SETTLE_SAMPLES = 32
 
 
-def denoise_from(value: str | None) -> int | None:
-    """The sample the live view starts denoising at, or None for off:
-    "" / "off" / "0" off, a number from that sample, anything else on."""
+def settle_samples(device: str, value: str | None) -> int | None:
+    """The sample a live view on ``device`` denoises at and stops on, as
+    SERP3D_CYCLES_DENOISE (``value``) says: a number that sample, "off" /
+    "0" / "no" / "false" None (raw frames to the binding's own limit), and
+    anything else the default for the device."""
     v = (value or "").strip().lower()
-    if v in ("", "off", "no", "false", "0"):
+    if v in ("off", "no", "false", "0"):
         return None
     try:
         return max(1, int(v))
     except ValueError:
-        return DENOISE_FROM_SAMPLE
+        return CPU_SETTLE_SAMPLES if device == "CPU" else SETTLE_SAMPLES
 # Blender's own studio sky, when Blender is installed as a snap: the last
 # resort, after the sky the Cycles download brings. The version is a
 # wildcard so the next snap bump does not lose it.
@@ -702,16 +713,21 @@ class CyclesSource:
         return render_size(*self._view)
 
     def _configure(self, r):
-        # The denoiser is off unless asked for: once it starts it runs on
-        # every update, and samples come several times slower (the ring at
-        # 1574x816 on OptiX: 17 in 2 s against 117). From sample 4 a moving
-        # view never reaches it, so moves cost nothing, and a view held
-        # still is clean within about a second.
-        start = denoise_from(os.environ.get(DENOISE_ENV))
-        if start is None:
-            r.set_denoise(False, 1)
+        # Denoised once, on the session's last sample (SETTLE_SAMPLES).
+        # Cycles' denoiser, once it starts, runs on every update after,
+        # and samples come several times slower (the ring at 1574x816 on
+        # OptiX: 17 in 2 s against 117). Armed only for the last sample,
+        # it costs an orbit nothing and the samples before it about 5%, for
+        # the albedo and normal passes it reads. Every move or edit starts
+        # the render again, so the view goes back to raw frames while it
+        # moves and ends clean once it stops. A build that cannot stop at
+        # a sample count could only denoise every update: it stays raw.
+        cap = settle_samples(self.device, os.environ.get(DENOISE_ENV))
+        if cap is not None and hasattr(r, "set_samples"):
+            r.set_samples(cap)
+            r.set_denoise(True, cap)
         else:
-            r.set_denoise(True, start)
+            r.set_denoise(False, 1)
         # Adaptive sampling stops pixels it judges done, and redraws less
         # often while it works out which: 10 updates in 4 s on OptiX at
         # 1574x816 against 26 with it off, for the same samples. Off for a
