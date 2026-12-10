@@ -2390,8 +2390,12 @@ class Viewport(QOpenGLWidget):
         if cached is None or cached[0] != key:
             from ..core.mesh import MeshShape
             from ..core.pointcloud import PointCloudShape
-            shapes = [o.shape for o in self.scene.visible_objects()
+            from ..core.geometry import hidden_line_form
+            # a Sub-D is drawn by its NURBS, which is cached on it
+            shapes = [hidden_line_form(o.shape)
+                      for o in self.scene.visible_objects()
                       if not isinstance(o.shape, (MeshShape, PointCloudShape))]
+            shapes = [s for s in shapes if s is not None]
             if shapes:
                 fwd = cam.target - cam.position
                 fwd = fwd / max(np.linalg.norm(fwd), 1e-12)
@@ -2726,6 +2730,9 @@ class Viewport(QOpenGLWidget):
     # building the thing. On the cave file it defers 48 of 182 meshes and
     # moves 24 of their 25 seconds off the thread that draws.
     ASYNC_MESH_VERTICES = 20_000
+    # Sub-D cage corners (face-vertex uses) past which one subdivides on
+    # the worker: 2,000 corners is about 0.1 s of numpy
+    ASYNC_SUBD_CORNERS = 2_000
 
     def _layer_linetypes(self) -> dict:
         """Every layer's dash style, by id.
@@ -2950,7 +2957,14 @@ class Viewport(QOpenGLWidget):
             return False          # its display is its arrays: no work to defer
         try:
             from ..core import geometry as g
-            if isinstance(obj.shape, MeshShape):
+            from ..core.subd import SubDShape
+            if isinstance(obj.shape, SubDShape):
+                # A cage is subdivided to a fixed budget of quads, so its
+                # cost follows the cage: a few hundred faces draw at once,
+                # a Rhino import of thousands would hold the window.
+                if obj.shape.n_corners < self.ASYNC_SUBD_CORNERS:
+                    return False
+            elif isinstance(obj.shape, MeshShape):
                 # Arriving as a mesh is not the same as arriving ready to
                 # draw. Rhino's own vertex normals are deliberately not read
                 # — 36us each is 239 seconds for one survey scan — so the
@@ -4170,7 +4184,56 @@ class Viewport(QOpenGLWidget):
                              _snap_marker_color(self.space), 2.0)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
+    def _draw_subd_cages(self, mvp):
+        """A Sub-D with a face, edge or vertex held shows its cage, so what
+        the gumball is moving can be seen: the cage's edges and vertices,
+        the held vertices gold and on top. The rest is depth-tested, which
+        hides the back of the cage behind its own surface."""
+        held: dict = {}
+        for oid, kind, idx in self.selection.subobjects:
+            if kind in ("face", "edge", "vertex"):
+                held.setdefault(oid, {}).setdefault(kind, []).append(idx)
+        if not held:
+            return
+        w, h = self.width(), self.height()
+        right, up = self.camera.right_up()
+        for oid, parts in held.items():
+            obj = self.scene.get(oid)
+            if obj is None or obj.kind != "subd" or oid in self.cv_enabled:
+                continue
+            shape = obj.shape
+            pts = np.asarray(shape.vertices, float)
+            poly = pts[shape.topology.cage.edges].reshape(-1, 3)
+            self._preview.update(rebased(poly, self._frame_anchor))
+            self._draw_lines(self._preview, mvp, theme.CONTROL_NET, 1.0)
+            moving = set(shape.part_vertices(
+                parts.get("face", ()), parts.get("edge", ()),
+                parts.get("vertex", ())).tolist())
+            for on_top in (False, True):
+                keep = [i for i in range(len(pts)) if (i in moving) == on_top]
+                if not keep:
+                    continue
+                if on_top:
+                    GL.glDisable(GL.GL_DEPTH_TEST)
+                at = pts[keep]
+                half = cv_marker_size(at, self.camera, w, h,
+                                      CV_HELD_PX if on_top else CV_MARK_PX)
+                fill = (theme.SELECTION_COLOR + (1.0,) if on_top
+                        else theme.CONTROL_POINT + (1.0,))
+                quads = cv_marker_quads(at, right, up, half)
+                self._preview.update(rebased(quads, self._frame_anchor))
+                self._set_line_uniforms(mvp, fill)
+                GL.glBindVertexArray(self._preview.vao)
+                GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(quads))
+                edge = cv_marker_outline(at, right, up, half)
+                self._preview.update(rebased(edge, self._frame_anchor))
+                self._draw_lines(self._preview, mvp,
+                                 theme.CONTROL_POINT_EDGE, 1.5)
+                if on_top:
+                    GL.glEnable(GL.GL_DEPTH_TEST)
+
     def _draw_control_points(self, mvp):
+        self._draw_subd_cages(mvp)
         if not self.cv_enabled:
             return
         w, h = self.width(), self.height()
@@ -4184,9 +4247,12 @@ class Viewport(QOpenGLWidget):
             pts, grid = self._cv_entry(obj)
             if pts is None or len(pts) < 2:
                 continue
-            # control polygon (or control net for surfaces)
+            # control polygon (or control net for surfaces, or a cage's
+            # edges, which come as pairs of point indices)
             segs = []
-            if grid is None:
+            if isinstance(grid, np.ndarray):
+                segs.append(pts[grid])
+            elif grid is None:
                 segs.append(np.stack([pts[:-1], pts[1:]], axis=1))
             else:
                 nu, nv = grid
@@ -5889,8 +5955,31 @@ class Viewport(QOpenGLWidget):
             return None
         return float(scr[near, 2].min())
 
+    def _pick_subd_vertex(self, px, py, objs, eye, w, h):
+        """(obj_id, cage vertex, depth, object size) for the Sub-D cage
+        vertex nearest the pixel within the pick radius, where it is drawn
+        (on the surface, or on the cage in box mode); None if none is."""
+        best, best_d2 = None, PICK_RADIUS_PX ** 2
+        for obj in objs:
+            if obj.kind != "subd" or obj.id in self.cv_enabled:
+                continue
+            shape = obj.shape
+            pts = shape.part_points(vertices=range(len(shape.vertices)))
+            if not len(pts):
+                continue
+            scr = eye.project(pts, w, h)
+            d2 = (scr[:, 0] - px) ** 2 + (scr[:, 1] - py) ** 2
+            d2[scr[:, 2] <= 0] = np.inf
+            i = int(np.argmin(d2))
+            if d2[i] <= best_d2:
+                lo, hi = shape.bbox()
+                size = float(np.linalg.norm(np.subtract(hi, lo)))
+                best, best_d2 = (obj.id, i, float(scr[i, 2]), size), d2[i]
+        return best
+
     def pick_subobject(self, px: float, py: float):
-        """(obj_id, "edge"|"face", index) under the pixel, or None."""
+        """(obj_id, "edge"|"face"|"vertex", index) under the pixel, or
+        None. A vertex is a Sub-D cage's."""
         w, h = self.width(), self.height()
         eye = self._eye()
         origin, direction = eye.ray_through(px, py, w, h)
@@ -5968,6 +6057,20 @@ class Viewport(QOpenGLWidget):
                         i = int(sub[i])      # back to the mesh's own numbering
                     best_face = (obj.id, "face",
                                  int(mesh.face_of_triangle[i]))
+        vertex = self._pick_subd_vertex(px, py, near_cursor, eye, w, h)
+        if vertex is not None:
+            oid, index, depth, size = vertex
+            if best_face is None:
+                return (oid, "vertex", index)
+            hit = origin + direction * best_t
+            face_depth = float(eye.project(np.asarray([hit], float),
+                                           w, h)[0, 2])
+            # A cage vertex in smooth display is on the surface, so it is
+            # as deep as the face under the cursor give or take how much
+            # the surface curves in a few pixels; one round the back is a
+            # whole object deeper.
+            if depth <= face_depth + 0.05 * size:
+                return (oid, "vertex", index)
         if best_edge is None:
             return best_face
         if best_face is None:
@@ -6955,6 +7058,9 @@ class Viewport(QOpenGLWidget):
                 if obj.kind == "surface":
                     pts, grid = _g.surface_control_points(obj.shape)
                     pts = np.asarray(pts, float)
+                elif obj.kind == "subd":
+                    pts = np.asarray(obj.shape.vertices, float)
+                    grid = obj.shape.topology.cage.edges
                 else:
                     pts = np.asarray(_g.get_control_points(obj.shape), float)
                     grid = None
@@ -7110,6 +7216,12 @@ class Viewport(QOpenGLWidget):
                 and ev.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab)):
             self.tabPressed.emit()
             return True
+        # and with a Sub-D in hand, Tab shows it smooth or as its cage
+        if (ev.type() == ev.Type.KeyPress and not self.point_mode
+                and self.space == "model" and ev.key() == Qt.Key.Key_Tab
+                and self.subd_in_hand()):
+            self.tabPressed.emit()
+            return True
         # A live drag answers its own keys ahead of any shortcut bound to
         # them, or Backspace, there to take back a typed digit, would
         # delete what is being dragged (#211).
@@ -7118,6 +7230,17 @@ class Viewport(QOpenGLWidget):
             ev.accept()
             return True
         return super().event(ev)
+
+    def subd_in_hand(self) -> bool:
+        """Whether a Sub-D is selected, or a part of one is held."""
+        sel = self.selection
+        if any(o.kind == "subd" for o in sel.objects()):
+            return True
+        for oid, _kind, _i in sel.subobjects:
+            obj = self.scene.get(oid)
+            if obj is not None and obj.kind == "subd":
+                return True
+        return False
 
     def _drag_answers_key(self, ev) -> bool:
         gb = self._live_gumball()

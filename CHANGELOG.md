@@ -4,6 +4,32 @@
 
 ### Added
 
+- **Sub-D modelling** (#75): smooth, organic shapes made by pushing a
+  polygon cage around, as in Rhino. A Sub-D draws as its smooth
+  Catmull-Clark surface with its cage edges traced on it, and Tab shows it
+  as its cage instead. Make one with `SubDBox`, `SubDSphere`,
+  `SubDCylinder`, `SubDCone`, `SubDTorus` or `SubDPlane`, or turn a mesh, a
+  solid made of polygons or a NURBS surface into one with `ToSubD`.
+  Ctrl+Shift-click a face, edge or vertex and the gumball moves, turns and
+  scales the cage under it, as do `Move`, `Rotate` and `Scale`; Ctrl+drag
+  extrudes a face. `MultiPipe` wraps curves in smooth tubes, joined into one Sub-D
+  where the curves meet. `Crease` makes edges
+  hard or, given a number, softly sharp, and `RemoveCrease` smooths them
+  again. To model with it there are `ExtrudeSubD`, `InsertEdge` (an edge
+  loop), `Bevel` (edges into strips, for tighter corners), `Bridge` (a
+  tube from one face to another: a cup's handle),
+  `Inset`, `MergeFaces`, `Dissolve`, `Fill`, `Reflect` (a half mirrored
+  and welded), `OffsetSubD` (a wall with a rim), `Subdivide` and `Join`,
+  and Delete takes out held faces. `ToNURBS` turns a Sub-D into sewn NURBS
+  faces, a solid when it is closed: exact wherever the cage is a regular
+  grid, and within about a ten-thousandth of its size near the others.
+  STEP export, Make2D, the Technical display and sheet details use that
+  NURBS form. A Sub-D in a .3dm comes in as a Sub-D, creases and all, and
+  goes back out as one (as a mesh in a Rhino 5 or 6 file, which have no
+  Sub-D). Its surface is Rhino's own: smooth edges ending at a crease, a
+  dart or a corner are weighted by the angle of their sector as Rhino
+  weights them, and Rhino's limit points and ours agree. Drawings with a Sub-D are saved as .serp
+  version 11, which needs this release to open.
 - **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
   second control point of a curve that runs on tangent from another curve's
   end, such as a `BlendCrv` made with Tangent, and `Move` draws the line it

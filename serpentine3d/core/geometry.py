@@ -586,9 +586,10 @@ def apply_matrix(shape, matrix):
     from .text_object import TextShape
     from .hatch import HatchShape
     from .dimension import DimensionShape
+    from .subd import SubDShape
     m = np.asarray(matrix, float)
     if isinstance(shape, (MeshShape, PointCloudShape, TextShape, HatchShape,
-                          DimensionShape)):
+                          DimensionShape, SubDShape)):
         return shape.transformed(m)
     a = m[:3, :3]
     # a similarity is a rotation times a single scale, so A@A.T is that
@@ -4566,6 +4567,10 @@ def _control_point_map(shape) -> tuple:
 
 
 def get_control_points(shape) -> list[Point]:
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        # a Sub-D's control points are its cage
+        return [tuple(p) for p in shape.vertices.tolist()]
     return _control_point_map(shape)[1]
 
 
@@ -4651,6 +4656,13 @@ def _curve_from_splines(splines) -> TopoDS_Shape:
 
 def move_control_point(shape, index: int, new_point: Point) -> TopoDS_Shape:
     """Return a new curve with control point `index` (0-based) moved."""
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        if not (0 <= index < len(shape.vertices)):
+            raise GeometryError(f"Control point index {index} out of range")
+        verts = shape.vertices.copy()
+        verts[index] = new_point
+        return shape.with_vertices(verts)
     splines, pts, owners = _control_point_map(shape)
     if not (0 <= index < len(pts)):
         raise GeometryError(f"Control point index {index} out of range")
@@ -4737,6 +4749,15 @@ def delete_control_points(shape, indices: list[int]):
     mixed degree still have no one honest answer for a shared corner,
     while enough curve survives to need one.
     """
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        # a cage vertex goes with the faces round it, and a cage with no
+        # faces left is nothing, as a curve with no points left is
+        from .subd_edit import delete_vertices
+        try:
+            return delete_vertices(shape, indices)
+        except ValueError:
+            return None
     splines, pts, _owners = _control_point_map(shape)
     drop = set(indices)
     bad = [i for i in drop if not (0 <= i < len(pts))]
@@ -5532,7 +5553,8 @@ def _transform_matrix(trsf):
 def translate(shape, offset: Point) -> TopoDS_Shape:
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, (MeshShape, PointCloudShape)):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
         return shape.translated(offset)
     t = gp_Trsf()
     t.SetTranslation(_vec(offset))
@@ -5543,7 +5565,8 @@ def rotate(shape, axis_point: Point, axis_dir: Point,
            angle_deg: float) -> TopoDS_Shape:
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, (MeshShape, PointCloudShape)):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
         import numpy as np
         a = np.asarray(axis_dir, float)
         a = a / np.linalg.norm(a)
@@ -5658,7 +5681,8 @@ def scale(shape, center: Point, factor: float,
     """Uniform scale, or non-uniform when `factors=(sx,sy,sz)` given."""
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, (MeshShape, PointCloudShape)):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
         import numpy as np
         f = np.asarray(factors if factors is not None
                        else (factor, factor, factor), float)
@@ -5696,6 +5720,14 @@ def scale_along_axis(shape, center: Point, axis: Point,
     m = np.eye(3) + (float(factor) - 1.0) * np.outer(a, a)
     c = np.asarray(center, float)
     t = c - m @ c
+    from .mesh import MeshShape
+    from .pointcloud import PointCloudShape
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
+        full = np.eye(4)
+        full[:3, :3] = m
+        full[:3, 3] = t
+        return shape.transformed(full)
     gt = gp_GTrsf()
     gt.SetVectorialPart(gp_Mat(*m.flatten()))
     gt.SetTranslationPart(gp_XYZ(*t))
@@ -5705,7 +5737,8 @@ def scale_along_axis(shape, center: Point, axis: Point,
 def mirror(shape, plane_point: Point, plane_normal: Point) -> TopoDS_Shape:
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, (MeshShape, PointCloudShape)):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
         import numpy as np
         n = np.asarray(plane_normal, float)
         n = n / np.linalg.norm(n)
@@ -5726,8 +5759,9 @@ def copy_shape(shape) -> TopoDS_Shape:
     from .text_object import TextShape
     from .hatch import HatchShape
     from .dimension import DimensionShape
+    from .subd import SubDShape
     if isinstance(shape, (MeshShape, PointCloudShape, TextShape, HatchShape,
-                          DimensionShape)):
+                          DimensionShape, SubDShape)):
         return shape.copy()
     return BRepBuilderAPI_Copy(shape).Shape()
 
@@ -5736,7 +5770,7 @@ def copy_shape(shape) -> TopoDS_Shape:
 
 def shape_kind(shape) -> str:
     """Classify as 'curve' | 'surface' | 'solid' | 'mesh' | 'pointcloud' |
-    'point' | 'compound'.
+    'subd' | 'point' | 'compound'.
 
     Compounds are classified by their contents when uniform: a compound of
     solids behaves as a solid, of curves as a curve, and so on."""
@@ -5748,6 +5782,9 @@ def shape_kind(shape) -> str:
         return "picture"
     if isinstance(shape, HatchShape):
         return "hatch"
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        return "subd"
     if isinstance(shape, MeshShape):
         return "mesh"
     if isinstance(shape, PointCloudShape):
@@ -5795,7 +5832,8 @@ def bbox(shape) -> tuple[Point, Point]:
         # which reads like a version mismatch and sends you looking in the
         # wrong place. It is only ever a shape that never arrived.
         raise GeometryError("This object has no geometry to measure")
-    if isinstance(shape, (MeshShape, PointCloudShape)):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
         return shape.bbox()
     box = Bnd_Box()
     occ.bbox_add(shape, box)
@@ -5817,6 +5855,9 @@ def extent_along(shape, direction: Point) -> tuple[float, float]:
     from .pointcloud import PointCloudShape
     if shape is None:
         raise GeometryError("This object has no geometry to measure")
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        return shape.extent_along(direction)
     if isinstance(shape, (MeshShape, PointCloudShape)):
         import numpy as np
         d = np.asarray(direction, np.float64)
@@ -5847,7 +5888,8 @@ def curve_length(shape) -> float:
 def surface_area(shape) -> float:
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, MeshShape):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, SubDShape)):
         return shape.area()
     if isinstance(shape, PointCloudShape):
         return 0.0                    # points have no surface
@@ -5860,7 +5902,8 @@ def surface_area(shape) -> float:
 def volume(shape) -> float:
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, MeshShape):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, SubDShape)):
         return shape.volume()
     if isinstance(shape, PointCloudShape):
         return 0.0
@@ -5870,7 +5913,8 @@ def volume(shape) -> float:
 def centroid(shape) -> Point:
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
-    if isinstance(shape, (MeshShape, PointCloudShape)):
+    from .subd import SubDShape
+    if isinstance(shape, (MeshShape, PointCloudShape, SubDShape)):
         return shape.centroid()
     from .hatch import HatchShape
     if isinstance(shape, HatchShape):
@@ -5885,7 +5929,25 @@ def centroid(shape) -> Point:
     return pnt_tuple(props.CentreOfMass())
 
 
+def hidden_line_form(shape):
+    """What a hidden-line drawing projects for `shape`: a Sub-D's NURBS,
+    anything else as it is; None for a Sub-D that will not convert, which
+    the drawing leaves out. It is asked while a pane paints, where raising
+    would lose the whole picture for one awkward cage."""
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        try:
+            return shape.as_brep()
+        except Exception:                                   # noqa: BLE001
+            return None
+    return shape
+
+
 def is_valid(shape) -> bool:
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        # any cage the constructor accepted subdivides
+        return True
     return BRepCheck_Analyzer(shape).IsValid()
 
 
@@ -5914,6 +5976,9 @@ def shape_to_bytes(shape) -> bytes:
         return shape.to_bytes()
     from .picture import PictureShape
     if isinstance(shape, PictureShape):
+        return shape.to_bytes()
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
         return shape.to_bytes()
     from .mesh import MeshShape
     from .pointcloud import PointCloudShape
@@ -6003,6 +6068,9 @@ def shape_from_bytes(data: bytes):
     from .picture import PICTURE_TAG, PictureShape
     if data.startswith(PICTURE_TAG):
         return PictureShape.from_bytes(data)
+    from .subd import SUBD_TAG, SubDShape
+    if data.startswith(SUBD_TAG):
+        return SubDShape.from_bytes(data)
     if data[:len(_CLOUD_TAG)] == _CLOUD_TAG:
         return _cloud_unpack(data, len(_CLOUD_TAG))
     if data[:len(_MESH_TAG)] in (_MESH_TAG, _MESH_ORIGIN_TAG):

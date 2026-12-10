@@ -107,6 +107,10 @@ def _preview_of(ctx, held, objs, fn, action=None):
     if not held:
         return _ghost(objs, fn)
     shapes = dict(ctx._moved_control_points(held.get("cv", {}), fn))
+    for obj_id, parts in (held.get("subd") or {}).items():
+        obj = ctx.scene.get(obj_id)
+        if obj is not None:
+            shapes[obj_id] = _subd_parts_moved(obj.shape, parts, fn)
     segments = held.get("segment") or {}
     at = _point_map(fn)
     for obj_id, idxs in segments.items():
@@ -136,6 +140,22 @@ def _preview_of(ctx, held, objs, fn, action=None):
         except g.GeometryError:
             continue
     return g.make_compound(list(shapes.values())) if shapes else None
+
+
+def _subd_parts_moved(shape, parts, fn):
+    """A Sub-D with the cage vertices under its held `parts` ((kind,
+    index) pairs) put through `fn`."""
+    import numpy as np
+    by: dict = {}
+    for kind, i in parts:
+        by.setdefault("vertex" if kind == "cv" else kind, []).append(i)
+    idx = shape.part_vertices(by.get("face", ()), by.get("edge", ()),
+                              by.get("vertex", ()))
+    V = shape.vertices.copy()
+    if len(idx):
+        moved = g.transform_points([tuple(p) for p in V[idx]], fn)
+        V[idx] = np.asarray(moved, float)
+    return shape.with_vertices(V)
 
 
 def _point_map(fn):
@@ -206,6 +226,17 @@ def _do_to_parts(ctx, held, fn, verb, tail, action):
     if cvs:
         n = ctx.apply_to_control_points(cvs, fn)
         done.append(f"{n} control point(s)")
+
+    # a Sub-D's held parts move the cage vertices under them, and stay held:
+    # its faces, edges and vertices keep their numbers
+    for obj_id, parts in (held.get("subd") or {}).items():
+        obj = ctx.scene.get(obj_id)
+        if obj is None:
+            continue
+        ctx.scene.replace_shape(obj_id,
+                                _subd_parts_moved(obj.shape, parts, fn))
+        keep += [(obj_id, k, i) for k, i in parts]
+        done.append(f"{len(parts)} Sub-D part(s)")
 
     segments = held.get("segment")
     if segments:
