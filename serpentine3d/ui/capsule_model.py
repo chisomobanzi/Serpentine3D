@@ -89,6 +89,10 @@ _NAMES = {
     "picture": ("picture", "pictures"), "hatch": ("hatch", "hatches"),
     "edge": ("edge", "edges"), "face": ("face", "faces"),
     "cv": ("control point", "control points"),
+    "subd": ("Sub-D", "Sub-Ds"),
+    "subdface": ("Sub-D face", "Sub-D faces"),
+    "subdedge": ("Sub-D edge", "Sub-D edges"),
+    "subdvertex": ("Sub-D vertex", "Sub-D vertices"),
     "mixed": ("object", "objects"), "parts": ("part", "parts"),
 }
 
@@ -96,6 +100,7 @@ CURVE = frozenset({"curve"})
 SURFACE = frozenset({"surface"})
 SOLID = frozenset({"solid"})
 BREP = frozenset({"surface", "solid"})
+SUBD = frozenset({"subd"})
 ANY = None
 
 # Families, in the order the ⋯ list shows them.
@@ -106,8 +111,9 @@ TRANSFORM = "Transform"
 DEFORM = "Deform"
 ORGANISE = "Organise"
 ANALYSE = "Analyse"
-FAMILIES = (FROM_CURVES, CURVES, SOLIDS, TRANSFORM, DEFORM, ORGANISE,
-            ANALYSE)
+SUBDS = "Sub-D"
+FAMILIES = (FROM_CURVES, CURVES, SOLIDS, SUBDS, TRANSFORM, DEFORM,
+            ORGANISE, ANALYSE)
 
 
 def _v(command, label, takes, family):
@@ -126,7 +132,7 @@ _VERBS = (
     _v("pipe", "Pipe", CURVE, FROM_CURVES),
 
     _v("offset", "Offset", CURVE, CURVES),
-    _v("join", "Join", frozenset({"curve", "surface"}), CURVES),
+    _v("join", "Join", frozenset({"curve", "surface", "subd"}), CURVES),
     _v("tweencurves", "Tween", CURVE, CURVES),
     _v("blendcrv", "Blend", CURVE, CURVES),
     _v("rebuild", "Rebuild", CURVE, CURVES),
@@ -158,6 +164,16 @@ _VERBS = (
     _v("mergeallcoplanarfaces", "Merge coplanar faces", BREP, SOLIDS),
     _v("breptomesh", "To mesh", BREP, SOLIDS),
     _v("meshtobrep", "To B-rep", frozenset({"mesh"}), SOLIDS),
+    _v("tosubd", "To Sub-D", frozenset({"mesh", "solid", "surface"}),
+       SOLIDS),
+    _v("multipipe", "Sub-D pipe", CURVE, FROM_CURVES),
+    _v("tonurbs", "To NURBS", SUBD, SUBDS),
+    _v("subddisplaytoggle", "Smooth / box", SUBD, SUBDS),
+    _v("reflect", "Reflect", SUBD, SUBDS),
+    _v("offsetsubd", "Offset", SUBD, SUBDS),
+    _v("subdivide", "Subdivide", SUBD, SUBDS),
+    _v("removecrease", "Remove creases", SUBD, SUBDS),
+    _v("fill", "Fill holes", SUBD, SUBDS),
     _v("split", "Split", frozenset({"curve", "surface", "solid",
                                     "picture", "hatch"}), SOLIDS),
     _v("trim", "Trim", ANY, SOLIDS),
@@ -205,10 +221,10 @@ _VERBS = (
     _v("what", "Details", ANY, ANALYSE),
     _v("length", "Length", CURVE, ANALYSE),
     _v("curvature", "Curvature", CURVE, ANALYSE),
-    _v("area", "Area", BREP, ANALYSE),
-    _v("volume", "Volume", SOLID, ANALYSE),
-    _v("printcheck", "Print check", frozenset({"surface", "solid", "mesh"}),
-       ANALYSE),
+    _v("area", "Area", BREP | SUBD, ANALYSE),
+    _v("volume", "Volume", SOLID | SUBD, ANALYSE),
+    _v("printcheck", "Print check",
+       frozenset({"surface", "solid", "mesh", "subd"}), ANALYSE),
 )
 _BY_COMMAND = {v.command: v for v in _VERBS}
 
@@ -231,6 +247,19 @@ _PART_VERBS = {
              _v("dupfaceborder", "Border curves", None, SOLIDS)),
     "cv": (_v("removecontrolpoint", "Remove points", None, CURVES),
            _v("pointsoff", "Points off", None, CURVES)),
+    # a Sub-D's parts take the Sub-D tools, not the B-rep ones
+    "subdface": (_v("extrudesubd", "Extrude", None, SUBDS),
+                 _v("inset", "Inset", None, SUBDS),
+                 _v("bridge", "Bridge", None, SUBDS),
+                 _v("mergefaces", "Merge", None, SUBDS),
+                 _v("crease", "Crease", None, SUBDS)),
+    "subdedge": (_v("insertedge", "Insert edge", None, SUBDS),
+                 _v("crease", "Crease", None, SUBDS),
+                 _v("removecrease", "Uncrease", None, SUBDS),
+                 _v("dissolve", "Dissolve", None, SUBDS),
+                 _v("fill", "Fill", None, SUBDS)),
+    "subdvertex": (_v("crease", "Corner", None, SUBDS),
+                   _v("removecrease", "Uncrease", None, SUBDS)),
 }
 
 
@@ -248,7 +277,10 @@ _ROWS = {
                     "section"),
     "solid": _row("filletedge", "chamferedge", "shell", "boolean",
                   "section"),
-    "mesh": _row("meshtobrep", "mirror", "array", "group", "hide"),
+    "mesh": _row("meshtobrep", "tosubd", "mirror", "array", "group",
+                 "hide"),
+    "subd": _row("subddisplaytoggle", "reflect", "offsetsubd", "tonurbs",
+                 "mirror", "group"),
 }
 _GENERAL_ROW = _row("mirror", "array", "group", "hide", "lock")
 
@@ -260,6 +292,7 @@ def _m(command, label, family):
 MAKE_CURVES = "Curves"
 MAKE_SOLIDS = "Solids"
 MAKE_NOTES = "Annotation"
+MAKE_SUBD = "Sub-D"
 
 _MAKERS = (
     _m("line", "Line", MAKE_CURVES),
@@ -279,6 +312,12 @@ _MAKERS = (
     _m("cone", "Cone", MAKE_SOLIDS),
     _m("torus", "Torus", MAKE_SOLIDS),
     _m("pyramid", "Pyramid", MAKE_SOLIDS),
+    _m("subdbox", "Sub-D box", MAKE_SUBD),
+    _m("subdsphere", "Sub-D sphere", MAKE_SUBD),
+    _m("subdcylinder", "Sub-D cylinder", MAKE_SUBD),
+    _m("subdcone", "Sub-D cone", MAKE_SUBD),
+    _m("subdtorus", "Sub-D torus", MAKE_SUBD),
+    _m("subdplane", "Sub-D plane", MAKE_SUBD),
     _m("text", "Text", MAKE_NOTES),
     _m("dim", "Dimension", MAKE_NOTES),
     _m("leader", "Leader", MAKE_NOTES),
@@ -309,7 +348,15 @@ def held_from(selection) -> Held:
     particular answer, and the one the commands read first."""
     parts = list(getattr(selection, "subobjects", ()) or ())
     if parts:
-        kinds = frozenset(kind for _obj, kind, _i in parts)
+        scene = getattr(selection, "scene", None)
+
+        def kind_of(oid, kind):
+            # a Sub-D's face is not a B-rep's: it takes other tools
+            obj = scene.get(oid) if scene is not None else None
+            if obj is not None and obj.kind == "subd":
+                return "subd" + ("vertex" if kind == "cv" else kind)
+            return kind
+        kinds = frozenset(kind_of(o, kind) for o, kind, _i in parts)
         kind = next(iter(kinds)) if len(kinds) == 1 else "parts"
         return Held(kind, len(parts), kinds)
     objs = selection.objects()
@@ -340,7 +387,7 @@ def more_for(held: Held) -> list[tuple[str, list[Verb]]]:
     """What ⋯ (or + holding nothing) lists: everything else that can take
     `held`, by family, families in a fixed order and empty ones left out."""
     if held.kind == "nothing":
-        families = (MAKE_CURVES, MAKE_SOLIDS, MAKE_NOTES)
+        families = (MAKE_CURVES, MAKE_SOLIDS, MAKE_SUBD, MAKE_NOTES)
         return [(f, [m for m in _MAKERS if m.family == f])
                 for f in families]
     if held.kind in _PART_VERBS or held.kind == "parts":

@@ -17,8 +17,8 @@ def _names(entries):
 
 def test_every_command_is_in_one_family_once():
     families = lm.families()
-    assert [f.title for f in families][:11] == [
-        "Curve", "Surface", "Solid", "Transform", "Boolean", "Edit",
+    assert [f.title for f in families][:12] == [
+        "Curve", "Surface", "SubD", "Solid", "Transform", "Boolean", "Edit",
         "Drafting", "Organise", "Select", "View", "File"]
     held = [n for f in families for n in _names(f.entries)]
     assert sorted(held) == sorted(cd.name for cd in all_commands())

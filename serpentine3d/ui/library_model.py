@@ -21,6 +21,7 @@ _FAMILY_OF = {
     "curves": "Curve",
     "surfaces": "Surface", "surfaces2": "Surface",
     "solids": "Solid", "solids_edit": "Solid",
+    "subd": "SubD",
     "transform": "Transform", "deform_cmds": "Transform",
     "boolean": "Boolean",
     "edit": "Edit",
@@ -31,8 +32,8 @@ _FAMILY_OF = {
     "help_cmd": "View",
     "file": "File",
 }
-FAMILIES = ("Curve", "Surface", "Solid", "Transform", "Boolean", "Edit",
-            "Drafting", "Organise", "Select", "View", "File")
+FAMILIES = ("Curve", "Surface", "SubD", "Solid", "Transform", "Boolean",
+            "Edit", "Drafting", "Organise", "Select", "View", "File")
 OTHER = "Other"          # a plugin's commands, defined anywhere else
 
 
