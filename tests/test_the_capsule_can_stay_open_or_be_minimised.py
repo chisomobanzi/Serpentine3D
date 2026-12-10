@@ -1,7 +1,7 @@
-"""How present the capsule is, your choice: always open, shrinking while
-the view moves, minimised to a sliver that opens for a command (the
-default), or off. The tool strip stays an option beside it, whichever you
-choose."""
+"""How present the capsule is, your choice: always open (a first launch),
+shrinking while the view moves, minimised to a sliver that opens for a
+command (beside the strip, coming from an earlier version), or off. The
+tool strip stays an option beside it, whichever you choose."""
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
@@ -75,12 +75,14 @@ def test_the_view_menu_offers_four_ways_and_the_strip(windows):
     assert [a.text() for a in actions] == MODES + ["Position"]
     actions = actions[:4]
     assert all(a.isCheckable() for a in actions)
-    assert [a.text() for a in actions if a.isChecked()] == [MINIMISED]
+    assert [a.text() for a in actions if a.isChecked()] == ["Always open"]
     strip, = [a for a in _view_menu(window).actions()
               if a.text() == "Tools Toolbar"]
-    assert strip.isChecked() and window._tools_toolbar.isVisible(), (
-        "the strip stays, beside the capsule")
-    assert window.capsule.widget.isVisible()
+    assert not strip.isChecked() and window._tools_toolbar.isHidden(), (
+        "a first launch starts without the strip, which View brings back")
+    strip.trigger()
+    assert window._tools_toolbar.isVisible()
+    assert window.capsule.widget.isVisible(), "beside the capsule"
 
 
 def test_always_open_does_not_shrink_while_the_view_moves(windows):
@@ -275,12 +277,15 @@ def test_right_click_offers_the_same_choices_and_the_strip(windows):
     strip, = [a for a in menu.actions() if a.text() == "Tools Toolbar"]
     strip.trigger()
     QApplication.processEvents()
+    assert window._tools_toolbar.isVisible(), "the strip, from the capsule"
+    strip.trigger()
+    QApplication.processEvents()
     assert not window._tools_toolbar.isVisible()
     assert window.capsule.widget.isVisible(), "the capsule is not the strip"
-    mode, = [a for a in menu.actions() if a.text() == "Always open"]
+    mode, = [a for a in menu.actions() if a.text() == MINIMISED]
     mode.trigger()
     _settle(window)
-    assert window.capsule.mode == "open"
+    assert window.capsule.mode == "minimised"
     checked = [a.text() for a in _capsule_menu(window).actions()
                if a.isChecked()]
-    assert checked == ["Always open"], "both menus say the same"
+    assert checked == [MINIMISED], "both menus say the same"

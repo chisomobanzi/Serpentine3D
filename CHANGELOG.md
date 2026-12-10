@@ -31,25 +31,28 @@
   weights them, and Rhino's limit points and ours agree. Drawings with a Sub-D are saved as .serp
   version 11, which needs this release to open.
 
-- **The capsule**, one floating control over the viewport you are working
-  in. With nothing selected it offers the shapes you make most, with + for
-  the rest. Select something and it names what you hold ("2 curves") and
+- **The capsule**, one floating control over the views. With nothing
+  selected it offers the shapes you make most, and + opens the Library on
+  every tool. Select something and it names what you hold ("2 curves") and
   offers the commands that can take it, always in the same order, with ⋯
   for everything else by family. While a command runs it shows that
   command's question, a box with the value Enter would use, its options and
   answers as buttons, and OK or Done. Typing works exactly as before and
-  shows in the capsule as you type. By default it is minimised to a sliver
-  that opens by itself when a command asks you something, however you
-  started it, and goes back once the command is done; click the sliver to
-  open it any time. View › Capsule, or a right-click on it, sets how
-  present it is instead: always open, open but shrinking out of the way
-  while you orbit, pan or zoom, or off. The tool strip stays, and
-  is switched on and off on its own. There is one capsule for all the
-  views, at the bottom of them together rather than of whichever you work
-  in, so in four views it stays put below them all. It sits on the
-  bottom, or on the left, right or top edge: drag it there, or choose
-  under Position. On a side it stands upright, a column of commands, with the
-  running command's question written out in full.
+  shows in the capsule as you type. A first launch opens with the capsule
+  open and no tool strip, so tools start in one place; the welcome screen
+  says where the strip is (View › Tools Toolbar). Coming from an earlier
+  version you keep the strip you had, and the capsule waits minimised: a
+  sliver that opens by itself when a command asks you something, however
+  you started it, and goes back once the command is done; click it to open
+  it any time. View › Capsule, or a right-click on it, changes that:
+  always open, open but shrinking out of the way while you orbit, pan or
+  zoom, minimised, or off, and the strip is switched on and off on its
+  own. There is one capsule for all the views, at the bottom of them
+  together rather than of whichever you work in, so in four views it stays
+  put below them all. It sits on the bottom, or on the left, right or top
+  edge: drag it there, or choose under Position. On a side it stands
+  upright, a column of commands, with the running command's question
+  written out in full.
 - **Prompts offer your last value**, as in Rhino: fillet at 2.5 once and the
   next fillet offers 2.5, and Enter takes it. Every number a command asks
   for is kept, including a distance you could also drag (extrude, offset,
@@ -57,15 +60,15 @@
   text and arrow sizes still come from its annotation style. Where a
   command works out a fresh default, from the size of what you hold, that
   default stands.
-- **The Library** replaces the command palette: every tool on one
-  searchable sheet, opened with Ctrl+Shift+P, Tools › Library, or Library…
-  at the foot of the capsule's menus. It opens on what can take what you
+- **The Library** replaces the command palette: every tool on one searchable
+  sheet, opened with Ctrl+Shift+P, Tools › Library, the capsule's +, or
+  Library… at the foot of its ⋯ menu. It opens on what can take what you
   hold, best first, with what you ran lately, what you pinned (Ctrl+D) and
   every family down the side. Each tool shows its name, a line on what it
   does and the shortest word that types it, and a search finds it by any of
-  them: "round corner" finds Fillet. The footer says what to type next
-  time. Every command now has a description and a readable name, which
-  tooltips and messages use too ("Bring to front cancelled.").
+  them: "round corner" finds Fillet. The footer says what to type next time.
+  Every command now has a description and a readable name, which tooltips
+  and messages use too ("Bring to front cancelled.").
 
 - **A SpaceMouse can be calibrated.** If the cap moves the view the wrong
   way, *Settings → Mouse → Calibrate…* (or `spacemouse` then `Calibrate`)

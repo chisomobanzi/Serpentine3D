@@ -80,6 +80,11 @@ class MainWindow(QMainWindow):
         self.updateAvailable.connect(self._on_update_available)
         from .utils.config import Config
         self.cfg = Config()
+        # No window saved yet: nobody has closed Serpentine3D here before.
+        # A first launch starts tools from the capsule, open, rather than
+        # the strip; anyone coming from an earlier version keeps what they
+        # had (see _build_toolbar and the capsule's mode).
+        self.first_launch = not self.cfg.get("window", "state", default="")
         self.scene = Scene()
         from .utils.units import UNITS
         default_units = self.cfg.get("default_units", default="mm")
@@ -1071,6 +1076,10 @@ class MainWindow(QMainWindow):
             pal.columnsChanged.connect(lambda _c: self._repaint_panes())
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, bar)
         self._tools_toolbar = bar
+        if self.first_launch:
+            # the capsule is where a first launch starts tools; View › Tools
+            # Toolbar brings the strip, and the saved layout keeps it then
+            bar.hide()
 
     def _build_menus(self):
         mb = self.menuBar()

@@ -2,11 +2,11 @@
 
 Holding nothing it offers things to make; holding something, the commands
 that can take it; while a command runs, that command's question, at
-clicking size and where you are already looking. By default it is a
-sliver that opens by itself for a command that asks you something, and
-goes back once the command is done; or it stays open, shrinking to a
-sliver while the view moves, or stays open even then, or is off, as you
-choose (`MODES`).
+clicking size and where you are already looking. It stays open (on a
+first launch), or open but shrinking to a sliver while the view moves, or
+a sliver that opens by itself for a command that asks you something and
+goes back once the command is done (for anyone coming from an earlier
+version, beside the tool strip), or is off, as you choose (`MODES`).
 It keeps to the bottom edge of the panes, all of them together, or to
 their left, right or top (`EDGES`); on a side it stands upright, a column
 rather than a row.
@@ -325,9 +325,14 @@ class Capsule(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.mode = window.cfg.get("capsule", "mode", default="minimised")
+        self.mode = window.cfg.get("capsule", "mode")
         if self.mode not in dict(MODES):
-            self.mode = "minimised"
+            # open on a first launch, where the strip is hidden and this is
+            # where tools start; minimised for anyone coming from an
+            # earlier version, beside the strip they know. Kept from then,
+            # since the next launch is no longer a first one.
+            self.mode = "open" if window.first_launch else "minimised"
+            window.cfg.set("capsule", "mode", self.mode)
         self.edge = window.cfg.get("capsule", "edge", default="bottom")
         if self.edge not in dict(EDGES):
             self.edge = "bottom"
