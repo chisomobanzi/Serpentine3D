@@ -800,15 +800,16 @@ def cmd_distance(ctx):
 
 @command("area", mutates=False)
 def cmd_area(ctx):
-    objs = yield SelectReq("Select surfaces or solids",
-                           kinds=("surface", "solid"))
+    objs = yield SelectReq("Select surfaces, solids or Sub-Ds",
+                           kinds=("surface", "solid", "subd"))
     total = sum(g.surface_area(o.shape) for o in objs)
     ctx.echo(f"Area: {total:.4f} {ctx.scene.units}²")
 
 
 @command("volume", aliases=("vol",), mutates=False)
 def cmd_volume(ctx):
-    objs = yield SelectReq("Select solids", kinds=("solid",))
+    objs = yield SelectReq("Select solids or closed Sub-Ds",
+                           kinds=("solid", "subd"))
     total = sum(g.volume(o.shape) for o in objs)
     ctx.echo(f"Volume: {total:.4f} {ctx.scene.units}³")
 
@@ -825,7 +826,7 @@ def cmd_printcheck(ctx):
     """Check selected objects for 3D-print readiness: watertight, manifold,
     degenerate facets, thin walls, overhangs and print size."""
     objs = yield SelectReq("Select objects to check for printing",
-                           kinds=("solid", "surface", "mesh"))
+                           kinds=("solid", "surface", "mesh", "subd"))
     if not objs:
         ctx.echo("Nothing selected.")
         return

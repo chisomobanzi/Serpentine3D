@@ -345,11 +345,13 @@ def cmd_make2d(ctx):
                     "Make2D")]
     from ..core.mesh import MeshShape
     from ..core.pointcloud import PointCloudShape
+    from ..core.subd import SubDShape
     objs = [o for o in objs
-            if not isinstance(o.shape, (MeshShape, PointCloudShape))]
+            if not isinstance(o.shape, (MeshShape, PointCloudShape,
+                                        SubDShape))]
     if not objs:
-        ctx.echo("Nothing to project (meshes and point clouds are skipped — "
-                 "use meshtobrep first).")
+        ctx.echo("Nothing to project (meshes, Sub-Ds and point clouds are "
+                 "skipped — use meshtobrep or tonurbs first).")
         return
     from ..core import hlr
     cam = ctx.viewport.camera

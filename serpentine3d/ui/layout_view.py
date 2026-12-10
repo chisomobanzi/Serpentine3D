@@ -689,10 +689,12 @@ class LayoutView:
         d, right, up = detail_direction(detail)
         from ..core.mesh import MeshShape
         from ..core.pointcloud import PointCloudShape
+        from ..core.subd import SubDShape
         left_out = detail.left_out(vp.scene)
         # A clipping plane is not drawn on a sheet, only what it cut.
         objs = [o for o in vp.scene.visible_objects()
-                if not isinstance(o.shape, (MeshShape, PointCloudShape))
+                if not isinstance(o.shape, (MeshShape, PointCloudShape,
+                                            SubDShape))
                 and o.id not in left_out and not o.clip_plane]
         # A hatch is drawn by the sheet itself, in its colour and on its
         # background, under the linework (#91): a hidden-line pass has one

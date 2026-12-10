@@ -2390,8 +2390,10 @@ class Viewport(QOpenGLWidget):
         if cached is None or cached[0] != key:
             from ..core.mesh import MeshShape
             from ..core.pointcloud import PointCloudShape
+            from ..core.subd import SubDShape
             shapes = [o.shape for o in self.scene.visible_objects()
-                      if not isinstance(o.shape, (MeshShape, PointCloudShape))]
+                      if not isinstance(o.shape, (MeshShape, PointCloudShape,
+                                                  SubDShape))]
             if shapes:
                 fwd = cam.target - cam.position
                 fwd = fwd / max(np.linalg.norm(fwd), 1e-12)
@@ -2726,6 +2728,9 @@ class Viewport(QOpenGLWidget):
     # building the thing. On the cave file it defers 48 of 182 meshes and
     # moves 24 of their 25 seconds off the thread that draws.
     ASYNC_MESH_VERTICES = 20_000
+    # Sub-D cage corners (face-vertex uses) past which one subdivides on
+    # the worker: 2,000 corners is about 0.1 s of numpy
+    ASYNC_SUBD_CORNERS = 2_000
 
     def _layer_linetypes(self) -> dict:
         """Every layer's dash style, by id.
@@ -2950,7 +2955,14 @@ class Viewport(QOpenGLWidget):
             return False          # its display is its arrays: no work to defer
         try:
             from ..core import geometry as g
-            if isinstance(obj.shape, MeshShape):
+            from ..core.subd import SubDShape
+            if isinstance(obj.shape, SubDShape):
+                # A cage is subdivided to a fixed budget of quads, so its
+                # cost follows the cage: a few hundred faces draw at once,
+                # a Rhino import of thousands would hold the window.
+                if obj.shape.n_corners < self.ASYNC_SUBD_CORNERS:
+                    return False
+            elif isinstance(obj.shape, MeshShape):
                 # Arriving as a mesh is not the same as arriving ready to
                 # draw. Rhino's own vertex normals are deliberately not read
                 # — 36us each is 239 seconds for one survey scan — so the

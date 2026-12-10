@@ -31,6 +31,7 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     """
     from OCP.Interface import Interface_Static
     from ..core.mesh import MeshShape
+    from ..core.subd import SubDShape
     writer = STEPControl_Writer()
     writer.Model().SetLocalLengthUnit(TO_MM[units])
     # The unit the file is written in is a session setting in OCCT, not the
@@ -40,7 +41,7 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     try:
         skipped = 0
         for shape in shapes:
-            if isinstance(shape, MeshShape):
+            if isinstance(shape, (MeshShape, SubDShape)):
                 skipped += 1
                 continue
             status = writer.Transfer(

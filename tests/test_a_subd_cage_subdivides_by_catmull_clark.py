@@ -156,3 +156,32 @@ def test_a_cage_must_be_polygons():
         SubDShape([(0, 0, 0), (1, 0, 0)], [(0, 1)])
     with pytest.raises(ValueError):
         SubDShape([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 5)])
+
+
+@pytest.mark.parametrize("level", [1, 2, 3])
+def test_every_subdivided_edge_and_face_knows_its_cage_edge_and_face(level):
+    # a cube with one five-sided face, so not everything is a quad
+    shape = SubDShape(
+        [(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0), (0, 0, 2), (2, 0, 2),
+         (2, 2, 2), (0, 2, 2), (1, 0, 2.5)],
+        [(0, 3, 2, 1), (4, 8, 5, 6, 7), (0, 1, 5, 8, 4),
+         (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    lv = shape.refined(level).topo
+    cage = shape.topology.cage
+    for e, (a, b) in enumerate(cage.edges.tolist()):
+        mine = lv.edges[lv.edge_origin == e]
+        assert len(mine) == 2 ** level
+        # they chain from one end of the cage edge to the other
+        ends, counts = np.unique(mine, return_counts=True)
+        assert set(ends[counts == 1].tolist()) == {a, b}
+        assert np.all(counts[~np.isin(ends, [a, b])] == 2)
+    for f in range(cage.n_faces):
+        assert (lv.face_origin == f).sum() == cage.sizes[f] * 4 ** (level - 1)
+    # and nothing else claims a cage edge
+    assert (lv.edge_origin >= 0).sum() == cage.n_edges * 2 ** level
+
+
+def test_its_box_is_the_cages_and_asking_subdivides_nothing():
+    cube = _cube()
+    assert cube.bbox() == ((-1, -1, -1), (1, 1, 1))
+    assert len(cube.topology.levels) == 1

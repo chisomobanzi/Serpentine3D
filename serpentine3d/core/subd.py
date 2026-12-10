@@ -21,6 +21,8 @@ whole object refines nothing again but the points.
 from __future__ import annotations
 
 import math
+import struct
+import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -33,6 +35,11 @@ INF = math.inf
 # big cage is drawn a step coarser rather than slowly.
 _DISPLAY_QUADS = 200_000
 _MIN_LEVEL, _MAX_LEVEL = 2, 4
+
+DISPLAY_MODES = ("smooth", "box")
+
+# what a Sub-D's bytes begin with, wherever they are kept (core/geometry)
+SUBD_TAG = b"SSBD\x01"
 
 
 def _scatter(index, values, n):
@@ -337,15 +344,21 @@ class SubDTopology:
     def __init__(self, n_verts: int, fv, fo, edge_sharp=None,
                  vert_sharp=None):
         self.levels = [_Level(n_verts, fv, fo, edge_sharp, vert_sharp)]
+        # shapes sharing this may be meshed on two threads at once, and a
+        # level appended twice would put the wrong one at an index
+        self._lock = threading.Lock()
 
     @property
     def cage(self) -> _Level:
         return self.levels[0]
 
     def level(self, k: int) -> _Level:
-        while len(self.levels) <= k:
-            self.levels.append(self.levels[-1].child())
-        return self.levels[k]
+        if k < len(self.levels):
+            return self.levels[k]
+        with self._lock:
+            while len(self.levels) <= k:
+                self.levels.append(self.levels[-1].child())
+            return self.levels[k]
 
 
 @dataclass
@@ -382,10 +395,11 @@ class SubDLevel:
 class SubDShape:
     """An immutable Catmull-Clark cage. Transforms return new instances."""
 
-    __slots__ = ("vertices", "topology", "_cache", "__weakref__")
+    __slots__ = ("vertices", "topology", "display", "_cache", "__weakref__")
 
     def __init__(self, vertices, faces=None, creases=None, corners=None, *,
-                 topology: SubDTopology | None = None):
+                 topology: SubDTopology | None = None,
+                 display: str = "smooth"):
         verts = np.ascontiguousarray(np.asarray(vertices, np.float64)
                                      .reshape(-1, 3))
         self.vertices = verts
@@ -395,6 +409,10 @@ class SubDShape:
         elif len(verts) != topology.cage.n_verts:
             raise ValueError("vertex count does not match the topology")
         self.topology = topology
+        if display not in DISPLAY_MODES:
+            raise ValueError(f"display is one of {DISPLAY_MODES}")
+        # "smooth" draws the limit surface, "box" the cage's own polygons
+        self.display = display
         self._cache = {}
 
     # -- the cage ----------------------------------------------------------
@@ -406,6 +424,16 @@ class SubDShape:
     @property
     def n_edges(self) -> int:
         return self.topology.cage.n_edges
+
+    @property
+    def is_closed(self) -> bool:
+        """Whether every cage edge has a face either side."""
+        return bool(np.all(self.topology.cage.edge_nfaces == 2))
+
+    @property
+    def n_corners(self) -> int:
+        """Face-vertex uses: what one step of subdivision makes quads of."""
+        return len(self.topology.cage.fv)
 
     def faces(self) -> list[tuple]:
         c = self.topology.cage
@@ -454,7 +482,8 @@ class SubDShape:
                 merged[key] = float(s)
             else:
                 merged.pop(key, None)
-        return SubDShape(self.vertices, self.faces(), merged, self.corners)
+        return SubDShape(self.vertices, self.faces(), merged, self.corners,
+                         display=self.display)
 
     def with_corners(self, corners: dict) -> "SubDShape":
         merged = self.corners
@@ -463,34 +492,42 @@ class SubDShape:
                 merged[int(v)] = float(s)
             else:
                 merged.pop(int(v), None)
-        return SubDShape(self.vertices, self.faces(), self.creases, merged)
+        return SubDShape(self.vertices, self.faces(), self.creases, merged,
+                         display=self.display)
 
     def with_vertices(self, vertices) -> "SubDShape":
         """The same cage with its vertices somewhere else."""
-        return SubDShape(vertices, topology=self.topology)
+        return SubDShape(vertices, topology=self.topology,
+                         display=self.display)
+
+    def with_display(self, display: str) -> "SubDShape":
+        """The same object drawn smooth, or as its cage (\"box\")."""
+        return SubDShape(self.vertices, topology=self.topology,
+                         display=display)
 
     # -- subdivision -------------------------------------------------------
 
     def refined(self, level: int) -> SubDLevel:
-        """The cage subdivided `level` times."""
+        """The cage subdivided `level` times. Only the last level asked for
+        is kept: a shape is held by every undo step that saw it, and the
+        levels on the way down are four times smaller each, so nothing is
+        saved by keeping them."""
         key = ("refined", level)
         hit = self._cache.get(key)
         if hit is not None:
             return hit
-        if level == 0:
-            P = self.vertices
-        else:
-            P = self.refined(level - 1).positions
-            P = self.topology.level(level - 1).refine_points(P)
+        P = self.vertices
+        for k in range(level):
+            P = self.topology.level(k).refine_points(P)
         out = SubDLevel(self.topology.level(level), P, level,
                         len(self.vertices))
         V0 = len(self.vertices)
-        cage = self.topology.cage
 
         def edge_midpoint_index(edge, _V0=V0):
             return _V0 + self.edge_index(edge)
         out.edge_midpoint_index = edge_midpoint_index
-        del cage
+        for k in [k for k in self._cache if k[0] == "refined"]:
+            del self._cache[k]
         self._cache[key] = out
         return out
 
@@ -521,12 +558,66 @@ class SubDShape:
         return self.topology.cage.n_faces == 0
 
     def bbox(self):
-        """The limit surface's box: the cage's would be too big, and every
-        smooth surface sits inside its cage."""
+        """The cage's box. Every point of the smooth surface lies inside its
+        cage, so this holds it, and it costs no subdivision: a file of a few
+        hundred Sub-Ds would otherwise subdivide each of them on opening
+        just to be framed."""
         if not len(self.vertices):
             return ((0, 0, 0), (0, 0, 0))
-        pts = self.limit_points(self.display_level())
-        return (tuple(pts.min(axis=0)), tuple(pts.max(axis=0)))
+        mn = self.vertices.min(axis=0)
+        mx = self.vertices.max(axis=0)
+        return (tuple(mn.tolist()), tuple(mx.tolist()))
+
+    def _limit_quads(self):
+        L = self.display_level()
+        P = self.limit_points(L)
+        return P[self.topology.level(L).fv.reshape(-1, 4)]
+
+    def area(self) -> float:
+        """The smooth surface's area, measured on the drawing's quads."""
+        if self.IsNull():
+            return 0.0
+        q = self._limit_quads()
+        a = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+        b = np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 0])
+        return float((np.linalg.norm(a, axis=1)
+                      + np.linalg.norm(b, axis=1)).sum() / 2)
+
+    def volume(self) -> float:
+        """What the smooth surface encloses (meaningful when it is closed)."""
+        if self.IsNull():
+            return 0.0
+        q = self._limit_quads()
+        v = (np.einsum("ij,ij->i", q[:, 0], np.cross(q[:, 1], q[:, 2]))
+             + np.einsum("ij,ij->i", q[:, 0], np.cross(q[:, 2], q[:, 3])))
+        return float(abs(v.sum()) / 6)
+
+    def extent_along(self, direction) -> tuple[float, float]:
+        """Where the smooth surface begins and ends along `direction`."""
+        if self.IsNull():
+            return 0.0, 0.0
+        d = np.asarray(direction, np.float64)
+        along = self.limit_points(self.display_level()) @ d
+        return float(along.min()), float(along.max())
+
+    def snap_points(self) -> list[tuple[tuple, str]]:
+        """End at each cage vertex, mid at each cage edge's middle and
+        center at each face's, where the surface puts them; on the cage
+        itself when that is what is drawn."""
+        V, E = len(self.vertices), self.n_edges
+        if self.display == "box":
+            c = self.topology.cage
+            P = self.vertices
+            P = np.concatenate([
+                P, (P[c.edges[:, 0]] + P[c.edges[:, 1]]) / 2,
+                _scatter(c.face_of_corner, P[c.fv], c.n_faces)
+                / c.sizes[:, None]])
+        else:
+            P = self.limit_points(1)
+        out = [(tuple(p), "end") for p in P[:V].tolist()]
+        out += [(tuple(p), "mid") for p in P[V:V + E].tolist()]
+        out += [(tuple(p), "center") for p in P[V + E:].tolist()]
+        return out
 
     def centroid(self):
         return tuple(self.vertices.mean(axis=0)) if len(self.vertices) \
@@ -544,15 +635,65 @@ class SubDShape:
             # a mirror image turns the faces inside out unless they are
             # walked the other way round
             faces = [tuple(reversed(f)) for f in self.faces()]
-            return SubDShape(verts, faces, self.creases, self.corners)
-        return SubDShape(verts, topology=self.topology)
+            return SubDShape(verts, faces, self.creases, self.corners,
+                             display=self.display)
+        return SubDShape(verts, topology=self.topology, display=self.display)
 
     def translated(self, offset) -> "SubDShape":
         return SubDShape(self.vertices + np.asarray(offset, float),
-                         topology=self.topology)
+                         topology=self.topology, display=self.display)
+
+    # -- bytes -------------------------------------------------------------
+
+    def to_bytes(self) -> bytes:
+        """The cage exactly, in doubles: a cage is small, and every number
+        in it is a control point someone placed."""
+        c = self.topology.cage
+        creases = self.creases
+        corners = self.corners
+        head = struct.pack("<IIIIIB", len(self.vertices), c.n_faces,
+                           len(c.fv), len(creases), len(corners),
+                           DISPLAY_MODES.index(self.display))
+        ce = np.asarray(list(creases), np.uint32).reshape(-1, 2)
+        cs = np.asarray(list(creases.values()), "<f8")
+        vi = np.asarray(list(corners), np.uint32)
+        vs = np.asarray(list(corners.values()), "<f8")
+        return b"".join([
+            SUBD_TAG, head,
+            np.ascontiguousarray(self.vertices, "<f8").tobytes(),
+            np.ascontiguousarray(c.sizes, "<u4").tobytes(),
+            np.ascontiguousarray(c.fv, "<u4").tobytes(),
+            np.ascontiguousarray(ce, "<u4").tobytes(), cs.tobytes(),
+            np.ascontiguousarray(vi, "<u4").tobytes(), vs.tobytes()])
+
+    @classmethod
+    def from_bytes(cls, data: bytes) -> "SubDShape":
+        at = len(SUBD_TAG)
+        nv, nf, nc, ncr, nco, disp = struct.unpack_from("<IIIIIB", data, at)
+        at += struct.calcsize("<IIIIIB")
+
+        def take(dtype, count):
+            nonlocal at
+            out = np.frombuffer(data, dtype, count=count, offset=at)
+            at += out.nbytes
+            return out
+        verts = take("<f8", nv * 3).reshape(-1, 3)
+        sizes = take("<u4", nf).astype(np.int64)
+        fv = take("<u4", nc).astype(np.int64)
+        ce = take("<u4", ncr * 2).reshape(-1, 2)
+        cs = take("<f8", ncr)
+        vi = take("<u4", nco)
+        vs = take("<f8", nco)
+        bounds = np.concatenate([[0], np.cumsum(sizes)])
+        faces = [fv[bounds[i]:bounds[i + 1]] for i in range(nf)]
+        creases = {(int(a), int(b)): float(x) for (a, b), x in zip(ce, cs)}
+        corners = {int(v): float(x) for v, x in zip(vi, vs)}
+        return cls(verts.copy(), faces, creases, corners,
+                   display=DISPLAY_MODES[disp])
 
     def copy(self) -> "SubDShape":
-        return SubDShape(self.vertices.copy(), topology=self.topology)
+        return SubDShape(self.vertices.copy(), topology=self.topology,
+                         display=self.display)
 
 
 def _pack_faces(faces, n_verts):
@@ -593,3 +734,184 @@ def _build_topology(n_verts, fv, fo, creases, corners) -> SubDTopology:
     topo.given_edge_sharp = given_e
     topo.given_vert_sharp = given_v
     return topo
+
+
+# -- drawing ---------------------------------------------------------------
+
+def _normal_rings(lv: _Level):
+    """For the smooth vertices of an all-quad level, grouped by valence k:
+    the vertices, and the k edge neighbours and k diagonals round each in
+    order. Topology only, so worked out once a level."""
+    cached = getattr(lv, "_rings", None)
+    if cached is not None:
+        return cached
+    V = lv.n_verts
+    rule, _, corner_w = lv.rules()
+    twin = lv.twin()
+    rot = twin[lv.prev_corner]
+    C = len(lv.fv)
+    first = np.full(V, -1, np.int64)
+    first[lv.fv[::-1]] = np.arange(C)[::-1]
+    n = lv.valence
+    cand = ((rule == 0) & (corner_w == 0) & (lv.vert_nfaces == n)
+            & (n >= 3) & (first >= 0))
+    nxt = lv.next_corner
+    groups = []
+    for k in np.unique(n[cand]).tolist():
+        verts = np.flatnonzero(cand & (n == k))
+        c = first[verts]
+        good = np.ones(len(verts), bool)
+        es = np.empty((len(verts), k), np.int64)
+        fs = np.empty((len(verts), k), np.int64)
+        for i in range(k):
+            cs = np.maximum(c, 0)
+            es[:, i] = lv.fv[nxt[cs]]
+            fs[:, i] = lv.fv[nxt[nxt[cs]]]
+            good &= c >= 0
+            c = np.where(c >= 0, rot[cs], -1)
+        # walked all the way round and back to where it started
+        good &= c == first[verts]
+        a = 2 * math.pi / k
+        A = 1 + math.cos(a) + math.cos(math.pi / k) * math.sqrt(
+            2 * (9 + math.cos(a)))
+        i = np.arange(k)
+        ce = np.stack([A * np.cos(a * i), A * np.sin(a * i)])
+        cf = np.stack([np.cos(a * i) + np.cos(a * (i + 1)),
+                       np.sin(a * i) + np.sin(a * (i + 1))])
+        groups.append((verts[good], es[good], fs[good], ce, cf))
+    lv._rings = groups
+    return groups
+
+
+def _limit_normals(lv: _Level, R: np.ndarray):
+    """The limit surface's normal at each smooth vertex of an all-quad
+    level whose control points are `R`, from the limit tangent masks of
+    Halstead, Kass and DeRose (1993); and which vertices that answers.
+
+    Creases, corners and open edges are left to the caller: the surface
+    has a normal per side there, not one."""
+    V = lv.n_verts
+    out = np.zeros((V, 3))
+    ok = np.zeros(V, bool)
+    for verts, es, fs, ce, cf in _normal_rings(lv):
+        Re, Rf = R[es], R[fs]
+        t1 = np.einsum("mkd,k->md", Re, ce[0]) + \
+            np.einsum("mkd,k->md", Rf, cf[0])
+        t2 = np.einsum("mkd,k->md", Re, ce[1]) + \
+            np.einsum("mkd,k->md", Rf, cf[1])
+        nrm = np.cross(t1, t2)
+        length = np.linalg.norm(nrm, axis=1)
+        good = length > 1e-300
+        out[verts[good]] = nrm[good] / length[good, None]
+        ok[verts[good]] = True
+    return out, ok
+
+
+def _render_topology(lv: _Level):
+    """How an all-quad level is drawn, which its topology alone decides:
+    corners round one vertex share a drawn vertex (and its normal) unless a
+    sharp edge parts them. Each corner is joined to the next one round its
+    vertex across the edge they share, and those left joined are one."""
+    cached = getattr(lv, "_render", None)
+    if cached is not None:
+        return cached
+    C = len(lv.fv)
+    twin = lv.twin()
+    rot = twin[lv.prev_corner]
+    between = lv.corner_edge[lv.prev_corner]
+    link = (rot >= 0) & ~(lv.edge_sharp[between] > 0)
+    src = np.flatnonzero(link)
+    dst = rot[src]
+    label = np.arange(C)
+    while len(src):
+        new = label.copy()
+        np.minimum.at(new, src, label[dst])
+        np.minimum.at(new, dst, label[src])
+        new = new[new]
+        if np.array_equal(new, label):
+            break
+        label = new
+    uniq, rv = np.unique(label, return_inverse=True)
+    tris = np.stack([rv[0::4], rv[1::4], rv[2::4],
+                     rv[0::4], rv[2::4], rv[3::4]], axis=1).reshape(-1, 3)
+    drawn = np.flatnonzero(lv.edge_origin >= 0)
+    lv._render = (lv.fv[uniq], rv, tris.astype(np.uint32),
+                  np.repeat(lv.face_origin, 2).astype(np.int32),
+                  lv.edges[drawn], lv.edge_origin[drawn].astype(np.int32))
+    return lv._render
+
+
+def subd_to_display(shape: SubDShape, level: int | None = None):
+    """The DisplayMesh the viewport draws: the limit surface, or in box
+    mode the cage. Its triangles carry their cage face in
+    face_of_triangle and its lines their cage edge in edge_of_segment."""
+    from .tessellate import DisplayMesh
+    dm = DisplayMesh()
+    if shape.IsNull():
+        return dm
+    if shape.display == "box":
+        return _cage_display(shape, dm)
+    L = shape.display_level() if level is None else max(1, int(level))
+    lv = shape.topology.level(L)
+    R = shape.refined(L).positions
+    P = shape.limit_points(L)
+    vert_of, rv, tris, face_of_tri, edges, edge_ids = _render_topology(lv)
+    q = lv.fv.reshape(-1, 4)
+    # twice each quad's area, along its normal
+    fn = np.cross(P[q[:, 2]] - P[q[:, 0]], P[q[:, 3]] - P[q[:, 1]])
+    sector = _scatter(rv, fn[lv.face_of_corner], len(vert_of))
+    length = np.linalg.norm(sector, axis=1)
+    length[length < 1e-300] = 1.0
+    normals = sector / length[:, None]
+
+    exact, ok = _limit_normals(lv, R)
+    use = ok[vert_of]
+    ex = exact[vert_of[use]]
+    # the masks know the surface, not which side is out: the faces do
+    flip = np.einsum("ij,ij->i", ex, normals[use]) < 0
+    ex[flip] *= -1
+    normals[use] = ex
+
+    dm.vertices = P[vert_of]
+    dm.normals = normals.astype(np.float32)
+    dm.triangles = tris
+    dm.face_of_triangle = face_of_tri
+    dm.curvature = np.zeros(len(vert_of), np.float32)
+    dm.edge_segments = P[edges]
+    dm.edge_of_segment = edge_ids
+    return dm
+
+
+def _face_normals(P, c: _Level) -> np.ndarray:
+    """Each cage polygon's normal by Newell's method, which a polygon that
+    is not quite flat still answers sensibly."""
+    cr = np.cross(P[c.fv], P[c.fv[c.next_corner]])
+    n = _scatter(c.face_of_corner, cr, c.n_faces)
+    length = np.linalg.norm(n, axis=1)
+    length[length < 1e-300] = 1.0
+    return n / length[:, None]
+
+
+def _fan(c: _Level):
+    """Corner triangles fanning out from each polygon's first corner, and
+    the polygon each belongs to."""
+    ntri = c.sizes - 2
+    face = np.repeat(np.arange(c.n_faces), ntri)
+    first = c.fo[face]
+    start = np.concatenate([[0], np.cumsum(ntri)[:-1]])
+    i = np.arange(len(face)) - start[face] + 1
+    return np.stack([first, first + i, first + i + 1], axis=1), face
+
+
+def _cage_display(shape: SubDShape, dm):
+    c = shape.topology.cage
+    P = shape.vertices
+    tris, face = _fan(c)
+    dm.vertices = P[c.fv]
+    dm.normals = _face_normals(P, c)[c.face_of_corner].astype(np.float32)
+    dm.triangles = tris.astype(np.uint32)
+    dm.face_of_triangle = face.astype(np.int32)
+    dm.curvature = np.zeros(len(c.fv), np.float32)
+    dm.edge_segments = P[c.edges]
+    dm.edge_of_segment = np.arange(c.n_edges, dtype=np.int32)
+    return dm
