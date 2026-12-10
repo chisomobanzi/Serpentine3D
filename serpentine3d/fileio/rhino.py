@@ -1618,7 +1618,75 @@ def object_to_shapes(geo, report=None, patterns=None) -> list:
     elif isinstance(geo, r3.Mesh):
         shape = _r3_mesh_to_shape(geo, report=step)
         shapes = [shape] if shape is not None else []
+    elif isinstance(geo, r3.SubD):
+        try:
+            shape = r3_subd_to_shape(geo)
+        except Exception:                                       # noqa: BLE001
+            shape = None
+        shapes = [shape] if shape is not None else []
     return shapes
+
+
+def _walk(items):
+    """Each item of a rhino3dm SubD list, in order. Counted rather than
+    walked to the end: asking past the last one crashes the process."""
+    n = items.Count
+    if not n:
+        return
+    item = items.First()
+    for k in range(n):
+        yield item
+        if k + 1 < n:
+            item = items.Next()
+
+
+def r3_subd_to_shape(geo):
+    """A Rhino SubD as a SubDShape: its control net, its creased edges
+    (hard, or Rhino 8's semi-sharp ones by their mean sharpness) and its
+    corner vertices. Before this a Sub-D in a .3dm was dropped without a
+    word (#75)."""
+    from ..core.subd import INF, SubDShape
+    index, pts, corners = {}, [], {}
+    for v in _walk(geo.Vertices):
+        k = len(pts)
+        index[v.Id] = k
+        p = v.ControlNetPoint
+        pts.append((p.X, p.Y, p.Z))
+        if str(v.Tag).endswith("Corner"):
+            corners[k] = INF
+        else:
+            try:
+                s = float(v.VertexSharpness)
+            except Exception:                                   # noqa: BLE001
+                s = 0.0
+            if s > 0:
+                corners[k] = s
+    if not pts:
+        return None
+    faces = []
+    for f in _walk(geo.Faces):
+        faces.append([index[f.Vertex(i).Id] for i in range(f.VertexCount)])
+    creases = {}
+    for e in _walk(geo.Edges):
+        a, b = index[e.VertexId(0)], index[e.VertexId(1)]
+        if str(e.Tag).endswith(".Crease"):
+            s = INF
+        else:
+            try:
+                s = (float(e.EndSharpness(0)) + float(e.EndSharpness(1))) / 2
+            except Exception:                                   # noqa: BLE001
+                s = 0.0
+        if s > 0:
+            creases[(a, b)] = s
+    used = sorted({v for f in faces for v in f})
+    if len(used) != len(pts):
+        remap = {v: i for i, v in enumerate(used)}
+        pts = [pts[v] for v in used]
+        faces = [[remap[v] for v in f] for f in faces]
+        creases = {(remap[a], remap[b]): s for (a, b), s in creases.items()
+                   if a in remap and b in remap}
+        corners = {remap[v]: s for v, s in corners.items() if v in remap}
+    return SubDShape(pts, faces, creases, corners)
 
 
 # The file's dimension styles by id, read with the file as its hatch
@@ -1825,6 +1893,8 @@ def file_kind(geo) -> str:
             return "surface"
     if isinstance(geo, r3.Mesh):
         return "mesh"
+    if isinstance(geo, r3.SubD):
+        return "subd"
     if isinstance(geo, r3.Point):
         return "point"
     if isinstance(geo, r3.Hatch):
