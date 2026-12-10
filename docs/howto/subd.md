@@ -4,8 +4,8 @@ A Sub-D is a smooth surface you shape by moving a rough polygon cage
 around it. Where NURBS asks you to think in curves and patches, a Sub-D lets
 you push, pull and extrude a few faces and get something organic: a cup's
 handle, a fork, a door handle, a toy. Serpentine3D's Sub-D is Catmull-Clark
-subdivision, the same as Rhino's, and a Sub-D from a `.3dm` comes in as
-one.
+subdivision, the scheme Rhino's is, and Sub-Ds go to and from a `.3dm` as
+Sub-Ds: cage, creases and corners.
 
 ## Make one
 

@@ -44,7 +44,8 @@ page maps your habits over and is honest about the gaps.
   primitives, `ToSubD` from a mesh or a polygon solid, ++ctrl+shift++-click
   a face, edge or vertex for the gumball (++ctrl++-drag extrudes), ++tab++
   for smooth or box display, `Crease`, `InsertEdge`, `Bridge`, `Reflect`,
-  `OffsetSubD` and `ToNURBS`. A Sub-D in a `.3dm` comes in as one. See
+  `OffsetSubD` and `ToNURBS`. A Sub-D in a `.3dm` comes in as one and goes
+  back out as one. See
   [Model with Sub-D](howto/subd.md).
 - **Layers**, display modes (`wireframe` / `shaded` / `ghosted` / `rendered`
   / `technical`), and **linetypes** per layer or object.

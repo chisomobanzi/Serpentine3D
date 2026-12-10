@@ -25,7 +25,9 @@
   grid, and within about a ten-thousandth of its size near the others.
   STEP export, Make2D, the Technical display and sheet details use that
   NURBS form. A Sub-D in a .3dm comes in as a Sub-D, creases and all, and
-  its surface is Rhino's own. Drawings with a Sub-D are saved as .serp
+  goes back out as one (as a mesh in a Rhino 5 or 6 file, which have no
+  Sub-D). Where its cage is smooth or creased straight through, its
+  surface is Rhino's own. Drawings with a Sub-D are saved as .serp
   version 11, which needs this release to open.
 - **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
   second control point of a curve that runs on tangent from another curve's

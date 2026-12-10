@@ -7,7 +7,7 @@ format is chosen by extension.
 |---|:---:|:---:|---|
 | `.serp` | ✓ | ✓ | Native: JSON scene + embedded binary BREP, thumbnail and metadata |
 | `.step` / `.stp` | ✓ | ✓ | Exact BREP exchange via OpenCASCADE |
-| `.3dm` | ✓ | ✓ | Rhino: exact NURBS curves both ways; breps import as trimmed NURBS faces, export as meshes (use STEP for exact surfaces); layers with visibility/lock, hidden objects and Attribute User Text preserved; writes Rhino 5–8 |
+| `.3dm` | ✓ | ✓ | Rhino: exact NURBS curves both ways; Sub-Ds both ways as Sub-Ds (Rhino 7 and 8 files); breps import as trimmed NURBS faces, export as meshes (use STEP for exact surfaces); layers with visibility/lock, hidden objects and Attribute User Text preserved; writes Rhino 5–8 |
 | `.obj` | ✓ | ✓ | Tessellated mesh with `.mtl` colours |
 | `.fbx` | ✓ | ✓ | Autodesk FBX (**binary**) — tessellated meshes; imports/exports cleanly to Blender, Maya, Unreal, Unity |
 | `.stl` | ✓ | ✓ | 3D printing — watertight binary (or ASCII) STL for slicers, with draft→ultra mesh-quality presets on export |

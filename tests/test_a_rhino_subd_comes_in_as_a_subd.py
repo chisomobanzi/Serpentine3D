@@ -75,3 +75,18 @@ def test_an_inch_file_comes_in_at_its_real_size(tmp_path):
     lo, hi = shape.bbox()
     mlo, mhi = mm.bbox()
     assert np.allclose(np.subtract(hi, lo), np.subtract(mhi, mlo) * 25.4)
+
+
+def test_a_semi_sharp_edge_does_not_come_in_with_corners():
+    # Rhino works a vertex's sharpness out from the semi-sharp edges round
+    # it; it is not a corner anyone asked for, and reading it as one made
+    # every semi-sharp Sub-D come in with corners nobody put there
+    from serpentine3d.core import subd_build as sb
+    from serpentine3d.fileio.rhino_subd_archive import subd_to_r3
+    box = sb.box((0, 0, 0), (2, 2, 2), (1, 1, 1))
+    # three semi-sharp edges at every corner, which is where Rhino gives
+    # the vertex a sharpness of its own
+    soft = box.with_creases({k: 2.0 for k in box.edge_keys()})
+    back = rhino.r3_subd_to_shape(subd_to_r3(soft))
+    assert back.corners == {}
+    assert back.creases == soft.creases
