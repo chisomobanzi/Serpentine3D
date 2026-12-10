@@ -245,3 +245,131 @@ def cmd_tosubd(ctx):
         done.append(ctx.scene.replace_shape(o.id, shape))
         ctx.echo(f"{o.name}: a Sub-D of {shape.n_faces} faces.")
     ctx.select_result(done)
+
+
+def _subd_in_hand(ctx) -> list:
+    """The Sub-Ds selected, or whose parts are held."""
+    ids = [o.id for o in ctx.selection.objects() if o.kind == "subd"]
+    for oid, _kind, _i in getattr(ctx.selection, "subobjects", ()):
+        obj = ctx.scene.get(oid)
+        if obj is not None and obj.kind == "subd" and oid not in ids:
+            ids.append(oid)
+    return ids
+
+
+@command("subddisplaytoggle", aliases=("subdtoggle",),
+         label="Sub-D smooth / box")
+def cmd_subddisplaytoggle(ctx):
+    """Show Sub-Ds smooth or as their cage (Tab); the selected ones, else
+    all of them."""
+    ids = _subd_in_hand(ctx) or [o.id for o in ctx.scene.all()
+                                 if o.kind == "subd"]
+    if not ids:
+        ctx.echo("There are no Sub-D objects to toggle.")
+        return
+        yield  # pragma: no cover
+    shapes = [ctx.scene.get(i).shape for i in ids]
+    # one way for all of them: box unless every one of them already is
+    to = "smooth" if all(s.display == "box" for s in shapes) else "box"
+    held = list(ctx.selection.subobjects)
+    for i, s in zip(ids, shapes):
+        ctx.scene.replace_shape(i, s.with_display(to))
+    # still holding what was held: the cage is the same cage
+    ctx.result_subobjects = held
+    ctx.echo(f"{len(ids)} Sub-D object(s) shown {to}.")
+
+
+def _held_subd(ctx) -> dict:
+    """{obj_id: {"face"|"edge"|"vertex": [index]}} for held Sub-D parts.
+    Read before the first question, which would let go of them."""
+    out: dict = {}
+    for oid, kind, i in getattr(ctx.selection, "subobjects", ()):
+        obj = ctx.scene.get(oid)
+        if obj is None or obj.kind != "subd":
+            continue
+        kind = "vertex" if kind == "cv" else kind
+        if kind in ("face", "edge", "vertex"):
+            out.setdefault(oid, {}).setdefault(kind, []).append(int(i))
+    return out
+
+
+def _sharpness(text: str):
+    """How sharp a crease was asked to be: a number of steps, or hard."""
+    t = text.strip().lower()
+    if t in ("", "hard", "h", "inf", "infinite", "sharp"):
+        return math.inf
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if v >= 0 else None
+
+
+@command("crease", label="Crease Sub-D edges")
+def cmd_crease(ctx):
+    """Crease held Sub-D edges, the outline of held faces, and make held
+    vertices corners; a number of steps makes the crease soft."""
+    from .base import TextReq
+    held = _held_subd(ctx)
+    keep = list(ctx.selection.subobjects)
+    if not held:
+        ctx.echo("Ctrl+Shift-click Sub-D edges, faces or vertices first, "
+                 "then run crease.")
+        return
+    while True:
+        ans = yield TextReq("Crease sharpness: Enter for a hard crease, or "
+                            "how many steps it holds (e.g. 2)",
+                            default="Hard")
+        s = _sharpness(str(ans))
+        if s is not None:
+            break
+        ctx.echo(f"'{ans}' is not a sharpness: Hard, or a number.")
+    n_edges = n_corners = 0
+    for oid, parts in held.items():
+        shape = ctx.scene.get(oid).shape
+        edges = set(parts.get("edge", ()))
+        edges.update(shape.outline_edges(parts.get("face", ())))
+        keys = [shape.edge_keys()[e] for e in sorted(edges)
+                if 0 <= e < shape.n_edges]
+        out = shape.with_creases({k: s for k in keys})
+        verts = parts.get("vertex", ())
+        if verts:
+            out = out.with_corners({v: s for v in verts})
+        ctx.scene.replace_shape(oid, out)
+        n_edges += len(keys)
+        n_corners += len(verts)
+    ctx.result_subobjects = keep
+    how = "hard" if math.isinf(s) else f"sharpness {s:g}"
+    said = [f"{n_edges} edge(s)"] if n_edges else []
+    if n_corners:
+        said.append(f"{n_corners} corner(s)")
+    ctx.echo(f"Creased {' and '.join(said)}, {how}.")
+
+
+@command("removecrease", aliases=("uncrease",), label="Remove Sub-D crease")
+def cmd_removecrease(ctx):
+    """Smooth held Sub-D edges, faces' outlines and corners again; with
+    whole Sub-Ds selected, every crease on them."""
+    held = _held_subd(ctx)
+    keep = list(ctx.selection.subobjects)
+    if not held:
+        objs = yield SelectReq("Select Sub-Ds to take every crease off",
+                               kinds=("subd",))
+        for o in objs:
+            s = o.shape
+            ctx.scene.replace_shape(o.id, s.with_creases(
+                {k: 0 for k in s.creases}).with_corners(
+                {v: 0 for v in s.corners}))
+        ctx.echo(f"Took every crease off {len(objs)} Sub-D(s).")
+        return
+    for oid, parts in held.items():
+        shape = ctx.scene.get(oid).shape
+        edges = set(parts.get("edge", ()))
+        edges.update(shape.outline_edges(parts.get("face", ())))
+        keys = [shape.edge_keys()[e] for e in sorted(edges)
+                if 0 <= e < shape.n_edges]
+        out = shape.with_creases({k: 0 for k in keys})
+        out = out.with_corners({v: 0 for v in parts.get("vertex", ())})
+        ctx.scene.replace_shape(oid, out)
+    ctx.result_subobjects = keep
+    ctx.echo("Crease removed.")

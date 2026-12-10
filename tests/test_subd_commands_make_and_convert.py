@@ -101,3 +101,92 @@ def test_area_volume_and_printcheck_take_a_subd():
     sharp = obj.shape.with_creases({e: float("inf")
                                     for e in obj.shape.edge_keys()})
     assert pc.analyze(sharp)["watertight"]
+
+
+def test_tab_toggles_the_selected_subds_between_smooth_and_box():
+    scene, ctx, proc = _proc()
+    _run(proc, "subdsphere", "0,0,0", "5")
+    _run(proc, "subdsphere", "20,0,0", "5")
+    a, b = scene.all()
+    ctx.selection.set([a.id])
+    _run(proc, "subddisplaytoggle")
+    assert scene.get(a.id).shape.display == "box"
+    assert scene.get(b.id).shape.display == "smooth"
+    # held parts survive it, and keep the object it belongs to in hand
+    ctx.selection.set([])
+    ctx.selection.set_subobjects([(a.id, "face", 2)])
+    _run(proc, "subddisplaytoggle")
+    assert scene.get(a.id).shape.display == "smooth"
+    assert ctx.selection.subobjects == [(a.id, "face", 2)]
+    # nothing in hand: every Sub-D goes the same way
+    ctx.selection.set_subobjects([])
+    _run(proc, "subddisplaytoggle")
+    assert {o.shape.display for o in scene.all()} == {"box"}
+
+
+def _held(ctx, obj, *parts):
+    ctx.selection.set_subobjects([(obj.id, k, i) for k, i in parts])
+
+
+def test_crease_makes_held_edges_hard_and_held_vertices_corners():
+    scene, ctx, proc = _proc()
+    _run(proc, "subdbox", "0,0,0", "4,4,0", "4")
+    obj = scene.all()[0]
+    shape = obj.shape
+    _held(ctx, obj, ("edge", 0), ("edge", 5), ("vertex", 3))
+    _run(proc, "crease", "")             # Enter: a hard crease
+    out = scene.get(obj.id).shape
+    keys = shape.edge_keys()
+    assert out.creases == {keys[0]: float("inf"), keys[5]: float("inf")}
+    assert out.corners == {3: float("inf")}
+    # it keeps holding them, so a crease can be tried and taken back
+    assert len(ctx.selection.subobjects) == 3
+
+
+def test_crease_takes_a_sharpness_and_a_face_creases_its_outline():
+    scene, ctx, proc = _proc()
+    _run(proc, "subdbox", "0,0,0", "4,4,0", "4")
+    obj = scene.all()[0]
+    shape = obj.shape
+    _held(ctx, obj, ("face", 0), ("face", 1))
+    proc.run("crease")
+    proc.provide_text("2")
+    assert not proc.busy
+    out = scene.get(obj.id).shape
+    # two faces side by side: the six edges round them, not the one between
+    assert len(out.creases) == 6
+    assert set(out.creases.values()) == {2.0}
+    shared = set(map(tuple, map(sorted, zip(shape.face(0),
+                                            shape.face(0)[1:] +
+                                            shape.face(0)[:1])))) & set(
+        map(tuple, map(sorted, zip(shape.face(1), shape.face(1)[1:] +
+                                   shape.face(1)[:1]))))
+    assert not shared & set(out.creases)
+
+
+def test_removecrease_takes_them_off_again():
+    scene, ctx, proc = _proc()
+    _run(proc, "subdbox", "0,0,0", "4,4,0", "4")
+    obj = scene.all()[0]
+    _held(ctx, obj, ("edge", 0), ("edge", 5), ("vertex", 3))
+    _run(proc, "crease", "")
+    _held(ctx, obj, ("edge", 5))
+    _run(proc, "removecrease")
+    out = scene.get(obj.id).shape
+    assert list(out.creases) == [out.edge_keys()[0]]
+    assert out.corners == {3: float("inf")}
+    # a whole Sub-D selected: every crease and corner goes
+    ctx.selection.set_subobjects([])
+    ctx.selection.set([obj.id])
+    _run(proc, "removecrease")
+    out = scene.get(obj.id).shape
+    assert not out.creases and not out.corners
+
+
+def test_crease_with_nothing_held_says_how():
+    scene, ctx, proc = _proc()
+    _run(proc, "subdbox", "0,0,0", "4,4,0", "4")
+    msgs = []
+    ctx.echo = msgs.append
+    _run(proc, "crease")
+    assert "Ctrl+Shift" in msgs[-1]

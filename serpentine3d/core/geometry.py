@@ -4567,6 +4567,10 @@ def _control_point_map(shape) -> tuple:
 
 
 def get_control_points(shape) -> list[Point]:
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        # a Sub-D's control points are its cage
+        return [tuple(p) for p in shape.vertices.tolist()]
     return _control_point_map(shape)[1]
 
 
@@ -4652,6 +4656,13 @@ def _curve_from_splines(splines) -> TopoDS_Shape:
 
 def move_control_point(shape, index: int, new_point: Point) -> TopoDS_Shape:
     """Return a new curve with control point `index` (0-based) moved."""
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        if not (0 <= index < len(shape.vertices)):
+            raise GeometryError(f"Control point index {index} out of range")
+        verts = shape.vertices.copy()
+        verts[index] = new_point
+        return shape.with_vertices(verts)
     splines, pts, owners = _control_point_map(shape)
     if not (0 <= index < len(pts)):
         raise GeometryError(f"Control point index {index} out of range")
@@ -4738,6 +4749,15 @@ def delete_control_points(shape, indices: list[int]):
     mixed degree still have no one honest answer for a shared corner,
     while enough curve survives to need one.
     """
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        # a cage vertex goes with the faces round it, and a cage with no
+        # faces left is nothing, as a curve with no points left is
+        from .subd_edit import delete_vertices
+        try:
+            return delete_vertices(shape, indices)
+        except ValueError:
+            return None
     splines, pts, _owners = _control_point_map(shape)
     drop = set(indices)
     bad = [i for i in drop if not (0 <= i < len(pts))]

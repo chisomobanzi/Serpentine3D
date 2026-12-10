@@ -414,6 +414,8 @@ class CommandContext:
                 bucket = "face"
             elif kind == "edge":
                 bucket = "segment" if obj.kind == "curve" else "edge"
+            elif kind == "vertex":
+                bucket = "vertex"             # a Sub-D cage's
             else:
                 continue
             parts.setdefault(bucket, {}).setdefault(obj_id, []).append(

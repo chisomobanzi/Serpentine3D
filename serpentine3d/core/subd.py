@@ -505,6 +505,70 @@ class SubDShape:
         return SubDShape(self.vertices, topology=self.topology,
                          display=display)
 
+    # -- parts: what Ctrl+Shift holds ----------------------------------------
+
+    def part_vertices(self, faces=(), edges=(), vertices=()) -> np.ndarray:
+        """The cage vertices that held faces, edges (by cage edge index)
+        and vertices move: each once, in order."""
+        c = self.topology.cage
+        out = [int(v) for v in vertices if 0 <= int(v) < len(self.vertices)]
+        for e in edges:
+            if 0 <= int(e) < c.n_edges:
+                out.extend(c.edges[int(e)].tolist())
+        for f in faces:
+            if 0 <= int(f) < c.n_faces:
+                out.extend(c.fv[c.fo[int(f)]:c.fo[int(f) + 1]].tolist())
+        return np.unique(np.asarray(out, np.int64))
+
+    def part_points(self, faces=(), edges=(), vertices=()) -> np.ndarray:
+        """Where each held part is on what is drawn: a face at its middle,
+        an edge at its middle, a vertex where it lands. On the smooth
+        surface, or on the cage in box mode."""
+        V, E = len(self.vertices), self.n_edges
+        if self.display == "box":
+            c = self.topology.cage
+            P = self.vertices
+            mids = (P[c.edges[:, 0]] + P[c.edges[:, 1]]) / 2
+            cents = _scatter(c.face_of_corner, P[c.fv], c.n_faces) \
+                / c.sizes[:, None]
+            at = np.concatenate([P, mids, cents])
+        else:
+            at = self.limit_points(1)
+        pick = [int(v) for v in vertices if 0 <= int(v) < V]
+        pick += [V + int(e) for e in edges if 0 <= int(e) < E]
+        pick += [V + E + int(f) for f in faces if 0 <= int(f) < self.n_faces]
+        return at[pick]
+
+    def outline_edges(self, faces) -> list[int]:
+        """The cage edges round a group of faces: those with one of the
+        group on one side and not on the other."""
+        c = self.topology.cage
+        group = np.zeros(c.n_faces, bool)
+        group[[int(f) for f in faces if 0 <= int(f) < c.n_faces]] = True
+        inside = np.bincount(c.corner_edge, weights=group[c.face_of_corner],
+                             minlength=c.n_edges)
+        return np.flatnonzero(inside == 1).tolist()
+
+    def face_axes(self, f: int):
+        """A frame on cage face `f`: x toward its first edge's middle, z out
+        of it (Newell's normal of the polygon, which a face that is not
+        quite flat still answers)."""
+        c = self.topology.cage
+        idx = c.fv[c.fo[f]:c.fo[f + 1]]
+        P = self.vertices[idx]
+        z = np.cross(P, np.roll(P, -1, axis=0)).sum(axis=0)
+        n = np.linalg.norm(z)
+        if n < 1e-300:
+            return None
+        z = z / n
+        x = (P[0] + P[1]) / 2 - P.mean(axis=0)
+        x = x - np.dot(x, z) * z
+        if np.linalg.norm(x) < 1e-300:
+            x = np.cross(z, (1.0, 0.0, 0.0) if abs(z[0]) < 0.9
+                         else (0.0, 1.0, 0.0))
+        x = x / np.linalg.norm(x)
+        return x, np.cross(z, x), z
+
     # -- subdivision -------------------------------------------------------
 
     def refined(self, level: int) -> SubDLevel:

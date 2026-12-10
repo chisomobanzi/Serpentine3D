@@ -1323,6 +1323,12 @@ class MainWindow(QMainWindow):
         the lock belongs to that one rather than to all of them.
         """
         vp = self.active_viewport
+        # With no point being picked, Tab is Rhino's other Tab: a Sub-D in
+        # hand shows smooth or as its cage.
+        if not vp.point_mode and not self.processor.busy \
+                and vp.subd_in_hand():
+            self.run_command("subddisplaytoggle")
+            return
         if vp.toggle_direction_lock():
             self.command_line.echo("Direction locked (Tab to release)")
         else:
