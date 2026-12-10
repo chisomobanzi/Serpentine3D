@@ -602,3 +602,384 @@ def pipe(frames, radius: float, sides: int = 4, caps: bool = True,
         return shape
     centres = np.repeat(np.asarray(origin_of), sides, axis=0)
     return shape.with_vertices(centres + (P - centres) * (radius / got))
+
+
+# -- pipe networks -------------------------------------------------------------
+
+_FACTOR_CACHE: dict = {}
+
+
+def _cage_factor(sides: int) -> float:
+    """How much bigger than the smooth tube a ring of `sides` cage points
+    has to be: measured once on a long straight tube."""
+    if sides not in _FACTOR_CACHE:
+        frames = [((x, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+                  for x in np.linspace(0, 20, 11)]
+        t = pipe(frames, 1.0, sides=sides, caps=False)
+        mid = t.vertices[5 * sides:6 * sides]
+        _FACTOR_CACHE[sides] = float(np.hypot(mid[:, 1], mid[:, 2]).mean())
+    return _FACTOR_CACHE[sides]
+
+
+def _rmf(points, tangents, closed: bool = False):
+    """Rotation-minimising frames (origin, tangent, up) along a polyline,
+    by Wang's double reflection: each up is the last one carried forward by
+    the least rotation that lines the tangents up."""
+    P = [np.asarray(p, float) for p in points]
+    T = [_unit(t) for t in tangents]
+    seed = np.array([0.0, 0.0, 1.0])
+    if abs(np.dot(seed, T[0])) > 0.9:
+        seed = np.array([1.0, 0.0, 0.0])
+    up = _unit(seed - np.dot(seed, T[0]) * T[0])
+    out = [(P[0], T[0], up)]
+    for k in range(1, len(P)):
+        v1 = P[k] - P[k - 1]
+        c1 = float(np.dot(v1, v1))
+        if c1 < 1e-300:
+            out.append((P[k], T[k], up))
+            continue
+        rL = up - (2 / c1) * np.dot(v1, up) * v1
+        tL = T[k - 1] - (2 / c1) * np.dot(v1, T[k - 1]) * v1
+        v2 = T[k] - tL
+        c2 = float(np.dot(v2, v2))
+        up = rL if c2 < 1e-300 else rL - (2 / c2) * np.dot(v2, rL) * v2
+        up = _unit(up - np.dot(up, T[k]) * T[k])
+        out.append((P[k], T[k], up))
+    return out
+
+
+def _hull(P: np.ndarray) -> list[tuple]:
+    """The convex hull of a few dozen points as outward triangles of their
+    indices. Worked out on a copy of the points nudged by a ten-millionth
+    of their spread, so points that lie exactly in one plane (a ring's do,
+    and often a side's) cannot fall through it."""
+    n = len(P)
+    span = float(np.linalg.norm(P.max(axis=0) - P.min(axis=0))) or 1.0
+    Q = P + np.random.default_rng(75).normal(size=P.shape) * span * 1e-7
+    eps = span * 1e-12
+    a = 0
+    b = int(np.argmax(np.linalg.norm(Q - Q[a], axis=1)))
+    ab = Q[b] - Q[a]
+    c = int(np.argmax(np.linalg.norm(np.cross(Q - Q[a], ab), axis=1)))
+    nrm = np.cross(ab, Q[c] - Q[a])
+    d = int(np.argmax(np.abs((Q - Q[a]) @ nrm)))
+    faces = [(a, b, c), (a, c, d), (a, d, b), (b, d, c)]
+    inside = Q[[a, b, c, d]].mean(axis=0)
+
+    def normal(f):
+        return np.cross(Q[f[1]] - Q[f[0]], Q[f[2]] - Q[f[0]])
+    faces = [f if np.dot(normal(f), Q[f[0]] - inside) > 0
+             else (f[0], f[2], f[1]) for f in faces]
+    for p in range(n):
+        if p in (a, b, c, d):
+            continue
+        seen = [f for f in faces if np.dot(normal(f), Q[p] - Q[f[0]]) > eps]
+        if not seen:
+            continue
+        edges = {(f[i], f[(i + 1) % 3]) for f in seen for i in range(3)}
+        horizon = [(u, w) for (u, w) in edges if (w, u) not in edges]
+        faces = [f for f in faces if f not in seen]
+        faces += [(u, w, p) for (u, w) in horizon]
+    return faces
+
+
+def _junction(P, rings) -> list | None:
+    """Faces joining the tube ends `rings` (lists of point indices into P)
+    meeting at a node: the hull of all their points with each ring's own
+    face taken out, its triangles paired into quads where they make good
+    ones. None when the tubes come in too close for every ring to be a
+    face of that hull, which is the caller's cue to leave them apart."""
+    idx = [v for r in rings for v in r]
+    local = {v: i for i, v in enumerate(idx)}
+    tris = _hull(np.asarray([P[v] for v in idx]))
+    ring_of = {}
+    for k, r in enumerate(rings):
+        for v in r:
+            ring_of[local[v]] = k
+    kept, dropped = [], [0] * len(rings)
+    for t in tris:
+        owners = {ring_of[v] for v in t}
+        if len(owners) == 1:
+            dropped[owners.pop()] += 1
+        else:
+            kept.append(list(t))
+    if any(dropped[k] != len(r) - 2 for k, r in enumerate(rings)):
+        return None
+    used = {v for t in tris for v in t}
+    if len(used) != len(idx):
+        return None
+    pts = np.asarray([P[v] for v in idx])
+    faces = _quads_from_triangles(pts, kept)
+    return [[idx[v] for v in f] for f in faces]
+
+
+def pipe_network(curves, radius: float, sides: int = 4, caps: bool = True,
+                 notes: list | None = None) -> list[SubDShape]:
+    """Curves wrapped in Sub-D tubes, as one network: curves that meet end
+    to end are one tube, and where three or more meet the tubes are joined
+    at the node. Each piece of the network that hangs together is one
+    Sub-D. Free ends are capped unless `caps` is False. Anything that could
+    not be joined is said in `notes`."""
+    from . import geometry as g
+    sides = max(3, int(sides))
+    r = float(radius)
+    rc = r * _cage_factor(sides)
+    curves = list(curves)
+    ends, closed_ones = [], []
+    for i, c in enumerate(curves):
+        if g.is_closed_curve(c):
+            closed_ones.append(i)
+        else:
+            a, b = g.curve_endpoints(c)
+            ends.append((i, np.asarray(a, float), np.asarray(b, float)))
+    lo = np.min([e[1] for e in ends] + [e[2] for e in ends], axis=0) \
+        if ends else np.zeros(3)
+    hi = np.max([e[1] for e in ends] + [e[2] for e in ends], axis=0) \
+        if ends else np.ones(3)
+    tol = max(float(np.linalg.norm(hi - lo)) * 1e-6, 1e-9)
+    nodes: list = []
+
+    def node_of(p):
+        for k, q in enumerate(nodes):
+            if np.linalg.norm(q - p) <= tol:
+                return k
+        nodes.append(p)
+        return len(nodes) - 1
+    at = {}                                  # curve -> (start node, end node)
+    touching: dict = {}                      # node -> [(curve, which end)]
+    for i, a, b in ends:
+        na, nb = node_of(a), node_of(b)
+        at[i] = (na, nb)
+        touching.setdefault(na, []).append((i, 0))
+        touching.setdefault(nb, []).append((i, 1))
+    degree = {k: len(v) for k, v in touching.items()}
+
+    # chains: walked through every node where exactly two curves meet
+    chains, done = [], set()
+
+    def walk(i, forward):
+        chain = []
+        while True:
+            done.add(i)
+            chain.append((i, forward))
+            here = at[i][1] if forward else at[i][0]
+            if degree.get(here, 0) != 2:
+                return chain, here, False
+            nxt = [(j, e) for j, e in touching[here] if j != i or
+                   (at[i][0] == at[i][1])]
+            nxt = [(j, e) for j, e in nxt if j not in done]
+            if not nxt:
+                return chain, here, True
+            i, e = nxt[0]
+            forward = e == 0
+    for k in range(len(nodes)):
+        if degree.get(k, 0) == 2:
+            continue
+        for i, e in touching.get(k, []):
+            if i not in done:
+                chain, last, loop = walk(i, e == 0)
+                chains.append((k, last, chain, False))
+    for i, _a, _b in ends:
+        if i not in done:
+            chain, last, loop = walk(i, True)
+            chains.append((at[i][0], last, chain, True))
+    for i in closed_ones:
+        chains.append((None, None, [(i, True)], True))
+
+    def sample(chain):
+        pts, tans = [], []
+        for i, forward in chain:
+            length = g.curve_length(curves[i])
+            count = max(3, min(200, int(round(length / (2 * r))) + 1))
+            fr = g.sample_curve_frames(curves[i], count)
+            o = [np.asarray(f[0], float) for f in fr]
+            t = [np.asarray(f[1], float) for f in fr]
+            if not forward:
+                o, t = o[::-1], [-x for x in t[::-1]]
+            if pts:
+                # a joint is mitred: its ring is square to the way in and
+                # the way out alike, not to the curve it happened to end
+                tans[-1] = _unit(_unit(tans[-1]) + _unit(t[0]))
+                o, t = o[1:], t[1:]
+            pts += o
+            tans += t
+        if len(chain) and np.allclose(pts[0], pts[-1]):
+            # where a loop closes on itself, the same
+            tans[0] = tans[-1] = _unit(_unit(tans[0]) + _unit(tans[-1]))
+        return pts, tans
+
+    sampled = [sample(ch[2]) for ch in chains]
+    junctions = [k for k in range(len(nodes)) if degree.get(k, 0) >= 3]
+    gap = {}
+    for k in junctions:
+        dirs = []
+        for ci, (s, e, _ch, loop) in enumerate(chains):
+            pts, _t = sampled[ci]
+            if s == k:
+                dirs.append(_unit(pts[1] - pts[0]))
+            if e == k:
+                dirs.append(_unit(pts[-2] - pts[-1]))
+        worst = math.pi
+        for i in range(len(dirs)):
+            for j in range(i + 1, len(dirs)):
+                ang = math.acos(max(-1.0, min(1.0, float(
+                    np.dot(dirs[i], dirs[j])))))
+                worst = min(worst, ang)
+        gap[k] = rc * max(1.5, 1.1 / max(math.sin(worst / 2), 0.1))
+    apart = set()
+    for _attempt in range(4):
+        built = _build_network(chains, sampled, nodes, gap, apart, rc,
+                               sides, caps)
+        if built[1]:
+            for k in built[1]:
+                if _attempt < 2:
+                    gap[k] *= 1.6
+                else:
+                    apart.add(k)
+            continue
+        break
+    shapes, failed = built
+    if notes is not None and apart:
+        notes.append(f"{len(apart)} node(s) where tubes meet too closely "
+                     "were left as separate capped ends.")
+    return shapes
+
+
+def _trim(pts, tans, cut_start: float, cut_end: float):
+    """A polyline with `cut_start` taken off its start and `cut_end` off
+    its end, by length along it."""
+    P = [np.asarray(p, float) for p in pts]
+    T = list(tans)
+    seg = [float(np.linalg.norm(P[i + 1] - P[i])) for i in range(len(P) - 1)]
+    total = sum(seg)
+    if cut_start + cut_end > 0.8 * total:
+        scale = 0.8 * total / max(cut_start + cut_end, 1e-300)
+        cut_start *= scale
+        cut_end *= scale
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+
+    def at(d):
+        k = int(np.searchsorted(s, d, side="right") - 1)
+        k = max(0, min(k, len(seg) - 1))
+        f = (d - s[k]) / max(seg[k], 1e-300)
+        return P[k] + (P[k + 1] - P[k]) * f, _unit(P[k + 1] - P[k])
+    spacing = total / max(len(seg), 1)
+    keep = [i for i in range(len(P))
+            if cut_start + 0.4 * spacing < s[i] < total - cut_end
+            - 0.4 * spacing]
+    outP, outT = [], []
+    if cut_start > 0:
+        p, t = at(cut_start)
+        outP.append(p)
+        outT.append(t)
+    outP += [P[i] for i in keep]
+    outT += [T[i] for i in keep]
+    if cut_end > 0:
+        p, t = at(total - cut_end)
+        outP.append(p)
+        outT.append(t)
+    if cut_start <= 0:
+        outP.insert(0, P[0])
+        outT.insert(0, T[0])
+    if cut_end <= 0:
+        outP.append(P[-1])
+        outT.append(T[-1])
+    return outP, outT
+
+
+def _build_network(chains, sampled, nodes, gap, apart, rc, sides, caps):
+    """(shapes, nodes whose junction failed) for one choice of gaps."""
+    verts: list = []
+    faces: list = []
+    owner: list = []                  # which chain each face came from
+    ends_at: dict = {}                # node -> [(chain, ring)]
+    for ci, (s, e, _ch, loop) in enumerate(chains):
+        pts, tans = sampled[ci]
+        if loop:
+            if np.allclose(pts[0], pts[-1]):
+                pts, tans = pts[:-1], tans[:-1]
+            frames = _rmf(pts, tans)
+            # carried once more round to its start, the frame comes back
+            # turned about the tangent; that turn is spread along the loop
+            o0, t0, u0 = frames[0]
+            back = _rmf([frames[-1][0], o0], [frames[-1][1], t0])
+            u_end = back[-1][2]
+            turn = math.atan2(float(np.dot(t0, np.cross(u_end, u0))),
+                              float(np.dot(u_end, u0)))
+            base = len(verts)
+            n = len(frames)
+            for k, (o, t, u) in enumerate(frames):
+                side = np.cross(t, u)
+                for i in range(sides):
+                    a = (2 * math.pi * i / sides + math.pi / sides
+                         + turn * k / n)
+                    verts.append(o + rc * (math.cos(a) * u
+                                           + math.sin(a) * side))
+            for k in range(n):
+                k2 = (k + 1) % n
+                for i in range(sides):
+                    j2 = (i + 1) % sides
+                    faces.append([base + k * sides + i, base + k * sides + j2,
+                                  base + k2 * sides + j2,
+                                  base + k2 * sides + i])
+                    owner.append(ci)
+            continue
+        cs = gap.get(s, 0.0) if (s in gap and s not in apart) else 0.0
+        ce = gap.get(e, 0.0) if (e in gap and e not in apart) else 0.0
+        P, T = _trim(pts, tans, cs, ce)
+        frames = _rmf(P, T)
+        base = len(verts)
+        for o, t, u in frames:
+            side = np.cross(t, u)
+            for i in range(sides):
+                a = 2 * math.pi * i / sides + math.pi / sides
+                verts.append(o + rc * (math.cos(a) * u + math.sin(a) * side))
+        n = len(frames)
+        ring = [[base + k * sides + i for i in range(sides)]
+                for k in range(n)]
+        for k in range(n - 1):
+            for i in range(sides):
+                j = (i + 1) % sides
+                faces.append([ring[k][i], ring[k][j], ring[k + 1][j],
+                              ring[k + 1][i]])
+                owner.append(ci)
+        for node, rng, outward in ((s, ring[0], False),
+                                   (e, ring[-1], True)):
+            if node in gap and node not in apart:
+                ends_at.setdefault(node, []).append((ci, rng))
+            elif caps:
+                faces.append(list(rng) if outward else list(rng[::-1]))
+                owner.append(ci)
+    failed = []
+    links = []
+    P = np.asarray(verts, float)
+    for node, items in ends_at.items():
+        joint = _junction(P, [rng for _ci, rng in items])
+        if joint is None:
+            failed.append(node)
+            continue
+        faces += joint
+        owner += [items[0][0]] * len(joint)
+        links.append([ci for ci, _r in items])
+    if failed:
+        return [], failed
+    # chains joined at a node are one object
+    parent = list(range(len(chains)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for group in links:
+        for ci in group[1:]:
+            parent[find(ci)] = find(group[0])
+    pieces: dict = {}
+    for f, ci in zip(faces, owner):
+        pieces.setdefault(find(ci), []).append(f)
+    shapes = []
+    for fs in pieces.values():
+        used = sorted({v for f in fs for v in f})
+        remap = {v: i for i, v in enumerate(used)}
+        shapes.append(SubDShape(P[used], [[remap[v] for v in f] for f in fs]))
+    return shapes, []

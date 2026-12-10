@@ -799,28 +799,21 @@ def cmd_tonurbs(ctx):
 
 @command("multipipe", label="Sub-D pipe")
 def cmd_multipipe(ctx):
-    """Wrap curves in smooth Sub-D tubes: a fork's tines, a handle's bar.
+    """Wrap curves in smooth Sub-D tubes, joined where the curves meet.
 
-    Sides sets how many faces round each tube has; Caps=No leaves its ends
-    open. Join and Bridge can then tie tubes together."""
+    Curves meeting end to end make one tube, and where three or more meet
+    the tubes are joined at the node: a fork's tines, a frame, a handle.
+    Sides sets how many faces round each tube has; Caps=No leaves free
+    ends open."""
     choices = {"Sides": ["4", "6", "8", "3"], "Caps": ["Yes", "No"]}
     objs = yield SelectReq("Select curves to pipe", kinds=("curve",),
                            choices=choices)
 
-    def _tubes(r):
-        sides = int(ctx.opt("Sides", "4"))
-        caps = ctx.opt("Caps", "Yes") == "Yes"
-        out = []
-        for o in objs:
-            length = g.curve_length(o.shape)
-            closed = g.is_closed_curve(o.shape)
-            # about one ring every two radii: a cage is smoother sparse
-            count = max(4 if closed else 3,
-                        min(200, int(round(length / (2 * r))) + 1))
-            frames = g.sample_curve_frames(o.shape, count)
-            out.append((o, sb.pipe(frames, r, sides, caps=caps,
-                                   closed=closed)))
-        return out
+    def _tubes(r, notes=None):
+        return sb.pipe_network([o.shape for o in objs], r,
+                               int(ctx.opt("Sides", "4")),
+                               caps=ctx.opt("Caps", "Yes") == "Yes",
+                               notes=notes)
 
     # the radius dragged out from where the first curve starts, as a
     # sphere's is from its centre
@@ -828,12 +821,13 @@ def cmd_multipipe(ctx):
 
     def _preview(p):
         r = math.dist(start, p)
-        if r <= 1e-9 or len(objs) != 1:
+        if r <= 1e-9:
             return None
         try:
-            return _tubes(r)[0][1]
+            made = _tubes(r)
         except (g.GeometryError, ValueError):
             return None
+        return made[0] if len(made) == 1 else None
 
     rp = yield from pick_radius(ctx, start, tuple(ctx.cplane.xdir), _preview,
                                 radius_prompt="Pipe radius (click, or type "
@@ -845,11 +839,15 @@ def cmd_multipipe(ctx):
     if r <= 1e-9:
         ctx.echo("Zero radius: no pipe made.")
         return
+    notes: list = []
     try:
-        tubes = _tubes(r)
+        tubes = _tubes(r, notes)
     except (g.GeometryError, ValueError) as exc:
         ctx.echo(str(exc))
         return
-    made = [ctx.scene.add(shape, layer_id=o.layer_id) for o, shape in tubes]
+    layer = objs[0].layer_id
+    made = [ctx.scene.add(shape, layer_id=layer) for shape in tubes]
     ctx.select_result(made)
-    ctx.echo(f"Piped {len(made)} curve(s) into Sub-D.")
+    ctx.echo(f"Piped {len(objs)} curve(s) into {len(made)} Sub-D(s).")
+    for note in notes:
+        ctx.echo(note)

@@ -307,7 +307,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `insertedge` | Cut a new edge loop across each held Sub-D edge. |
 | `inset` | Put a smaller face inside each held Sub-D face. |
 | `mergefaces` | Merge held Sub-D faces that touch into one polygon. |
-| `multipipe` | Wrap curves in smooth Sub-D tubes: a fork's tines, a handle's bar. |
+| `multipipe` | Wrap curves in smooth Sub-D tubes, joined where the curves meet. |
 | `offsetsubd` (`thickensubd`) | Give a Sub-D a wall, its open edges joined round in a rim. |
 | `reflect` (`subdmirror`) | Mirror a Sub-D half across a plane and weld the halves into one. |
 | `removecrease` (`uncrease`) | Smooth held Sub-D edges, face outlines and corners again. |
