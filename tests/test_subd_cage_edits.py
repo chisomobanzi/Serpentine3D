@@ -396,3 +396,61 @@ def test_a_bevel_reaching_an_open_edge_leaves_the_sheet_open():
                 halves.append((b, a))
     assert len(_loops(halves)) == 1
     assert out.n_faces == 16 + 4
+
+
+def test_a_bridge_between_faces_of_different_sizes_stays_round():
+    # a vase: rings wider and spaced unevenly going up, so the two faces
+    # a handle joins differ in size and shape (#241 review: the corner
+    # pairing by raw distance twisted this one into a flat blade)
+    cyl = sb.cylinder((0, 0, 0), 2.0, 8.0, around=8, vertical=4)
+    P = cyl.vertices.copy()
+    heights = {0.0: 0.0, 2.0: 1.2, 4.0: 3.5, 6.0: 6.5, 8.0: 9.0}
+    for v in range(len(P)):
+        z = round(P[v, 2], 6)
+        grow = 1.0 + 0.18 * heights[z]
+        P[v, :2] *= grow
+        P[v, 2] = heights[z]
+    vase = cyl.with_vertices(P)
+    quads = [i for i, f in enumerate(vase.faces()) if len(f) == 4]
+    mid = {i: P[list(vase.face(i))].mean(axis=0) for i in quads}
+    ang = {i: np.arctan2(mid[i][1], mid[i][0]) for i in quads}
+    col = sorted((i for i in quads if abs(ang[i] - np.pi / 8) < 1e-6),
+                 key=lambda i: mid[i][2])
+    a, b = col[0], col[2]
+    small = min(np.ptp(P[list(vase.face(f))], axis=0).max() for f in (a, b))
+    out = se.bridge_faces(vase, a, b, segments=4)
+    new = out.vertices[len(vase.vertices):].reshape(-1, 4, 3)
+    for ring in new:
+        sides = np.linalg.norm(ring - np.roll(ring, 1, axis=0), axis=1)
+        assert sides.min() > 0.5 * small
+
+
+def test_a_bridge_on_a_jug_follows_its_two_faces_without_a_twist():
+    # the rings of a jug's back (heights and radii from the trailer's jug,
+    # which found this): a wide belly face low down, a narrow neck face
+    # high up. Pairing their corners by raw distance gave a half twist that
+    # pinched the handle to a blade (#241 review).
+    cyl = sb.cylinder((0, 0, 0), 1.0, 3.0, around=8, vertical=3)
+    rings = {0.0: (0.0, 62.1), 1.0: (70.0, 77.6), 2.0: (140.0, 38.8),
+             3.0: (185.0, 50.4)}
+    P = cyl.vertices.copy()
+    for v in range(len(P)):
+        z, r = rings[round(P[v, 2], 6)]
+        a = np.arctan2(P[v, 1], P[v, 0])
+        P[v] = (r * np.cos(a), r * np.sin(a), z)
+    jug = cyl.with_vertices(P)
+    quads = [i for i, f in enumerate(jug.faces()) if len(f) == 4]
+    mid = {i: P[list(jug.face(i))].mean(axis=0) for i in quads}
+    col = sorted((i for i in quads
+                  if abs(np.arctan2(mid[i][1], mid[i][0]) - np.pi / 8)
+                  < 1e-6), key=lambda i: mid[i][2])
+    a, b = col[0], col[2]
+
+    def sides(q):
+        return np.sort(np.linalg.norm(q - np.roll(q, 1, axis=0), axis=1))
+    ends = np.stack([sides(P[list(jug.face(f))]) for f in (a, b)])
+    lo, hi = ends.min(axis=0), ends.max(axis=0)
+    out = se.bridge_faces(jug, a, b, segments=4)
+    for ring in out.vertices[len(P):].reshape(-1, 4, 3):
+        s = sides(ring)
+        assert np.all(s > 0.8 * lo) and np.all(s < 1.25 * hi), s

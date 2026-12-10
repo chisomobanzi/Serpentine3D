@@ -348,14 +348,6 @@ def bridge_faces(shape: SubDShape, f1: int, f2: int, segments: int = 3,
     n = len(A)
     PA = np.asarray([cage.points[v] for v in A])
     PB = np.asarray([cage.points[v] for v in B])
-    # facing each other, the second face runs the other way round: A[i]
-    # meets B[s - i]; take the turn that keeps the tube least twisted
-    best, shift = None, 0
-    for s in range(n):
-        d = sum(np.sum((PA[i] - PB[(s - i) % n]) ** 2) for i in range(n))
-        if best is None or d < best:
-            best, shift = d, s
-    match = [B[(shift - i) % n] for i in range(n)]
     na, nb = _newell(PA), _newell(PB)
     ca, cb = PA.mean(axis=0), PB.mean(axis=0)
     # Leaving each face square to it, a Hermite curve between the two
@@ -363,7 +355,26 @@ def bridge_faces(shape: SubDShape, f1: int, f2: int, segments: int = 3,
     # the same way loop out about half the gap: a handle's shape.
     reach = 2.0 * np.linalg.norm(cb - ca) * bulge
     m0, m1 = na * reach, -nb * reach
-    offA = np.asarray([cage.points[v] for v in A]) - ca
+    offA = PA - ca
+    # Facing each other, the second face runs the other way round: A[i]
+    # meets B[s - i]. Of the n ways round, the one that does not twist is
+    # the one whose two end sections, each carried half way along the
+    # curve, line up corner for corner. Pairing corners by how near they
+    # are instead chose a half twist between faces of different sizes,
+    # which pinched the tube to a blade in the middle.
+    # the curve's direction half way: its Hermite derivative at t = 1/2
+    half = 1.5 * (cb - ca) - 0.25 * m0 - 0.25 * m1
+    from_a = offA @ _turning(na, half).T
+    turn_b = _turning(-nb, half)
+
+    def agreement(s):
+        fb = (PB[[(s - i) % n for i in range(n)]] - cb) @ turn_b.T
+        cos = np.einsum("ij,ij->i", from_a, fb) / np.maximum(
+            np.linalg.norm(from_a, axis=1) * np.linalg.norm(fb, axis=1),
+            1e-300)
+        return float(cos.sum())
+    shift = max(range(n), key=agreement)
+    match = [B[(shift - i) % n] for i in range(n)]
     offB = np.asarray([cage.points[v] for v in match]) - cb
     rings = [A]
     segments = max(1, int(segments))
