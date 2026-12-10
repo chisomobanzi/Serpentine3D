@@ -5929,6 +5929,15 @@ def centroid(shape) -> Point:
     return pnt_tuple(props.CentreOfMass())
 
 
+def hidden_line_form(shape):
+    """What a hidden-line drawing projects for `shape`: a Sub-D's NURBS,
+    anything else as it is."""
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        return shape.as_brep()
+    return shape
+
+
 def is_valid(shape) -> bool:
     from .subd import SubDShape
     if isinstance(shape, SubDShape):

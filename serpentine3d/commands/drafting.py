@@ -345,13 +345,11 @@ def cmd_make2d(ctx):
                     "Make2D")]
     from ..core.mesh import MeshShape
     from ..core.pointcloud import PointCloudShape
-    from ..core.subd import SubDShape
     objs = [o for o in objs
-            if not isinstance(o.shape, (MeshShape, PointCloudShape,
-                                        SubDShape))]
+            if not isinstance(o.shape, (MeshShape, PointCloudShape))]
     if not objs:
-        ctx.echo("Nothing to project (meshes, Sub-Ds and point clouds are "
-                 "skipped — use meshtobrep or tonurbs first).")
+        ctx.echo("Nothing to project (meshes and point clouds are skipped "
+                 "— use meshtobrep first).")
         return
     from ..core import hlr
     cam = ctx.viewport.camera
@@ -359,8 +357,10 @@ def cmd_make2d(ctx):
     fwd = cam.target - cam.position
     fwd = fwd / max(np.linalg.norm(fwd), 1e-12)
     right, up = cam.right_up()
-    res = hlr.hlr_project_safe([o.shape for o in objs], origin=(0, 0, 0),
-                          view_dir=tuple(-fwd), x_dir=tuple(right))
+    # a Sub-D is projected by its NURBS
+    res = hlr.hlr_project_safe([g.hidden_line_form(o.shape) for o in objs],
+                               origin=(0, 0, 0), view_dir=tuple(-fwd),
+                               x_dir=tuple(right))
 
     layers = ctx.scene.layers
     def layer_for(name, color, linetype="Continuous"):

@@ -721,3 +721,32 @@ def cmd_offsetsubd(ctx):
         else:
             ctx.scene.add_from(out, o)
     ctx.echo(f"Offset {len(objs)} Sub-D(s).")
+
+
+@command("tonurbs", aliases=("subdtonurbs",), label="To NURBS")
+def cmd_tonurbs(ctx):
+    """Turn Sub-Ds into NURBS: B-spline faces sewn into a polysurface, a
+    solid when the Sub-D is closed. Exact where its cage is regular."""
+    from ..core import subd_nurbs as sn
+    choices = {"DeleteInput": ["Yes", "No"]}
+    objs = yield SelectReq("Select Sub-Ds to turn into NURBS",
+                           kinds=("subd",), choices=choices)
+    keep = ctx.opt("DeleteInput", "Yes") == "No"
+    made = []
+    for o in objs:
+        try:
+            brep, dev = sn.to_brep(o.shape)
+        except g.GeometryError as exc:
+            ctx.echo(f"{o.name}: {exc}")
+            continue
+        if keep:
+            made.append(ctx.scene.add_from(brep, o))
+        else:
+            made.append(ctx.scene.replace_shape(o.id, brep))
+        lo, hi = o.shape.bbox()
+        size = float(np.linalg.norm(np.subtract(hi, lo))) or 1.0
+        new = made[-1]
+        ctx.echo(f"{o.name}: {len(g.faces_of(brep))} NURBS faces, a "
+                 f"{new.kind}, within {ctx.scene.format_length(dev)} of the "
+                 f"Sub-D ({dev / size:.2%} of its size).")
+    ctx.select_result(made)

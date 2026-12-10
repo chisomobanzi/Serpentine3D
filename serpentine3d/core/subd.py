@@ -664,6 +664,16 @@ class SubDShape:
         along = self.limit_points(self.display_level()) @ d
         return float(along.min()), float(along.max())
 
+    def as_brep(self):
+        """This Sub-D as NURBS (see core/subd_nurbs), worked out once: what
+        a hidden-line drawing or a STEP file is given in its place."""
+        hit = self._cache.get("brep")
+        if hit is None:
+            from .subd_nurbs import to_brep
+            hit = to_brep(self)
+            self._cache["brep"] = hit
+        return hit[0]
+
     def snap_points(self) -> list[tuple[tuple, str]]:
         """End at each cage vertex, mid at each cage edge's middle and
         center at each face's, where the surface puts them; on the cage

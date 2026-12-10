@@ -689,12 +689,10 @@ class LayoutView:
         d, right, up = detail_direction(detail)
         from ..core.mesh import MeshShape
         from ..core.pointcloud import PointCloudShape
-        from ..core.subd import SubDShape
         left_out = detail.left_out(vp.scene)
         # A clipping plane is not drawn on a sheet, only what it cut.
         objs = [o for o in vp.scene.visible_objects()
-                if not isinstance(o.shape, (MeshShape, PointCloudShape,
-                                            SubDShape))
+                if not isinstance(o.shape, (MeshShape, PointCloudShape))
                 and o.id not in left_out and not o.clip_plane]
         # A hatch is drawn by the sheet itself, in its colour and on its
         # background, under the linework (#91): a hidden-line pass has one
@@ -720,7 +718,9 @@ class LayoutView:
             o.id: (o.shape.frame_box() - np.asarray(detail.target,
                                                     float)) @ axes
             for o in text_objs}
-        shapes = [o.shape for o in objs]
+        # a Sub-D is drawn by its NURBS, cached on it
+        from ..core.geometry import hidden_line_form
+        shapes = [hidden_line_form(o.shape) for o in objs]
         layer_types = vp._layer_linetypes()                 # once, not per object
         lts = [vp._effective_linetype(o, layer_types)
                for o in objs]                               # aligned to shapes

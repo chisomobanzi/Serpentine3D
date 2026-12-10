@@ -2390,10 +2390,11 @@ class Viewport(QOpenGLWidget):
         if cached is None or cached[0] != key:
             from ..core.mesh import MeshShape
             from ..core.pointcloud import PointCloudShape
-            from ..core.subd import SubDShape
-            shapes = [o.shape for o in self.scene.visible_objects()
-                      if not isinstance(o.shape, (MeshShape, PointCloudShape,
-                                                  SubDShape))]
+            from ..core.geometry import hidden_line_form
+            # a Sub-D is drawn by its NURBS, which is cached on it
+            shapes = [hidden_line_form(o.shape)
+                      for o in self.scene.visible_objects()
+                      if not isinstance(o.shape, (MeshShape, PointCloudShape))]
             if shapes:
                 fwd = cam.target - cam.position
                 fwd = fwd / max(np.linalg.norm(fwd), 1e-12)

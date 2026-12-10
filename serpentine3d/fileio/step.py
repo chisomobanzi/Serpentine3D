@@ -41,7 +41,10 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     try:
         skipped = 0
         for shape in shapes:
-            if isinstance(shape, (MeshShape, SubDShape)):
+            if isinstance(shape, SubDShape):
+                # STEP carries NURBS, and a Sub-D has a NURBS form (#75)
+                shape = shape.as_brep()
+            if isinstance(shape, MeshShape):
                 skipped += 1
                 continue
             status = writer.Transfer(
