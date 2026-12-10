@@ -11,7 +11,8 @@
   `SubDCylinder`, `SubDCone`, `SubDTorus` or `SubDPlane`, or turn a mesh, a
   solid made of polygons or a NURBS surface into one with `ToSubD`.
   Ctrl+Shift-click a face, edge or vertex and the gumball moves, turns and
-  scales the cage under it; Ctrl+drag extrudes a face. `Crease` makes edges
+  scales the cage under it, as do `Move`, `Rotate` and `Scale`; Ctrl+drag
+  extrudes a face. `MultiPipe` wraps curves in smooth tubes. `Crease` makes edges
   hard or, given a number, softly sharp, and `RemoveCrease` smooths them
   again. To model with it there are `ExtrudeSubD`, `InsertEdge` (an edge
   loop), `Bridge` (a tube from one face to another: a cup's handle),

@@ -418,7 +418,6 @@ def cmd_extrudesubd(ctx):
 
     Held open edges grow a strip. Ctrl+drag on the gumball does it by
     hand."""
-    from .base import LengthReq
     from ..core import subd_edit as se
     held = _need(ctx, _held_subd(ctx), ("face", "edge"), "faces or open "
                  "edges to extrude")
@@ -439,17 +438,42 @@ def cmd_extrudesubd(ctx):
                                    away / n * d if n > 1e-12 else away)
         return out
 
-    def _preview(d):
-        try:
-            d = float(d)
-        except (TypeError, ValueError):
+    # dragged or typed along the held faces' mean normal, from their middle
+    oid0, parts0 = next(iter(held.items()))
+    first = ctx.scene.get(oid0).shape
+    anchor = first.part_points(parts0.get("face", ()),
+                               parts0.get("edge", ())).mean(axis=0)
+    way = np.zeros(3)
+    for f in parts0.get("face", ()):
+        axes = first.face_axes(f)
+        if axes is not None:
+            way += axes[2]
+    if np.linalg.norm(way) < 1e-12:
+        way = np.asarray(ctx.cplane.normal, float)
+    way = way / np.linalg.norm(way)
+    anchor_t = tuple(float(c) for c in anchor)
+    way_t = tuple(float(c) for c in way)
+
+    def _distance(p):
+        return float(np.dot(np.subtract(p, anchor), way))
+
+    def _preview(p):
+        d = _distance(p)
+        if abs(d) < 1e-12:
             return None
         shapes = [_pulled(ctx.scene.get(oid).shape, parts, d)
                   for oid, parts in held.items()]
         return shapes[0] if len(shapes) == 1 else None
 
-    d = yield LengthReq("Extrusion distance", preview_fn=_preview)
-    n = _each(ctx, held, lambda s, p: _pulled(s, p, float(d)))
+    p = yield PointReq("Extrusion distance (click, or type a number)",
+                       axis_lock=(anchor_t, way_t),
+                       number_from=(anchor_t, way_t), rubber_from=anchor_t,
+                       preview_fn=_preview)
+    d = _distance(p)
+    if abs(d) < 1e-12:
+        ctx.echo("Zero distance: nothing extruded.")
+        return
+    n = _each(ctx, held, lambda s, p: _pulled(s, p, d))
     ctx.result_subobjects = [e for e in keep if e[1] == "face"]
     ctx.echo(f"Extruded on {n} Sub-D(s).")
 
@@ -705,29 +729,37 @@ def cmd_offsetsubd(ctx):
 
     Solid=No offsets the surface alone."""
     from ..core import subd_edit as se
-    from .base import LengthReq
     choices = {"Solid": ["Yes", "No"]}
     objs = yield SelectReq("Select Sub-Ds to offset", kinds=("subd",),
                            choices=choices)
 
-    def _preview(d):
-        try:
-            d = float(d)
-        except (TypeError, ValueError):
-            return None
+    # dragged or typed inward from a point on the first one's surface
+    first = objs[0].shape
+    at = first.part_points(vertices=[0])[0]
+    inward = -se.vertex_normals(first)[0]
+    at_t = tuple(float(c) for c in at)
+    in_t = tuple(float(c) for c in inward)
+
+    def _distance(p):
+        return float(np.dot(np.subtract(p, at), inward))
+
+    def _preview(p):
+        d = _distance(p)
         if len(objs) != 1 or abs(d) < 1e-12:
             return None
-        return se.offset(objs[0].shape, d,
-                         solid=ctx.opt("Solid", "Yes") == "Yes")
+        return se.offset(first, d, solid=ctx.opt("Solid", "Yes") == "Yes")
 
-    d = yield LengthReq("Offset distance (in from the surface; negative "
-                        "goes out)", choices=choices, preview_fn=_preview)
-    if abs(float(d)) < 1e-12:
+    p = yield PointReq("Wall thickness (click, or type a number; negative "
+                       "goes out)", choices=choices, axis_lock=(at_t, in_t),
+                       number_from=(at_t, in_t), rubber_from=at_t,
+                       preview_fn=_preview)
+    d = _distance(p)
+    if abs(d) < 1e-12:
         ctx.echo("Zero distance: nothing offset.")
         return
     solid = ctx.opt("Solid", "Yes") == "Yes"
     for o in objs:
-        out = se.offset(o.shape, float(d), solid=solid)
+        out = se.offset(o.shape, d, solid=solid)
         if solid:
             ctx.scene.replace_shape(o.id, out)
         else:
@@ -763,3 +795,61 @@ def cmd_tonurbs(ctx):
                  f"{new.kind}, within {ctx.scene.format_length(dev)} of the "
                  f"Sub-D ({dev / size:.2%} of its size).")
     ctx.select_result(made)
+
+
+@command("multipipe", label="Sub-D pipe")
+def cmd_multipipe(ctx):
+    """Wrap curves in smooth Sub-D tubes: a fork's tines, a handle's bar.
+
+    Sides sets how many faces round each tube has; Caps=No leaves its ends
+    open. Join and Bridge can then tie tubes together."""
+    choices = {"Sides": ["4", "6", "8", "3"], "Caps": ["Yes", "No"]}
+    objs = yield SelectReq("Select curves to pipe", kinds=("curve",),
+                           choices=choices)
+
+    def _tubes(r):
+        sides = int(ctx.opt("Sides", "4"))
+        caps = ctx.opt("Caps", "Yes") == "Yes"
+        out = []
+        for o in objs:
+            length = g.curve_length(o.shape)
+            closed = g.is_closed_curve(o.shape)
+            # about one ring every two radii: a cage is smoother sparse
+            count = max(4 if closed else 3,
+                        min(200, int(round(length / (2 * r))) + 1))
+            frames = g.sample_curve_frames(o.shape, count)
+            out.append((o, sb.pipe(frames, r, sides, caps=caps,
+                                   closed=closed)))
+        return out
+
+    # the radius dragged out from where the first curve starts, as a
+    # sphere's is from its centre
+    start = g.curve_endpoints(objs[0].shape)[0]
+
+    def _preview(p):
+        r = math.dist(start, p)
+        if r <= 1e-9 or len(objs) != 1:
+            return None
+        try:
+            return _tubes(r)[0][1]
+        except (g.GeometryError, ValueError):
+            return None
+
+    rp = yield from pick_radius(ctx, start, tuple(ctx.cplane.xdir), _preview,
+                                radius_prompt="Pipe radius (click, or type "
+                                              "a number)",
+                                diameter_prompt="Pipe diameter (click, or "
+                                                "type a number)",
+                                choices=choices)
+    r = math.dist(start, rp)
+    if r <= 1e-9:
+        ctx.echo("Zero radius: no pipe made.")
+        return
+    try:
+        tubes = _tubes(r)
+    except (g.GeometryError, ValueError) as exc:
+        ctx.echo(str(exc))
+        return
+    made = [ctx.scene.add(shape, layer_id=o.layer_id) for o, shape in tubes]
+    ctx.select_result(made)
+    ctx.echo(f"Piped {len(made)} curve(s) into Sub-D.")

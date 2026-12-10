@@ -137,3 +137,46 @@ def test_the_commands_undo_in_one_step():
     _run(proc, "extrudesubd", "3")
     _run(proc, "undo")
     assert scene.get(obj.id).shape is before
+
+
+def test_offsetsubd_gives_an_open_subd_a_wall():
+    from serpentine3d.core import subd_edit as se
+    box = _box(1)
+    cup = se.delete_faces(box, _top(box))
+    scene, ctx, proc, obj = _proc(cup)
+    proc.run("offsetsubd")
+    proc.click_object(obj.id)
+    proc.finish_selection()
+    proc.provide_text("0.25")
+    assert not proc.busy
+    out = scene.get(obj.id).shape
+    assert out.is_closed and out.n_faces == 14
+
+
+def test_an_extrusion_can_be_clicked_along_its_axis():
+    scene, ctx, proc, obj = _proc(_box())
+    top = _top(obj.shape)[0]
+    _hold(ctx, obj, ("face", top))
+    anchor = obj.shape.part_points(faces=[top])[0]
+    proc.run("extrudesubd")
+    proc.provide_text(f"{anchor[0]},{anchor[1]},{anchor[2] + 2}")
+    assert not proc.busy
+    out = scene.get(obj.id).shape
+    assert np.allclose(out.vertices[list(out.face(top)), 2], 4)
+
+
+def test_move_rotate_and_scale_take_held_subd_parts():
+    scene, ctx, proc, obj = _proc(_box())
+    shape = obj.shape
+    top = _top(shape)[0]
+    _hold(ctx, obj, ("face", top), ("vertex", 0))
+    _run(proc, "move", "0,0,0", "0,0,3")
+    out = scene.get(obj.id).shape
+    moved = set(shape.face(top)) | {0}
+    d = out.vertices - shape.vertices
+    for v in range(len(d)):
+        assert np.allclose(d[v], (0, 0, 3) if v in moved else (0, 0, 0))
+    # the same cage, still held, so it can be nudged again
+    assert out.topology is shape.topology
+    assert set(ctx.selection.subobjects) == {(obj.id, "face", top),
+                                             (obj.id, "vertex", 0)}

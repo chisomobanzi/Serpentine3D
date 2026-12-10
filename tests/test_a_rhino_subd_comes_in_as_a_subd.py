@@ -19,7 +19,7 @@ FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures",
 
 
 def _fixture():
-    with open(FIXTURE) as f:
+    with open(FIXTURE, encoding="utf-8") as f:
         doc = json.load(f)
     return (rhino3dm.CommonObject.Decode(doc["encoded"]),
             np.asarray(doc["surface_points"], float))

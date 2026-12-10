@@ -537,3 +537,68 @@ def _control_net(shape):
     except Exception:                                      # noqa: BLE001
         return None
     return sub
+
+
+# -- pipes -------------------------------------------------------------------
+
+def pipe(frames, radius: float, sides: int = 4, caps: bool = True,
+         closed: bool = False) -> SubDShape:
+    """A tube along a path, its cross-section `sides` faces round: a ring
+    of cage vertices at each frame (origin, tangent, up), quads between
+    them, and a polygon closing each end unless `caps` is False. A closed
+    path joins its last ring to its first, the frames' twist spread along
+    it so the seam does not show. The cage is fitted so the smooth tube
+    is `radius` round, half way along."""
+    sides = max(3, int(sides))
+    F = [(np.asarray(o, float), _unit(t), _unit(u)) for o, t, u in frames]
+    if closed and len(F) > 2 and np.allclose(F[0][0], F[-1][0]):
+        F = F[:-1]
+    n = len(F)
+    if n < 2:
+        raise ValueError("a pipe needs a path at least two points long")
+    twist = 0.0
+    if closed:
+        # carried all the way round, the frame comes back turned about the
+        # tangent; spread that turn along the path so the ends meet
+        o0, t0, u0 = F[0]
+        _o, t1, u1 = F[-1]
+        side0 = np.cross(t0, u0)
+        u1p = u1 - np.dot(u1, t0) * t0
+        twist = math.atan2(np.dot(u1p, side0), np.dot(u1p, u0))
+    verts = []
+    for k, (o, t, u) in enumerate(F):
+        s = np.cross(t, u)
+        turn = -twist * k / n if closed else 0.0
+        for i in range(sides):
+            a = 2 * math.pi * i / sides + math.pi / sides + turn
+            verts.append(o + radius * (math.cos(a) * u + math.sin(a) * s))
+    faces = []
+    rows = n if closed else n - 1
+    for k in range(rows):
+        k2 = (k + 1) % n
+        for i in range(sides):
+            j = (i + 1) % sides
+            faces.append((k * sides + i, k * sides + j, k2 * sides + j,
+                          k2 * sides + i))
+    origin_of = [F[k][0] for k in range(n)]
+    oriented = []
+    P = np.asarray(verts)
+    for f in faces:
+        ks = {v // sides for v in f}
+        mid = np.mean([origin_of[k] for k in ks], axis=0)
+        oriented.append(_outward(P, [f], lambda c, m=mid: c - m)[0])
+    if caps and not closed:
+        start = tuple(range(sides))
+        end = tuple(range((n - 1) * sides, n * sides))
+        oriented += _outward(P, [start], lambda c: -F[0][1])
+        oriented += _outward(P, [end], lambda c: F[-1][1])
+    shape = SubDShape(P, oriented)
+    # one scale of the rings about their own middles, read half way along
+    lim = shape.limit_points(1)[: len(P)]
+    k = n // 2
+    ring = slice(k * sides, (k + 1) * sides)
+    got = float(np.linalg.norm(lim[ring] - F[k][0], axis=1).mean())
+    if got < 1e-300:
+        return shape
+    centres = np.repeat(np.asarray(origin_of), sides, axis=0)
+    return shape.with_vertices(centres + (P - centres) * (radius / got))

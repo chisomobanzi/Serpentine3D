@@ -15,6 +15,7 @@ one.
 | `SubDSphere` | a sphere, its surface fitted to the radius |
 | `SubDCylinder` | a barrel; `Caps=No` leaves it an open tube |
 | `SubDCone`, `SubDTorus`, `SubDPlane` | a cone, a ring, an open sheet |
+| `MultiPipe` | smooth tubes along curves, `Sides` faces round |
 | `ToSubD` | a Sub-D from a mesh, a solid made of polygons, or a NURBS surface |
 
 A box's cage is the box you drew, and its surface rounds off inside it. The
@@ -30,6 +31,8 @@ gold, and the gumball stands on it:
 - the **rings** turn it and the **boxes** scale it;
 - ++ctrl++ on an arrow, or the box at its tip, **extrudes** a face: walls
   grow behind it as you drag.
+
+`Move`, `Rotate`, `Scale` and `Mirror` take what you hold the same way.
 
 `PointsOn` (++f10++) shows every cage vertex to drag. ++tab++ toggles
 between the smooth surface and the cage itself (`SubDDisplayToggle`).

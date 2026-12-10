@@ -408,6 +408,13 @@ class CommandContext:
             obj = self.scene.get(obj_id)
             if obj is None:
                 continue
+            if obj.kind == "subd":
+                # a Sub-D's parts are its cage's: one bucket of (kind,
+                # index) pairs, since a face of a cage moves its vertices
+                # where a face of a solid is rebuilt (#75)
+                parts.setdefault("subd", {}).setdefault(obj_id, []).append(
+                    (kind, int(index)))
+                continue
             if kind == "cv":
                 bucket = "cv"
             elif kind == "face":
