@@ -235,7 +235,7 @@ class _Level:
         sorted_keys = keys[order]
 
         s = self.edge_sharp
-        child_s = np.where(np.isfinite(s), np.maximum(s - 1.0, 0.0), INF)
+        child_s = np.where(np.isfinite(s), sanitize_sharpness(s - 1.0), INF)
         sharp_all = np.concatenate([np.repeat(child_s, 2),
                                     np.zeros(len(spoke_key))])
         origin_all = np.concatenate([np.repeat(self.edge_origin, 2),
@@ -243,7 +243,8 @@ class _Level:
 
         vs = np.zeros(n_child)
         own = self.vert_sharp
-        vs[:V] = np.where(np.isfinite(own), np.maximum(own - 1.0, 0.0), INF)
+        vs[:V] = np.where(np.isfinite(own), sanitize_sharpness(own - 1.0),
+                          INF)
 
         lvl = _Level(n_child, quads, fo,
                      edge_sharp=sharp_all[order],
@@ -257,8 +258,52 @@ class _Level:
         self._child = lvl
         return lvl
 
-    def refine_points(self, P: np.ndarray) -> np.ndarray:
-        """Where this level's vertices `P` go one step down."""
+    # -- Rhino's tags ------------------------------------------------------
+
+    @property
+    def tags(self):
+        """openNURBS's vertex tags, from the hard creases (open edges among
+        them) and corners: per vertex 0 smooth, 1 dart (one hard crease),
+        2 crease (two), 3 corner (three or more, or a corner asked for or
+        an open cage's own); and the hard creases' ends and far ends."""
+        cached = getattr(self, "_tags", None)
+        if cached is not None:
+            return cached
+        hard = np.flatnonzero(np.isinf(self.edge_sharp))
+        e0, e1 = self.edges[hard, 0], self.edges[hard, 1]
+        ends = np.concatenate([e0, e1])
+        others = np.concatenate([e1, e0])
+        n_hard = np.bincount(ends, minlength=self.n_verts)
+        tag = np.minimum(n_hard, 3)
+        tag[np.isinf(self.vert_sharp)] = 3
+        self._tags = (tag, n_hard, ends, others)
+        return self._tags
+
+    @property
+    def semi_sharp(self):
+        """Per vertex, its semi-sharp edges (sharp, but not hard): how
+        many, the sharpest, and their ends and far ends."""
+        cached = getattr(self, "_semi", None)
+        if cached is not None:
+            return cached
+        s = self.edge_sharp
+        semi = np.flatnonzero((s > 0) & np.isfinite(s))
+        e0, e1 = self.edges[semi, 0], self.edges[semi, 1]
+        ends = np.concatenate([e0, e1])
+        others = np.concatenate([e1, e0])
+        k = np.bincount(ends, minlength=self.n_verts)
+        top = np.zeros(self.n_verts)
+        np.maximum.at(top, ends, np.concatenate([s[semi], s[semi]]))
+        self._semi = (k, top, ends, others)
+        return self._semi
+
+    def refine_points(self, P: np.ndarray, weights=None) -> np.ndarray:
+        """Where this level's vertices `P` go one step down, by openNURBS's
+        rules: Catmull-Clark, except that a smooth edge ending at a crease,
+        a dart or a corner weights that end by its sector (`weights`,
+        (edge, tagged end, other end, w) arrays; see SubDShape), and a
+        vertex among semi-sharp edges leans toward its sharp rule by the
+        sharpest of them."""
         V, E, F = self.n_verts, self.n_edges, self.n_faces
         sizes = self.sizes
         FP = _scatter(self.face_of_corner, P[self.fv], F) / sizes[:, None]
@@ -268,9 +313,13 @@ class _Level:
         f0 = np.maximum(self.edge_face0, 0)
         f1 = np.maximum(self.edge_face1, 0)
         smooth_e = (P[e0] + P[e1] + FP[f0] + FP[f1]) * 0.25
-        w = np.clip(np.nan_to_num(self.edge_sharp, posinf=1.0), 0.0, 1.0)
-        w = np.where(self.edge_nfaces == 2, w, 1.0)[:, None]
-        EP = smooth_e * (1 - w) + mid * w
+        if weights is not None and len(weights[0]):
+            ei, t, o, w = weights
+            # 0.75 (w P_t + (1 - w) P_o) in place of 0.375 (P_t + P_o)
+            smooth_e[ei] += (0.75 * (w - 0.5))[:, None] * (P[t] - P[o])
+        sharp = np.clip(np.nan_to_num(self.edge_sharp, posinf=1.0), 0.0, 1.0)
+        sharp = np.where(self.edge_nfaces == 2, sharp, 1.0)[:, None]
+        EP = smooth_e * (1 - sharp) + mid * sharp
 
         n = np.maximum(self.valence, 1).astype(np.float64)
         nf = np.maximum(self.vert_nfaces, 1).astype(np.float64)
@@ -279,20 +328,30 @@ class _Level:
                      np.concatenate([mid, mid]), V) / n[:, None]
         smooth_v = (Q + 2 * R + (n - 3)[:, None] * P) / n[:, None]
 
-        count, ends, others, _ = self.sharp_info
-        osum = _scatter(ends, P[others], V)
-        crease_v = (osum + 6 * P) / 8
+        tag, n_hard, hends, hothers = self.tags
+        crease_v = (_scatter(hends, P[hothers], V) + 6 * P) / 8
+        VP = np.where((tag == 2)[:, None], crease_v,
+                      np.where((tag == 3)[:, None], P, smooth_v))
 
-        rule, weight, corner_w = self.rules()
-        wv = weight[:, None]
-        VP = np.where((rule == 1)[:, None],
-                      crease_v * wv + smooth_v * (1 - wv),
-                      np.where((rule == 2)[:, None],
-                               P * wv + smooth_v * (1 - wv),
-                               smooth_v))
-        cw = corner_w[:, None]
-        VP = VP * (1 - cw) + P * cw
-        # a vertex on no face at all has nothing to move toward
+        # semi-sharp edges: the vertex leans toward its sharp point by the
+        # sharpest of them, once it and they make two sharp ways out
+        k, top, sends, sothers = self.semi_sharp
+        if len(sends):
+            c = np.where(tag == 1, 1, np.where(tag == 2, 2, 0))
+            lean = np.where((tag != 3) & (k > 0) & (k + c >= 2), top, 0.0)
+            pair = (k > 0) & (n_hard + k == 2)
+            ends_sum = (_scatter(hends, P[hothers], V)
+                        + _scatter(sends, P[sothers], V))
+            sharp_p = np.where(pair[:, None], 0.75 * P + 0.125 * ends_sum, P)
+            lw = np.clip(lean, 0.0, 1.0)[:, None]
+            VP = VP * (1 - lw) + sharp_p * lw
+
+        # a corner sharp for a few steps only, which Rhino has no word for:
+        # leaned toward staying put by that much
+        own = np.where(np.isfinite(self.vert_sharp), self.vert_sharp, 0.0)
+        if np.any(own > 0):
+            cw = np.clip(own, 0.0, 1.0)[:, None]
+            VP = VP * (1 - cw) + P * cw
         lonely = self.vert_nfaces == 0
         if lonely.any():
             VP[lonely] = P[lonely]
@@ -301,12 +360,12 @@ class _Level:
     # -- the limit ---------------------------------------------------------
 
     def limit_points(self, P: np.ndarray) -> np.ndarray:
-        """Where on the limit surface each of this level's vertices lands.
-
-        Exact for smooth vertices of an all-quad level, and for creases and
-        corners; a vertex mid-way through a semi-sharp crease's last steps
-        is blended between the two, as its next step would be.
-        """
+        """Where on the limit surface each of this level's vertices lands,
+        by openNURBS's masks: Catmull-Clark's at a smooth vertex, the
+        crease's B-spline at a crease, a corner where it is, and at a dart
+        the mask its own rules leave (see _dart_mask). Exact on an all-quad
+        level where no semi-sharp edge has steps left (SubDShape takes it
+        that far)."""
         V = self.n_verts
         e0, e1 = self.edges[:, 0], self.edges[:, 1]
         n = np.maximum(self.valence, 1).astype(np.float64)
@@ -315,24 +374,101 @@ class _Level:
         # the vertex across each quad from each corner
         diag = self.fv[self.next_corner[self.next_corner]]
         fsum = _scatter(self.fv, P[diag], V)
-        smooth = ((n * n)[:, None] * P + 4 * esum + fsum) \
-            / (n * (n + 5))[:, None]
+        L = ((n * n)[:, None] * P + 4 * esum + fsum) / (n * (n + 5))[:, None]
 
-        count, ends, others, _ = self.sharp_info
-        osum = _scatter(ends, P[others], V)
-        crease = (osum + 4 * P) / 6
-
-        rule, weight, corner_w = self.rules()
-        wv = weight[:, None]
-        L = np.where((rule == 1)[:, None], crease * wv + smooth * (1 - wv),
-                     np.where((rule == 2)[:, None],
-                              P * wv + smooth * (1 - wv), smooth))
-        cw = corner_w[:, None]
-        L = L * (1 - cw) + P * cw
+        tag, n_hard, hends, hothers = self.tags
+        crease = (_scatter(hends, P[hothers], V) + 4 * P) / 6
+        L = np.where((tag == 2)[:, None], crease,
+                     np.where((tag == 3)[:, None], P, L))
+        for v, ring in self._dart_rings():
+            mask = _dart_mask(len(ring) // 2)
+            L[v] = mask[0] * P[v] + mask[1:] @ P[ring]
+        own = np.where(np.isfinite(self.vert_sharp), self.vert_sharp, 0.0)
+        if np.any(own > 0):
+            cw = np.clip(own, 0.0, 1.0)[:, None]
+            L = L * (1 - cw) + P * cw
         lonely = self.vert_nfaces == 0
         if lonely.any():
             L[lonely] = P[lonely]
         return L
+
+    def _dart_rings(self):
+        """(vertex, [E0, Q0, E1, Q1, ...]) round each dart of an all-quad
+        level, starting at its crease: the order its limit mask reads."""
+        cached = getattr(self, "_darts", None)
+        if cached is not None:
+            return cached
+        tag = self.tags[0]
+        darts = np.flatnonzero((tag == 1) & (self.vert_nfaces >= 2))
+        out = []
+        if len(darts):
+            twin = self.twin()
+            hard = np.isinf(self.edge_sharp)
+            for v in darts.tolist():
+                cs = np.flatnonzero(self.fv == v)
+                start = next((c for c in cs.tolist()
+                              if hard[self.corner_edge[c]]), None)
+                if start is None:
+                    continue
+                ring, c = [], start
+                for _ in range(len(cs)):
+                    ring += [self.fv[self.next_corner[c]],
+                             self.fv[self.next_corner[self.next_corner[c]]]]
+                    c = twin[self.prev_corner[c]]
+                    if c < 0:
+                        break
+                if c == start and len(ring) == 2 * len(cs):
+                    out.append((v, np.asarray(ring, np.int64)))
+        self._darts = out
+        return out
+
+
+def sanitize_sharpness(s):
+    """ON_SubDEdgeSharpness::Sanitize: a sharpness outside [0, 4] is none,
+    and one within a hundredth of a whole number is that number."""
+    s = np.asarray(s, np.float64)
+    out = np.where((s < 0) | (s > 4), 0.0, s)
+    near = np.round(out)
+    return np.where(np.abs(out - near) <= 0.01, near, out)
+
+
+_DART_MASKS: dict = {}
+
+
+def _dart_mask(F: int) -> np.ndarray:
+    """The limit mask of a dart with F faces round it, over [C, E0, Q0,
+    E1, Q1, ...] with E0 at the crease: the left eigenvector for
+    eigenvalue 1 of one step of its rules, which is how openNURBS's own
+    masks come about. The crease's spoke is a midpoint; the others weight
+    the dart by its sector, theta = 2 pi / F."""
+    hit = _DART_MASKS.get(F)
+    if hit is not None:
+        return hit
+    from .subd_sector import UNSET, coefficient_from_theta
+    w = coefficient_from_theta(2 * math.pi / F)
+    w = 0.5 if w == UNSET else w
+    R = 1 + 2 * F
+    E = [1 + 2 * i for i in range(F)]
+    Qi = [2 + 2 * i for i in range(F)]
+    S = np.zeros((R, R))
+    S[0, 0] += 1 - 2 / F
+    for i in range(F):
+        S[0, E[i]] += 1 / F ** 2
+        for j in (0, E[i], Qi[i], E[(i + 1) % F]):
+            S[0, j] += 1 / (4 * F ** 2)
+        S[Qi[i], [0, E[i], Qi[i], E[(i + 1) % F]]] = 0.25
+    S[E[0], [0, E[0]]] = 0.5
+    for i in range(1, F):
+        S[E[i], 0] += 0.75 * w
+        S[E[i], E[i]] += 0.75 * (1 - w)
+        for j in (E[i - 1], Qi[i - 1], Qi[i], E[(i + 1) % F]):
+            S[E[i], j] += 1 / 16
+    vals, vecs = np.linalg.eig(S.T)
+    k = int(np.argmin(np.abs(vals - 1.0)))
+    mask = np.real(vecs[:, k])
+    mask = mask / mask.sum()
+    _DART_MASKS[F] = mask
+    return mask
 
 
 class SubDTopology:
@@ -351,6 +487,42 @@ class SubDTopology:
     @property
     def cage(self) -> _Level:
         return self.levels[0]
+
+    def steps_left(self) -> int:
+        """How many steps until no semi-sharp edge or corner is left."""
+        given = np.concatenate([self.given_edge_sharp, self.given_vert_sharp])
+        finite = given[np.isfinite(given) & (given > 0)]
+        return int(math.ceil(float(finite.max()) - 1e-9)) if len(finite) \
+            else 0
+
+    def tagged_edges(self, k: int):
+        """Level `k`'s smooth edges with one end at a vertex the cage tags
+        a crease, dart or corner (a corner of two creases or more): the
+        edge, that end, the other end, and which cage edge and which of
+        its ends the weight comes from. At the cage, an edge tagged at
+        both ends is Rhino's SmoothX, plain; below it, every edge at such
+        a vertex is a half of one of its edges, and keeps its weight."""
+        cache = self.__dict__.setdefault("_tagged", {})
+        if k in cache:
+            return cache[k]
+        cage = self.cage
+        V0 = cage.n_verts
+        tag, n_hard = cage.tags[0], cage.tags[1]
+        weighted = np.zeros(V0, bool)
+        weighted[(tag == 1) | (tag == 2) | ((tag == 3) & (n_hard >= 2))] = True
+        lv = self.level(k)
+        a, b = lv.edges[:, 0], lv.edges[:, 1]
+        smooth = ~np.isinf(lv.edge_sharp) & (lv.edge_nfaces == 2)
+        at_a = (a < V0) & weighted[np.minimum(a, V0 - 1)]
+        at_b = (b < V0) & weighted[np.minimum(b, V0 - 1)]
+        one = smooth & (at_a ^ at_b)
+        e = np.flatnonzero(one)
+        t = np.where(at_a[e], a[e], b[e])
+        o = np.where(at_a[e], b[e], a[e])
+        origin = lv.edge_origin[e] if k else e
+        end = np.where(cage.edges[origin, 0] == t, 0, 1)
+        cache[k] = (e, t, o, origin, end)
+        return cache[k]
 
     def level(self, k: int) -> _Level:
         if k < len(self.levels):
@@ -582,7 +754,7 @@ class SubDShape:
             return hit
         P = self.vertices
         for k in range(level):
-            P = self.topology.level(k).refine_points(P)
+            P = self.topology.level(k).refine_points(P, self.weights(k))
         out = SubDLevel(self.topology.level(level), P, level,
                         len(self.vertices))
         V0 = len(self.vertices)
@@ -598,15 +770,57 @@ class SubDShape:
     def limit_points(self, level: int) -> np.ndarray:
         """Each vertex of the `level`-times subdivided cage, pushed onto the
         limit surface. Level 0 is refined once first: the limit rules want
-        quads."""
+        quads. A semi-sharp crease is subdivided until it has no steps
+        left, as Rhino does, and the vertices of `level` read off there:
+        a vertex keeps its number all the way down."""
         level = max(int(level), 1)
         key = ("limit", level)
         hit = self._cache.get(key)
         if hit is None:
-            lv = self.refined(level)
-            hit = lv.topo.limit_points(lv.positions)
+            deep = max(level, self.topology.steps_left())
+            lv = self.refined(deep)
+            P = lv.positions
+            hit = lv.topo.limit_points(P)
+            near = self.weights(deep)
+            if near is not None:
+                # A smooth vertex beside a weighted edge feels the weight in
+                # its next step, which Catmull-Clark's mask knows nothing
+                # of; one step further down it does not. Taking that step
+                # by hand comes to the mask plus 3 (w - 1/2) (P_t - P_v) /
+                # (n (n + 5)) for each such edge: Rhino's limit exactly.
+                _e, t, o, w = near
+                n = lv.topo.valence[o].astype(np.float64)
+                np.add.at(hit, o, (3 * (w - 0.5) / (n * (n + 5)))[:, None]
+                          * (P[t] - P[o]))
+            hit = hit[: self.topology.level(level).n_verts]
             self._cache[key] = hit
         return hit
+
+    # -- Rhino's sector weights --------------------------------------------
+
+    def sector_weights(self) -> np.ndarray:
+        """(cage edges, 2): the weight each smooth edge gives its end at a
+        crease, dart or corner, as openNURBS works it out (core/subd_sector),
+        NaN where the end is plain Catmull-Clark's. A corner's depends on
+        the angle between its creases, so on where the cage is."""
+        hit = self._cache.get("sectors")
+        if hit is None:
+            hit = _sector_weights(self.topology, self.vertices)
+            self._cache["sectors"] = hit
+        return hit
+
+    def weights(self, k: int):
+        """The sector-weighted edges of level `k` as refine_points takes
+        them: (edge, tagged end, other end, w). The weights belong to the
+        cage's own tagged vertices and stay with them all the way down."""
+        e, t, o, origin, end = self.topology.tagged_edges(k)
+        if not len(e):
+            return None
+        w = self.sector_weights()[origin, end]
+        keep = np.isfinite(w) & (w != 0.5)
+        if not keep.any():
+            return None
+        return e[keep], t[keep], o[keep], w[keep]
 
     def display_level(self) -> int:
         quads = int(self.topology.cage.sizes.sum())
@@ -789,6 +1003,67 @@ def _pack_faces(faces, n_verts):
     return np.asarray(flat, np.int64), fo
 
 
+def _sector_weights(topo: SubDTopology, P: np.ndarray) -> np.ndarray:
+    """The cage's sector weights (see SubDShape.sector_weights): for each
+    smooth edge's end at a crease, dart or corner, the faces round that
+    vertex on its side of the hard creases are walked, and theta is
+    pi / F at a crease, 2 pi / F at a dart, and at a corner the angle
+    between the two creases bounding them, over F."""
+    from .subd_sector import (MAX_CORNER, UNSET, coefficient_from_theta,
+                              corner_angle, corner_coefficient)
+    c = topo.cage
+    W = np.full((c.n_edges, 2), np.nan)
+    e_all, t_all, _o, _origin, end_all = topo.tagged_edges(0)
+    # SmoothX edges (both ends tagged) are plain at the cage but their
+    # halves are not, so their ends are weighed too
+    tag, n_hard = c.tags[0], c.tags[1]
+    weighted = (tag == 1) | (tag == 2) | ((tag == 3) & (n_hard >= 2))
+    a, b = c.edges[:, 0], c.edges[:, 1]
+    smooth = ~np.isinf(c.edge_sharp) & (c.edge_nfaces == 2)
+    both = np.flatnonzero(smooth & weighted[a] & weighted[b])
+    pairs = list(zip(e_all.tolist(), t_all.tolist(), end_all.tolist()))
+    pairs += [(e, int(a[e]), 0) for e in both.tolist()]
+    pairs += [(e, int(b[e]), 1) for e in both.tolist()]
+    if not pairs:
+        return W
+    twin = c.twin()
+    hard = np.isinf(c.edge_sharp)
+    nxt, prv, fv = c.next_corner, c.prev_corner, c.fv
+    for e, v, end in pairs:
+        f0 = c.edge_face0[e]
+        start = next(k for k in range(c.fo[f0], c.fo[f0 + 1]) if fv[k] == v)
+        faces, bounds = {f0}, []
+        for forward in (True, False):
+            k = start
+            for _ in range(c.n_faces + 1):
+                cross = c.corner_edge[prv[k]] if forward else c.corner_edge[k]
+                if hard[cross]:
+                    bounds.append(int(cross))
+                    break
+                k2 = twin[prv[k]] if forward else (
+                    nxt[twin[k]] if twin[k] >= 0 else -1)
+                if k2 < 0 or c.face_of_corner[k2] in faces:
+                    break
+                faces.add(int(c.face_of_corner[k2]))
+                k = k2
+        F = len(faces)
+        if tag[v] == 2:
+            w = coefficient_from_theta(math.pi / F)
+        elif tag[v] == 1:
+            w = coefficient_from_theta(2 * math.pi / F) if F >= 2 else UNSET
+        else:
+            if len(bounds) < 2 or bounds[0] == bounds[1]:
+                angle = MAX_CORNER
+            else:
+                ends = [P[int(c.edges[x, 1] if c.edges[x, 0] == v
+                              else c.edges[x, 0])] for x in bounds[:2]]
+                angle = corner_angle(P[v], ends[0], ends[1])
+            w = corner_coefficient(F, angle)
+        if w != UNSET:
+            W[e, end] = w
+    return W
+
+
 def _build_topology(n_verts, fv, fo, creases, corners) -> SubDTopology:
     probe = _Level(n_verts, fv, fo)
     given_e = np.zeros(probe.n_edges)
@@ -798,7 +1073,9 @@ def _build_topology(n_verts, fv, fo, creases, corners) -> SubDTopology:
             key = a * n_verts + b
             i = int(np.searchsorted(probe.edge_key, key))
             if i < probe.n_edges and probe.edge_key[i] == key:
-                given_e[i] = float(s)
+                # Rhino's sharpest semi-sharp edge is four steps
+                given_e[i] = float(s) if not math.isfinite(s) \
+                    else min(float(s), 4.0)
     given_v = np.zeros(n_verts)
     if corners:
         for v, s in corners.items():
