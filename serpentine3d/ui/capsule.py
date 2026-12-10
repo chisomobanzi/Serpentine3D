@@ -716,11 +716,11 @@ class Capsule(QObject):
         return row
 
     def _fill_held(self, layout, held, verbs):
+        # every tool: the Library, opening on what can take what you hold
         plus = self._button("capsulePlus", "+",
-                            "Make something: every maker, by family")
-        plus.setAccessibleName("Make")
-        plus.clicked.connect(lambda _=False, b=plus: self._popup(
-            b, self._make_menu()))
+                            "Every tool, in the Library (Ctrl+Shift+P)")
+        plus.setAccessibleName("Library")
+        plus.clicked.connect(lambda: self.window._show_library())
         self._small(layout, plus)
         if held.kind == "nothing":
             self._small(layout, self._rule())
@@ -897,19 +897,6 @@ class Capsule(QObject):
                 self._resize_to(row.sizeHint())
 
     # -- menus --
-
-    def _make_menu(self) -> QMenu:
-        menu = QMenu(self.widget)
-        for family, makers in cm.more_for(cm.Held("nothing", 0)):
-            menu.addSection(family)
-            for maker in makers:
-                action = menu.addAction(maker.label,
-                                        lambda c=maker.command: self._run(c))
-                icon = command_icon(maker.command)
-                if icon is not None:
-                    action.setIcon(icon)
-        self._library_entry(menu)
-        return menu
 
     def _more_menu(self, held) -> QMenu:
         """What did not fit on the row, then a line per family that opens

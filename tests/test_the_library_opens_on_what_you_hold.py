@@ -5,7 +5,7 @@ Ctrl+D pins, Esc closes; the footer says the word to type next time."""
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QAbstractButton, QApplication
 
 from serpentine3d.core import geometry as g
 
@@ -197,6 +197,34 @@ def test_the_capsule_opens_it_on_what_you_hold(windows):
     entry = [a for a in menu.actions() if a.text() == "Library…"]
     assert entry, [a.text() for a in menu.actions()]
     entry[0].trigger()
+    QApplication.processEvents()
+    assert window._library.isVisible()
+    assert window._library.heading.text() == "For 2 curves"
+
+
+def _plus(window):
+    window.capsule.refresh_now()
+    plus = [b for b in window.capsule.widget.findChildren(QAbstractButton)
+            if b.objectName() == "capsulePlus"]
+    assert len(plus) == 1
+    return plus[0]
+
+
+def test_plus_on_the_capsule_opens_it(windows):
+    """+ is every tool: the Library itself, not a menu with the Library at
+    its foot. Holding nothing it opens on the first family; holding
+    something, on what can take it."""
+    window = windows()
+    plus = _plus(window)
+    assert plus.accessibleName() == "Library"
+    assert "Ctrl+Shift+P" in plus.toolTip()
+    plus.click()
+    QApplication.processEvents()
+    assert window._library.isVisible()
+    assert window._library.heading.text() == "Curve"
+    window._library.close()
+    _two_curves(window)
+    _plus(window).click()
     QApplication.processEvents()
     assert window._library.isVisible()
     assert window._library.heading.text() == "For 2 curves"

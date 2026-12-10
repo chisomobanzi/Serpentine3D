@@ -198,7 +198,8 @@ def test_a_sliver_on_a_side_is_upright_too(windows):
 def test_menus_open_away_from_the_edge(windows):
     window = windows()
     capsule = window.capsule
-    plus, = _named(window, "capsulePlus")
+    box = window.scene.add(g.make_box((0, 0, 0), 10, 10, 10))
+    window.selection.set([box.id])
     size = QSize(200, 300)
     for label, check in (
             ("Left", lambda at, r: at.x() > r.right()),
@@ -206,9 +207,9 @@ def test_menus_open_away_from_the_edge(windows):
             ("Top", lambda at, r: at.y() > r.bottom()),
             ("Bottom", lambda at, r: at.y() + size.height() < r.top())):
         _put(window, label)
-        plus, = _named(window, "capsulePlus")
-        r = plus.rect().translated(plus.mapToGlobal(QPoint(0, 0)))
-        assert check(capsule._popup_at(plus, size), r), label
+        more, = _named(window, "capsuleMore")
+        r = more.rect().translated(more.mapToGlobal(QPoint(0, 0)))
+        assert check(capsule._popup_at(more, size), r), label
 
 
 def _mouse(widget, kind, global_at, buttons):

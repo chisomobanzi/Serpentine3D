@@ -385,8 +385,9 @@ def verbs_for(held: Held) -> list[Verb]:
 
 
 def more_for(held: Held) -> list[tuple[str, list[Verb]]]:
-    """What ⋯ (or + holding nothing) lists: everything else that can take
-    `held`, by family, families in a fixed order and empty ones left out."""
+    """What ⋯ lists: everything else that can take `held`, by family,
+    families in a fixed order and empty ones left out. Holding nothing,
+    every maker by family."""
     if held.kind == "nothing":
         families = (MAKE_CURVES, MAKE_SOLIDS, MAKE_SUBD, MAKE_NOTES)
         return [(f, [m for m in _MAKERS if m.family == f])
