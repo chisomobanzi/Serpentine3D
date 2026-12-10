@@ -156,3 +156,17 @@ def test_make2d_draws_a_subd():
     res = hlr.hlr_project_safe([hidden_line_form(ball)], origin=(0, 0, 0),
                                view_dir=(0, -1, 0), x_dir=(1, 0, 0))
     assert res["outline"] or res["visible"]
+
+
+def test_a_subd_that_will_not_convert_is_left_out_of_a_drawing(monkeypatch):
+    # hidden-line drawing happens while a pane paints, where an exception
+    # would take the paint with it: one cage the converter refuses is
+    # simply not drawn
+    from serpentine3d.core.geometry import hidden_line_form
+
+    def refuse(shape, level=None):
+        raise RuntimeError("sewing failed")
+    monkeypatch.setattr(sn, "to_brep", refuse)
+    assert hidden_line_form(sb.sphere((0, 0, 0), 1.0)) is None
+    box = g.make_box((0, 0, 0), 1, 1, 1)
+    assert hidden_line_form(box) is box

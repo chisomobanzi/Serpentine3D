@@ -2395,6 +2395,7 @@ class Viewport(QOpenGLWidget):
             shapes = [hidden_line_form(o.shape)
                       for o in self.scene.visible_objects()
                       if not isinstance(o.shape, (MeshShape, PointCloudShape))]
+            shapes = [s for s in shapes if s is not None]
             if shapes:
                 fwd = cam.target - cam.position
                 fwd = fwd / max(np.linalg.norm(fwd), 1e-12)

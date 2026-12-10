@@ -5931,10 +5931,15 @@ def centroid(shape) -> Point:
 
 def hidden_line_form(shape):
     """What a hidden-line drawing projects for `shape`: a Sub-D's NURBS,
-    anything else as it is."""
+    anything else as it is; None for a Sub-D that will not convert, which
+    the drawing leaves out. It is asked while a pane paints, where raising
+    would lose the whole picture for one awkward cage."""
     from .subd import SubDShape
     if isinstance(shape, SubDShape):
-        return shape.as_brep()
+        try:
+            return shape.as_brep()
+        except Exception:                                   # noqa: BLE001
+            return None
     return shape
 
 

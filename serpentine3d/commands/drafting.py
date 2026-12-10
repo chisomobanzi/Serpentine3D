@@ -357,8 +357,10 @@ def cmd_make2d(ctx):
     fwd = cam.target - cam.position
     fwd = fwd / max(np.linalg.norm(fwd), 1e-12)
     right, up = cam.right_up()
-    # a Sub-D is projected by its NURBS
-    res = hlr.hlr_project_safe([g.hidden_line_form(o.shape) for o in objs],
+    # a Sub-D is projected by its NURBS (and one that will not convert is
+    # left out)
+    forms = [g.hidden_line_form(o.shape) for o in objs]
+    res = hlr.hlr_project_safe([s for s in forms if s is not None],
                                origin=(0, 0, 0), view_dir=tuple(-fwd),
                                x_dir=tuple(right))
 

@@ -720,7 +720,9 @@ class LayoutView:
             for o in text_objs}
         # a Sub-D is drawn by its NURBS, cached on it
         from ..core.geometry import hidden_line_form
-        shapes = [hidden_line_form(o.shape) for o in objs]
+        forms = [(o, hidden_line_form(o.shape)) for o in objs]
+        objs = [o for o, s in forms if s is not None]
+        shapes = [s for _o, s in forms if s is not None]
         layer_types = vp._layer_linetypes()                 # once, not per object
         lts = [vp._effective_linetype(o, layer_types)
                for o in objs]                               # aligned to shapes
