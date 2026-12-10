@@ -30,6 +30,20 @@
   dart or a corner are weighted by the angle of their sector as Rhino
   weights them, and Rhino's limit points and ours agree. Drawings with a Sub-D are saved as .serp
   version 11, which needs this release to open.
+
+- **A SpaceMouse can be calibrated.** If the cap moves the view the wrong
+  way, *Settings → Mouse → Calibrate…* (or `spacemouse` then `Calibrate`)
+  asks for five plain movements of the cap, each drawn as the puck on its
+  base between you and the screen: push it right, pull it up, push it away,
+  tilt it away, twist it clockwise. That teaches it what your puck sends.
+  Then it asks the one real question, whether the cap flies the camera or
+  holds the model, with a box that moves live as you move the cap so you
+  can feel the answer (and turn pan, zoom or orbit round) before saving. A
+  puck that reports its axes differently from the one the defaults were
+  tuned on gets the view it expects. Saving turns off the Invert switches,
+  since the choice already decides every direction; `Reset mapping` goes
+  back to the defaults, which are unchanged.
+
 - **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
   second control point of a curve that runs on tangent from another curve's
   end, such as a `BlendCrv` made with Tangent, and `Move` draws the line it

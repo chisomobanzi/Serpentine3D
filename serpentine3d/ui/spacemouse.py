@@ -18,6 +18,8 @@ Mapping (turntable camera — the app has no roll):
   - tilt (pitch)      -> orbit elevation
   - twist (yaw)       -> orbit azimuth
   - roll              -> ignored
+That is the default (DEFAULT_AXIS_MAP); a calibration
+(``spacemouse_calibrate``) saves its own as ``spacemouse.axis_map``.
 Buttons run commands (config ``spacemouse.buttons``; defaults:
 0 = zoomextents, 1 = perspective). In a paper layout, slide pans the
 sheet and push/pull zooms it.
@@ -44,6 +46,105 @@ _FULL = 350.0                    # nominal full deflection from spacenavd
 _PAN_PX = 9.0
 _ORBIT_PX = 7.0
 _ZOOM_STEPS = 0.22
+
+# The camera actions a SpaceMouse drives, and which incoming axis
+# (spacenavd's order: x, y, z, rx, ry, rz) and which way round drives
+# each: the camera is handed sign * axis. pan_x/pan_y are Camera.pan's
+# dx/dy, zoom is Camera.zoom's steps, orbit_x/orbit_y are Camera.orbit's
+# dx/dy. These defaults are the mapping tuned by hand against a Universal
+# Receiver through spacenavd; `spacemouse.axis_map` replaces them for a
+# device that arrives differently.
+DEFAULT_AXIS_MAP = {"pan_x": (0, -1), "pan_y": (1, 1), "zoom": (2, 1),
+                    "orbit_x": (4, 1), "orbit_y": (3, -1)}
+
+# Calibration asks for five physical movements of the cap, which nobody
+# can get wrong, and records which axis each one moves and which way:
+# that is the puck's frame. (gesture, headline, hint) for each.
+CALIBRATION_STEPS = (
+    ("right", "Push the cap to the RIGHT", "Slide it sideways. Don't tilt it."),
+    ("up", "Pull the cap straight UP", "Lift it off its base. Don't tilt it."),
+    ("away", "Push the cap AWAY from you", "Slide it towards the screen."),
+    ("tilt_away", "Tilt the cap AWAY from you",
+     "Lean its top towards the screen."),
+    ("twist_cw", "Twist the cap CLOCKWISE",
+     "Clockwise as on a clock, looking down on the puck."),
+)
+
+# What each camera action follows in camera mode, where the cap flies the
+# view: (gesture, sign). Measured on the Camera: pan dx > 0 slides the
+# model right and dy > 0 slides it down; zoom > 0 comes closer; orbit
+# dx > 0 swings the model's near side right; orbit dy > 0 tips its top
+# towards you. So pushing right moves the eye right and the model left;
+# pulling up raises the eye; pushing away flies forward; tilting away
+# looks down; twisting clockwise turns the eye clockwise round the model.
+# Model mode, where the cap holds the model, is every one turned round.
+_CAMERA_MODE = {"pan_x": ("right", -1), "pan_y": ("up", 1),
+                "zoom": ("away", 1), "orbit_x": ("twist_cw", 1),
+                "orbit_y": ("tilt_away", 1)}
+_FLIPS = {"pan": ("pan_x", "pan_y"), "zoom": ("zoom",),
+          "orbit": ("orbit_x", "orbit_y")}
+
+_GESTURE_MIN = 2 * _FULL     # summed deflection a gesture needs
+_GESTURE_SHARE = 0.6         # of the movement of its kind, on its main axis
+
+# A push slides the cap (x, y, z); a tilt or a twist turns it (rx, ry, rz).
+# A hand that tilts pushes the cap down as well, by half as much on a real
+# puck, so each movement is judged only on the axes of its own kind.
+SLIDES, TURNS = (0, 1, 2), (3, 4, 5)
+GESTURE_AXES = {"right": SLIDES, "up": SLIDES, "away": SLIDES,
+                "tilt_away": TURNS, "twist_cw": TURNS}
+
+
+def solve_gesture(samples, axes=(0, 1, 2, 3, 4, 5)):
+    """The axis a held gesture moved most, and which way: (axis, sign).
+
+    Only ``axes`` are considered. The sign is the summed signed value on
+    the winning axis, not the last packet, so the cap springing back past
+    centre as it is let go does not flip it. None when there was too
+    little movement, or when it was split between axes (a tilt that was
+    half a twist).
+    """
+    mag = {i: sum(abs(s[i]) for s in samples) for i in axes}
+    axis = max(mag, key=mag.__getitem__)
+    if mag[axis] < _GESTURE_MIN or mag[axis] < _GESTURE_SHARE * sum(mag.values()):
+        return None
+    return axis, (1 if sum(s[axis] for s in samples) > 0 else -1)
+
+
+def solve_frame(gestures):
+    """{gesture: samples} from a calibration, as (frame, problems).
+
+    The frame is {gesture: (axis, sign)}, what this puck reports for each
+    movement. It is None unless every step was clear and no two steps
+    moved the same axis; the problems name the steps that were not.
+    """
+    frame, problems, by_axis = {}, [], {}
+    for gesture, _headline, _hint in CALIBRATION_STEPS:
+        got = solve_gesture(gestures.get(gesture, []), GESTURE_AXES[gesture])
+        if got is None:
+            problems.append(f"{gesture}: no clear movement along one axis")
+            continue
+        frame[gesture] = got
+        by_axis.setdefault(got[0], []).append(gesture)
+    for gestures_on_axis in by_axis.values():
+        if len(gestures_on_axis) > 1:
+            problems.append(
+                f"{' and '.join(gestures_on_axis)} moved the same axis")
+    return (None if problems else frame), problems
+
+
+def mapping_for(frame, mode="camera", flip=()):
+    """The axis map for a puck's frame: the cap flies the camera or holds
+    the model (``mode``), and any of "pan", "zoom", "orbit" in ``flip``
+    turned round on top."""
+    out = {}
+    for action, (gesture, sign) in _CAMERA_MODE.items():
+        axis, moved = frame[gesture]
+        k = sign * moved * (-1 if mode == "model" else 1)
+        if any(action in _FLIPS[f] for f in flip):
+            k = -k
+        out[action] = (axis, k)
+    return out
 
 
 _DIAL_TIMEOUT = 0.5   # seconds; a daemon that is there answers at once
@@ -85,6 +186,9 @@ class SpaceMouseNavigator(QObject):
         self.source = None            # "spacenavd" | "evdev" | None
         self.diag_until = 0.0
         self._diag_last = 0.0
+        # set by a calibration while it listens: it is handed every
+        # motion as [x, y, z, rx, ry, rz], and nothing else happens
+        self.capture = None
         # quiet retry so plugging in later just works
         self._retry = QTimer(self)
         self._retry.setInterval(5000)
@@ -223,6 +327,13 @@ class SpaceMouseNavigator(QObject):
     # ------------------------------------------------------------ mapping
 
     def _apply(self, m, buttons):
+        if self.capture is not None:
+            # a calibration is listening, even with navigation switched
+            # off: it gets the motion, the view stays put, buttons run
+            # nothing
+            if any(m):
+                self.capture(list(m))
+            return
         cfg = self.cfg
         if not cfg.get("spacemouse", "enabled", default=True):
             return
@@ -247,31 +358,72 @@ class SpaceMouseNavigator(QObject):
         s_orb = -1.0 if cfg.get("spacemouse", "invert_orbit",
                                 default=False) else 1.0
 
+        # which movement does what: the calibrated mapping, or the one
+        # tuned by hand (see DEFAULT_AXIS_MAP)
+        axes = (x, y, z, rx, ry, rz)
+        act = {a: sign * axes[axis]
+               for a, (axis, sign) in self._axis_map().items()}
+        pan_x, pan_y, zoom = act["pan_x"], act["pan_y"], act["zoom"]
+        orbit_x, orbit_y = act["orbit_x"], act["orbit_y"]
+
         vp = self.window.active_viewport
         if vp.space != "model":
             lv = vp.layout_view
             k = _PAN_PX * sens / max(lv.px_per_mm, 1e-6)
-            lv.pan[0] += s_pan * x * k
-            lv.pan[1] -= s_pan * y * k
-            if abs(z) > 1e-3:
-                lv.wheel(s_zoom * z * _ZOOM_STEPS * sens * 4,
+            lv.pan[0] -= s_pan * pan_x * k
+            lv.pan[1] -= s_pan * pan_y * k
+            if abs(zoom) > 1e-3:
+                lv.wheel(s_zoom * zoom * _ZOOM_STEPS * sens * 4,
                          vp.width() / 2, vp.height() / 2)
             vp.update()
             return
 
         cam = vp.camera
-        # signs calibrated against real hardware (spacenavd, Universal
-        # Receiver): the mathematically 'obvious' convention was
-        # uniformly backwards in the hand
-        if abs(x) > 1e-3 or abs(y) > 1e-3:
-            cam.pan(s_pan * -x * _PAN_PX * sens,
-                    s_pan * y * _PAN_PX * sens, vp.height())
-        if abs(z) > 1e-3:
-            cam.zoom(s_zoom * z * _ZOOM_STEPS * sens)
-        if abs(rx) > 1e-3 or abs(ry) > 1e-3:
-            cam.orbit(s_orb * ry * _ORBIT_PX * sens,
-                      s_orb * -rx * _ORBIT_PX * sens)
+        if abs(pan_x) > 1e-3 or abs(pan_y) > 1e-3:
+            cam.pan(s_pan * pan_x * _PAN_PX * sens,
+                    s_pan * pan_y * _PAN_PX * sens, vp.height())
+        if abs(zoom) > 1e-3:
+            cam.zoom(s_zoom * zoom * _ZOOM_STEPS * sens)
+        if abs(orbit_x) > 1e-3 or abs(orbit_y) > 1e-3:
+            cam.orbit(s_orb * orbit_x * _ORBIT_PX * sens,
+                      s_orb * orbit_y * _ORBIT_PX * sens)
         vp.update()
+
+    def open_calibration(self, parent=None):
+        """Open the calibration window and return it.
+
+        ``parent`` is what it opens over; a modal Settings has to be its
+        parent, or it would block the window from taking any input.
+        """
+        from .spacemouse_calibrate import SpaceMouseCalibrationDialog
+        dlg = SpaceMouseCalibrationDialog(self.window, parent=parent)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+        return dlg
+
+    def reset_mapping(self):
+        """Forget a calibration: back to the mapping tuned by hand."""
+        self.cfg.set("spacemouse", "axis_map", None)
+
+    def _axis_map(self):
+        """The calibrated mapping, or the defaults when there is none.
+
+        A damaged one (a missing action, an axis outside 0..5, a sign that
+        is not +-1) also gives the defaults: a bad settings file must not
+        leave the SpaceMouse doing nothing, or doing something wild.
+        """
+        saved = self.cfg.get("spacemouse", "axis_map", default=None)
+        try:
+            out = {}
+            for action in DEFAULT_AXIS_MAP:
+                axis, sign = (int(v) for v in saved[action])
+                if not 0 <= axis < 6 or sign not in (1, -1):
+                    raise ValueError(action)
+                out[action] = (axis, sign)
+            return out
+        except (TypeError, KeyError, ValueError):
+            return DEFAULT_AXIS_MAP
 
     def _button(self, num):
         cmds = self.cfg.get("spacemouse", "buttons",

@@ -353,15 +353,16 @@ def cmd_selclippingplane(ctx):
 
 @command("spacemouse", aliases=("3dmouse",), mutates=False)
 def cmd_spacemouse(ctx):
-    """SpaceMouse status, on/off toggle, and a live axis readout for
-    checking the motion mapping."""
+    """SpaceMouse status, on/off toggle, a live axis readout for checking
+    the motion mapping, and calibrating it (or resetting a calibration)."""
     win = ctx.window
     if win is None or not hasattr(win, "spacemouse"):
         ctx.echo("SpaceMouse support needs the GUI.")
         return
         yield  # pragma: no cover
     action = yield OptionReq("SpaceMouse",
-                             options=["Status", "Toggle", "Diag"],
+                             options=["Status", "Toggle", "Diag",
+                                      "Calibrate", "Reset"],
                              default="Status")
     sm = win.spacemouse
     cfg = win.cfg
@@ -370,6 +371,12 @@ def cmd_spacemouse(ctx):
         cfg.set("spacemouse", "enabled", new)
         ctx.echo(f"SpaceMouse {'enabled' if new else 'disabled'} "
                  f"({sm.status()}).")
+    elif action == "Calibrate":
+        sm.open_calibration()
+        ctx.echo("SpaceMouse calibration: follow the steps in its window.")
+    elif action == "Reset":
+        sm.reset_mapping()
+        ctx.echo("SpaceMouse mapping is back to the defaults.")
     elif action == "Diag":
         import time
         sm.diag_until = time.time() + 10
