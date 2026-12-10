@@ -1607,6 +1607,7 @@ class Viewport(QOpenGLWidget):
         # the status bar can say when a scan is being shown thinned
         self.cloud_lod = None
         self._max_line_width = 1.0          # real cap read back in initializeGL
+        self._can_clamp_depth = True        # likewise; see _clamp_depth
         self._uloc_cache: dict = {}
         # what the GL context is already set to, so the draw loop can stop
         # re-sending it. _reset_gl_state() drops all of it.
@@ -1746,6 +1747,14 @@ class Viewport(QOpenGLWidget):
             GL.glEnable(GL.GL_PROGRAM_POINT_SIZE)
         except Exception:                        # noqa: BLE001
             pass
+        # Depth clamp is OpenGL 3.2, but a driver told to claim more than it
+        # has (MESA_GL_VERSION_OVERRIDE on a Mali phone, #224) refuses it,
+        # and every frame stopped at it and left the pane black
+        self._can_clamp_depth = True
+        try:
+            GL.glDisable(GL.GL_DEPTH_CLAMP)
+        except Exception:                        # noqa: BLE001
+            self._can_clamp_depth = False
 
     def resizeGL(self, w, h):
         # A raytraced pane's render follows it; nobody else needs telling.
@@ -1822,7 +1831,7 @@ class Viewport(QOpenGLWidget):
         GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glDepthFunc(GL.GL_LESS)          # a parallel view changes both
-        GL.glDisable(GL.GL_DEPTH_CLAMP)     # for its overlays, below
+        self._clamp_depth(False)            # for its overlays, below
         GL.glClearColor(*theme.VIEWPORT_BG_BOTTOM, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
 
@@ -1873,7 +1882,7 @@ class Viewport(QOpenGLWidget):
         # wherever nothing stands in front of it.
         parallel = self.camera.projection == "parallel"
         if parallel:
-            GL.glEnable(GL.GL_DEPTH_CLAMP)
+            self._clamp_depth(True)
 
         if self.display_mode == "technical":
             self._paint_technical(w, h)
@@ -1882,7 +1891,7 @@ class Viewport(QOpenGLWidget):
             self._draw_pending(mvp)
             if parallel:
                 GL.glDepthFunc(GL.GL_LESS)
-                GL.glDisable(GL.GL_DEPTH_CLAMP)
+                self._clamp_depth(False)
             self._draw_selection_box(w, h)
             return
 
@@ -1922,7 +1931,7 @@ class Viewport(QOpenGLWidget):
     def _paint_model(self, view, mvp64, mvp, parallel, mode_override=None):
         """The model and everything that stands in it, for one camera."""
         if parallel:
-            GL.glEnable(GL.GL_DEPTH_CLAMP)
+            self._clamp_depth(True)
         if self.grid_visible:
             self._draw_grid(mvp64)
         self._sync_gpu()
@@ -1938,7 +1947,7 @@ class Viewport(QOpenGLWidget):
         self.gumball.paint(mvp)
         if parallel:
             GL.glDepthFunc(GL.GL_LESS)
-            GL.glDisable(GL.GL_DEPTH_CLAMP)
+            self._clamp_depth(False)
 
     def _open_with_the_saved_lens(self):
         """Take the lens and sensor `Camera` last set (#132).
@@ -2125,7 +2134,7 @@ class Viewport(QOpenGLWidget):
         self.gumball.paint(mvp)
         if parallel:
             GL.glDepthFunc(GL.GL_LESS)
-            GL.glDisable(GL.GL_DEPTH_CLAMP)
+            self._clamp_depth(False)
         self._draw_axis_triad(view, w, h)
         self._draw_frame_guides(w, h)
         self._draw_selection_box(w, h)
@@ -2530,6 +2539,13 @@ class Viewport(QOpenGLWidget):
         self._line_width(1.0)
         GL.glBindVertexArray(gpu.iso_vao)
         GL.glDrawArrays(GL.GL_LINES, 0, gpu.iso_count)
+
+    def _clamp_depth(self, on: bool):
+        """Clamp depth at a parallel view's slab rather than clip it there,
+        where the driver can. Without it the grid and ghosts past the ends
+        of the slab are cut away, which is better than not drawing."""
+        if self._can_clamp_depth:
+            (GL.glEnable if on else GL.glDisable)(GL.GL_DEPTH_CLAMP)
 
     def _reset_gl_state(self):
         """Forget what the context is believed to hold.
