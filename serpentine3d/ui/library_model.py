@@ -21,7 +21,7 @@ _FAMILY_OF = {
     "curves": "Curve",
     "surfaces": "Surface", "surfaces2": "Surface",
     "solids": "Solid", "solids_edit": "Solid",
-    "subd": "SubD",
+    "subd": "Sub-D",
     "transform": "Transform", "deform_cmds": "Transform",
     "boolean": "Boolean",
     "edit": "Edit",
@@ -32,7 +32,14 @@ _FAMILY_OF = {
     "help_cmd": "View",
     "file": "File",
 }
-FAMILIES = ("Curve", "Surface", "SubD", "Solid", "Transform", "Boolean",
+# A tool defined with others of another kind: where you would look for it.
+_FAMILY_OVERRIDES = {
+    "selall": "Select", "selnone": "Select", "selclippingplane": "Select",
+    "blendcrv": "Curve", "helix": "Curve", "extend": "Curve",
+    "matchcrv": "Curve",
+    "booleansplit": "Boolean",
+}
+FAMILIES = ("Curve", "Surface", "Sub-D", "Solid", "Transform", "Boolean",
             "Edit", "Drafting", "Organise", "Select", "View", "File")
 OTHER = "Other"          # a plugin's commands, defined anywhere else
 
@@ -86,7 +93,9 @@ def entries() -> list[Entry]:
         words = [cd.name, *(a.lower() for a in cd.aliases)]
         out.append(Entry(
             command=cd.name, label=_label(cd, top),
-            word=min(words, key=len), family=_FAMILY_OF.get(module, OTHER),
+            word=min(words, key=len),
+            family=_FAMILY_OVERRIDES.get(cd.name)
+            or _FAMILY_OF.get(module, OTHER),
             summary=_summary(cd.fn.__doc__), aliases=tuple(cd.aliases)))
     return sorted(out, key=lambda e: e.command)
 

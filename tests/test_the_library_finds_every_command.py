@@ -18,7 +18,7 @@ def _names(entries):
 def test_every_command_is_in_one_family_once():
     families = lm.families()
     assert [f.title for f in families][:12] == [
-        "Curve", "Surface", "SubD", "Solid", "Transform", "Boolean", "Edit",
+        "Curve", "Surface", "Sub-D", "Solid", "Transform", "Boolean", "Edit",
         "Drafting", "Organise", "Select", "View", "File"]
     held = [n for f in families for n in _names(f.entries)]
     assert sorted(held) == sorted(cd.name for cd in all_commands())
@@ -102,6 +102,20 @@ def test_no_description_uses_b_rep_jargon():
 def test_fillet_edges_says_what_it_does():
     by = {e.command: e for e in lm.entries()}
     assert by["filletedge"].summary.startswith("Round ")
+
+
+# Where a tool is defined is not always where you would look for it.
+@pytest.mark.parametrize("command,family", [
+    ("selall", "Select"), ("selnone", "Select"),
+    ("selclippingplane", "Select"),
+    ("blendcrv", "Curve"), ("helix", "Curve"), ("extend", "Curve"),
+    ("matchcrv", "Curve"),
+    ("booleansplit", "Boolean"),
+    ("subdbox", "Sub-D"),
+])
+def test_a_tool_is_in_the_family_you_would_look_in(command, family):
+    by = {e.command: e for e in lm.entries()}
+    assert by[command].family == family
 
 
 @pytest.mark.parametrize("query,first", [
