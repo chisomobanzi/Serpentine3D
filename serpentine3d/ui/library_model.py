@@ -39,8 +39,15 @@ _FAMILY_OVERRIDES = {
     "matchcrv": "Curve",
     "booleansplit": "Boolean",
 }
+# Measuring and checking, as Rhino's Analyze menu gathers them: defined
+# among the views, edits and transforms, and looked for together.
+_FAMILY_OVERRIDES.update(dict.fromkeys((
+    "distance", "angle", "radius", "length", "area", "volume", "curvature",
+    "curvatureanalysis", "curvaturegraph", "draftanalysis", "zebra",
+    "printcheck", "dir", "audit", "what"), "Analyse"))
 FAMILIES = ("Curve", "Surface", "Sub-D", "Solid", "Transform", "Boolean",
-            "Edit", "Drafting", "Organise", "Select", "View", "File")
+            "Edit", "Analyse", "Drafting", "Organise", "Select", "View",
+            "File")
 OTHER = "Other"          # a plugin's commands, defined anywhere else
 
 

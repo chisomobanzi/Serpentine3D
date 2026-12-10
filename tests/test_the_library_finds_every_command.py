@@ -17,9 +17,9 @@ def _names(entries):
 
 def test_every_command_is_in_one_family_once():
     families = lm.families()
-    assert [f.title for f in families][:12] == [
+    assert [f.title for f in families][:13] == [
         "Curve", "Surface", "Sub-D", "Solid", "Transform", "Boolean", "Edit",
-        "Drafting", "Organise", "Select", "View", "File"]
+        "Analyse", "Drafting", "Organise", "Select", "View", "File"]
     held = [n for f in families for n in _names(f.entries)]
     assert sorted(held) == sorted(cd.name for cd in all_commands())
     assert len(held) == len(set(held))
@@ -112,6 +112,13 @@ def test_fillet_edges_says_what_it_does():
     ("matchcrv", "Curve"),
     ("booleansplit", "Boolean"),
     ("subdbox", "Sub-D"),
+    # what Rhino's Analyze menu holds, out of a View family of 67
+    ("distance", "Analyse"), ("angle", "Analyse"), ("radius", "Analyse"),
+    ("length", "Analyse"), ("area", "Analyse"), ("volume", "Analyse"),
+    ("curvature", "Analyse"), ("curvatureanalysis", "Analyse"),
+    ("curvaturegraph", "Analyse"), ("draftanalysis", "Analyse"),
+    ("zebra", "Analyse"), ("printcheck", "Analyse"), ("dir", "Analyse"),
+    ("audit", "Analyse"), ("what", "Analyse"),
 ])
 def test_a_tool_is_in_the_family_you_would_look_in(command, family):
     by = {e.command: e for e in lm.entries()}
