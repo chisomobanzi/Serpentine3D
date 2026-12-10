@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.15.0 (2026-12-11)
+
 ### Added
 
 - **Sub-D modelling** (#75): smooth, organic shapes made by pushing a
@@ -102,11 +112,6 @@
   Moving again goes straight back to the quick frames, and once the image
   is done the graphics card rests. `SERP3D_CYCLES_DENOISE` sets another
   number of samples to stop at, or `off` keeps the raw image as before.
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
 - **Raytraced mode renders cleaner, and a sun in the sky casts its
   shadows.** The Cycles renderer moves to serpcycles 0.2.1, which samples
   the sky by where its light is, instead of finding a bright softbox or the
