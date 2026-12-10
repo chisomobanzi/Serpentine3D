@@ -17,9 +17,11 @@
   open it any time. View › Capsule, or a right-click on it, sets how
   present it is instead: always open, open but shrinking out of the way
   while you orbit, pan or zoom, or off. The tool strip stays, and
-  is switched on and off on its own. The capsule sits at the bottom of the
-  view, or on its left, right or top edge: drag it there, or choose under
-  Position. On a side it stands upright, a column of commands, with the
+  is switched on and off on its own. There is one capsule for all the
+  views, at the bottom of them together rather than of whichever you work
+  in, so in four views it stays put below them all. It sits on the
+  bottom, or on the left, right or top edge: drag it there, or choose
+  under Position. On a side it stands upright, a column of commands, with the
   running command's question written out in full.
 - **Prompts offer your last value**, as in Rhino: fillet at 2.5 once and the
   next fillet offers 2.5, and Enter takes it. Every number a command asks

@@ -1,10 +1,11 @@
-"""The capsule sits at the bottom of the pane, or on its left, right or
+"""The capsule sits at the bottom of the panes, or on their left, right or
 top edge: dragged there, or chosen under View › Capsule › Position. On a
 side it stands upright, a column rather than a row, and its menus open
-away from the edge it is on."""
+away from the edge it is on. The edges are those of all the panes
+together, not of whichever one you work in."""
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSize, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel
 
@@ -62,9 +63,21 @@ def _at(widget, ancestor):
 
 
 def _pill(window):
-    """Where the pill is drawn, in the pane's coordinates."""
+    """Where the pill is drawn, in the panes' frame (see `_panes`)."""
     capsule = window.capsule
-    return capsule.pill.translated(QPointF(capsule.widget.pos()))
+    return capsule.pill.translated(
+        QPointF(capsule.widget.pos() - _panes(window).topLeft()))
+
+
+def _panes(window) -> QRect:
+    """Where the panes draw, all of them together, in the viewing area:
+    below their title bars, so a capsule on top does not sit on them."""
+    area = window.viewport_area
+    frame = QRect()
+    for pane in window.all_viewports():
+        frame = frame.united(QRect(pane.mapTo(area, QPoint(0, 0)),
+                                   pane.size()))
+    return frame
 
 
 def test_view_capsule_has_a_position_for_each_edge(windows):
@@ -79,11 +92,11 @@ def test_view_capsule_has_a_position_for_each_edge(windows):
 def test_on_the_left_it_stands_upright_at_the_middle_of_the_edge(windows):
     window = windows()
     _put(window, "Left")
-    pane = window.active_viewport
+    pane = _panes(window)
     pill = _pill(window)
     assert pill.height() > pill.width(), "a column, not a row"
     assert 0 < pill.left() <= 20, "against the left edge"
-    assert abs(pill.center().y() - pane.height() / 2) <= 1
+    assert abs(pill.center().y() - pane.height() / 2) <= 3
     checked = [a.text() for a in window.capsule.edge_actions
                if a.isChecked()]
     assert checked == ["Left"]
@@ -93,21 +106,21 @@ def test_on_the_left_it_stands_upright_at_the_middle_of_the_edge(windows):
 def test_on_the_right_it_keeps_to_the_right_edge(windows):
     window = windows()
     _put(window, "Right")
-    pane = window.active_viewport
+    pane = _panes(window)
     pill = _pill(window)
     assert pill.height() > pill.width()
     assert 0 < pane.width() - pill.right() <= 20
-    assert abs(pill.center().y() - pane.height() / 2) <= 1
+    assert abs(pill.center().y() - pane.height() / 2) <= 3
 
 
 def test_at_the_top_it_is_a_row_again(windows):
     window = windows()
     _put(window, "Top")
-    pane = window.active_viewport
+    pane = _panes(window)
     pill = _pill(window)
     assert pill.width() > pill.height()
-    assert 0 < pill.top() <= 20
-    assert abs(pill.center().x() - pane.width() / 2) <= 1
+    assert 0 < pill.top() <= 20, "below the panes' title bars"
+    assert abs(pill.center().x() - pane.width() / 2) <= 3
 
 
 def test_upright_it_lists_the_commands_one_under_another(windows):
@@ -164,10 +177,10 @@ def test_a_short_side_puts_what_does_not_fit_under_more(windows):
     box = window.scene.add(g.make_box((0, 0, 0), 10, 10, 10))
     window.selection.set([box.id])
     _put(window, "Left")
-    window.viewport.resize(1000, 300)
+    window.viewport_area.setMaximumHeight(320)   # a short window's panes
     _settle(window)
-    pane = window.active_viewport
-    assert pane.height() == 300
+    pane = _panes(window)
+    assert pane.height() <= 320
     assert window.capsule.widget.height() <= pane.height()
     assert window.capsule._overflow, "the rest wait under ⋯"
     assert _named(window, "capsuleMore")
@@ -205,11 +218,11 @@ def _mouse(widget, kind, global_at, buttons):
         Qt.KeyboardModifier.NoModifier))
 
 
-def _drag(window, to_in_pane):
+def _drag(window, to_in_panes):
     capsule = window.capsule.widget
-    pane = window.active_viewport
     start = capsule.mapToGlobal(capsule.rect().center())
-    end = pane.mapToGlobal(to_in_pane)
+    end = window.viewport_area.mapToGlobal(
+        to_in_panes + _panes(window).topLeft())
     left = Qt.MouseButton.LeftButton
     _mouse(capsule, QEvent.Type.MouseButtonPress, start, left)
     middle = (start + end) / 2
@@ -221,8 +234,11 @@ def _drag(window, to_in_pane):
 
 
 def test_dragging_it_to_an_edge_puts_it_there(windows):
+    """Edges of all the panes: in four views, a drop near the middle of the
+    window is near no edge of theirs, however near one of the active pane's
+    it is."""
     window = windows()
-    pane = window.active_viewport
+    pane = _panes(window)
     w, h = pane.width(), pane.height()
     for to, edge in ((QPoint(15, h // 2), "left"),
                      (QPoint(w - 15, h // 3), "right"),

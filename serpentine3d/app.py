@@ -345,7 +345,7 @@ class MainWindow(QMainWindow):
         self.properties.refresh()                # and so does the panel
         capsule = getattr(self, "capsule", None)
         if capsule is not None:
-            capsule.refresh()                    # and the capsule sits on it
+            capsule.refresh()                    # paper or model, it asks
 
     def _dock_viewport(self, vp, title: str, closable: bool = True,
                        name: str | None = None):

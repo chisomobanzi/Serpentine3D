@@ -1,4 +1,4 @@
-"""The capsule: one floating control over the active pane.
+"""The capsule: one floating control over the panes.
 
 Holding nothing it offers things to make; holding something, the commands
 that can take it; while a command runs, that command's question, at
@@ -7,8 +7,9 @@ sliver that opens by itself for a command that asks you something, and
 goes back once the command is done; or it stays open, shrinking to a
 sliver while the view moves, or stays open even then, or is off, as you
 choose (`MODES`).
-It keeps to the bottom edge of the pane, or the left, right or top
-(`EDGES`); on a side it stands upright, a column rather than a row.
+It keeps to the bottom edge of the panes, all of them together, or to
+their left, right or top (`EDGES`); on a side it stands upright, a column
+rather than a row.
 
 What it shows is decided in `capsule_model`. This module draws it and
 routes its clicks through the same paths typing takes: a command button
@@ -16,10 +17,11 @@ runs the command as if its name were typed, an answer chip answers as the
 command line's chip would, Done and OK are Enter. Nothing here is a second
 way of doing anything.
 
-The widget lives on the pane, which is where it has to be drawn, but a pane
-can be closed and take its children with it. So the window keeps a
-`Capsule`, which owns the state, and the widget is rebuilt whenever the
-pane it was on has gone.
+The widget lives on the window's viewing area, over the panes, rather
+than on any one of them: in four views the pane you work in is a corner of
+the window, and its foot is the middle of the screen. The window keeps a
+`Capsule`, which owns the state and listens to every pane, since whichever
+of them turns, the capsule may be over it.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from ..commands.base import resolve
 from . import capsule_model as cm
 from .icons import command_icon
 
-GAP = 14              # between the pill and the pane's edge
+GAP = 14              # between the pill and the panes' edge
 SHADOW = 10           # room around the pill for its shadow
 PAD = 6               # inside the pill, around the buttons
 BUTTON = 32           # button height, and an icon button's width
@@ -69,7 +71,7 @@ EDGES = (("bottom", "Bottom"),
 
 
 def nearest_edge(width, height, x, y) -> str:
-    """The edge of a `width` by `height` pane nearest (x, y)."""
+    """The edge of a `width` by `height` frame nearest (x, y)."""
     gaps = {"top": y, "bottom": height - y, "left": x, "right": width - x}
     return min(gaps, key=gaps.get)
 
@@ -281,20 +283,21 @@ class CapsuleWidget(QWidget):
             self._dragging = True
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
         if self._dragging:
-            pane = self.parentWidget()
-            to = pane.mapFromGlobal(at) - self._grab
-            self.move(max(0, min(pane.width() - self.width(), to.x())),
-                      max(0, min(pane.height() - self.height(), to.y())))
+            area = self.parentWidget()
+            to = area.mapFromGlobal(at) - self._grab
+            self.move(max(0, min(area.width() - self.width(), to.x())),
+                      max(0, min(area.height() - self.height(), to.y())))
         event.accept()
 
     def mouseReleaseEvent(self, event):
         if self._dragging:
             # it goes to the edge the mouse let go nearest, wherever the
             # pill itself had got to
-            pane = self.parentWidget()
-            at = pane.mapFromGlobal(event.globalPosition().toPoint())
+            frame = self.capsule.frame()
+            at = (self.parentWidget().mapFromGlobal(
+                event.globalPosition().toPoint()) - frame.topLeft())
             self.unsetCursor()
-            self.capsule.set_edge(nearest_edge(pane.width(), pane.height(),
+            self.capsule.set_edge(nearest_edge(frame.width(), frame.height(),
                                                at.x(), at.y()))
         elif self._press is not None:
             self.capsule.peek()          # a click on the sliver opens it
@@ -317,7 +320,7 @@ class CapsuleWidget(QWidget):
 
 class Capsule(QObject):
     """The capsule's state and wiring, kept by the window. The widget it
-    draws with sits on the active pane and is remade if that pane goes."""
+    draws with sits on the viewing area, over every pane."""
 
     def __init__(self, window):
         super().__init__(window)
@@ -329,7 +332,7 @@ class Capsule(QObject):
         if self.edge not in dict(EDGES):
             self.edge = "bottom"
         self._widget: CapsuleWidget | None = None
-        self._pane = None
+        self._panes: list = []       # every pane it listens to
         self._key = None
         self._view: cm.RunView | None = None
         self._field: _Field | None = None
@@ -342,7 +345,7 @@ class Capsule(QObject):
         self.openness = self._rest()
         self._size = QSizeF()        # the pill's full size, as it morphs
         self._target = QSizeF()
-        self._held_down = False      # a button is down in the pane
+        self._held_down = False      # a button is down in a pane
         self._press_at: QPoint | None = None
 
         self._open_anim = QVariantAnimation(self)
@@ -414,7 +417,7 @@ class Capsule(QObject):
             if self.widget is not None:
                 self.widget.hide()
             return
-        self._attach(self.window.active_viewport)
+        self._attach()
         self._rebuild_if_changed()
         self._place()
         self.widget.show()
@@ -491,7 +494,7 @@ class Capsule(QObject):
         self.edge = edge
         self.window.cfg.set("capsule", "edge", edge)
         # laid out again for the edge, at once: a row turning into a
-        # column on its way across the pane is no help to anyone
+        # column on its way across the panes is no help to anyone
         self._key = None
         self._morph.stop()
         self._size = self._target = QSizeF()
@@ -525,35 +528,50 @@ class Capsule(QObject):
                 (self._set_openness if anim is self._open_anim
                  else self._set_size)(end)
 
-    # -- the pane it sits on --
+    # -- the panes it sits over --
 
-    def _attach(self, pane):
-        widget = self.widget
-        if widget is not None and pane is self._pane:
-            return
-        if self._pane is not None and shiboken6.isValid(self._pane):
-            self._pane.removeEventFilter(self)
-            try:
-                self._pane.cameraMoved.disconnect(self._camera_moved)
-            except (RuntimeError, TypeError):
-                pass
-        self._pane = pane
-        if widget is None:
-            widget = CapsuleWidget(self, pane)
-            self._widget = widget
+    def frame(self) -> QRect:
+        """Where the panes draw, in the viewing area's coordinates: all of
+        it but the title bars along its top, which a capsule on top would
+        otherwise sit on. Its edges are the capsule's edges."""
+        area = self.window.viewport_area
+        frame = area.rect()
+        tops = [pane.mapTo(area, QPoint(0, 0)).y()
+                for pane in self.window.all_viewports()
+                if pane.window() is self.window]   # not one floated out
+        if tops:
+            frame.setTop(max(frame.top(), min(tops)))
+        return frame
+
+    def _attach(self):
+        """The widget on the viewing area, made once, and an ear on every
+        pane, the ones opened since included."""
+        area = self.window.viewport_area
+        if self.widget is None:
+            self._widget = CapsuleWidget(self, area)
             self._key = None              # a new widget has no row yet
-        else:
-            widget.setParent(pane)
-        pane.installEventFilter(self)
-        pane.cameraMoved.connect(self._camera_moved)
-        self._key = None                  # the room differs pane to pane
+            # a pane docked in later is a child stacked above the capsule,
+            # and the area resizing moves the edges it keeps to
+            area.installEventFilter(self)
+        w = self.window
+        known = [vp for vp in [w.viewport, *w.aux_viewports,
+                               *w.dock_viewports] if shiboken6.isValid(vp)]
+        for pane in known:
+            if not any(pane is p for p in self._panes):
+                pane.installEventFilter(self)
+                pane.cameraMoved.connect(self._camera_moved)
+        self._panes = known
 
     def eventFilter(self, obj, event):
-        if obj is not self._pane:
-            return False
         kind = event.type()
-        if kind == QEvent.Type.Resize:
-            self.refresh()
+        if obj is self.window.viewport_area:
+            if kind in (QEvent.Type.Resize, QEvent.Type.ChildAdded):
+                self.refresh()
+            return False
+        if not any(obj is p for p in self._panes):
+            return False
+        if kind in (QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide):
+            self.refresh()                # the panes' frame has changed
         elif kind == QEvent.Type.MouseButtonPress:
             self._press_at = event.position().toPoint()
         elif kind == QEvent.Type.MouseMove and self._press_at is not None:
@@ -616,8 +634,8 @@ class Capsule(QObject):
 
     def _room(self) -> int:
         """How long the row, or the column, may be."""
-        pane = self._pane
-        side = pane.height() if self.upright else pane.width()
+        frame = self.frame()
+        side = frame.height() if self.upright else frame.width()
         return max(120, side - 2 * (GAP + SHADOW + PAD))
 
     def _length(self, size: QSize) -> int:
@@ -804,7 +822,7 @@ class Capsule(QObject):
         cancel.setAccessibleName("Cancel")
         layout.addWidget(cancel)
         self._typed(self.window.command_line.input.text())
-        # the prompt gives up room first when the pane is narrow
+        # the prompt gives up room first when the panes are narrow
         spare = self._room() - row.sizeHint().width()
         if spare < 0:
             prompt.limit = max(48, prompt.sizeHint().width() + spare)
@@ -1008,9 +1026,10 @@ class Capsule(QObject):
             self._morph.start()
 
     def _place(self):
-        widget, pane = self.widget, self._pane
-        if widget is None or pane is None or not shiboken6.isValid(pane):
+        widget = self.widget
+        if widget is None:
             return
+        frame = self.frame()
         t = self.openness
         tucked = self.mode == "minimised" and not self._peeking
         sliver = NEAR if tucked and self.near else SLIVER
@@ -1027,15 +1046,16 @@ class Capsule(QObject):
             # a sliver is a small thing to hit; the click lands round it
             w, h = max(w, hit.width()), max(h, hit.height())
         # the pill's middle: halfway along its edge, GAP in from it
-        cx, cy = pane.width() / 2, pane.height() / 2
+        cx = frame.x() + frame.width() / 2
+        cy = frame.y() + frame.height() / 2
         if self.edge == "top":
-            cy = GAP + pill_h / 2
+            cy = frame.y() + GAP + pill_h / 2
         elif self.edge == "left":
-            cx = GAP + pill_w / 2
+            cx = frame.x() + GAP + pill_w / 2
         elif self.edge == "right":
-            cx = pane.width() - GAP - pill_w / 2
+            cx = frame.x() + frame.width() - GAP - pill_w / 2
         else:
-            cy = pane.height() - GAP - pill_h / 2
+            cy = frame.y() + frame.height() - GAP - pill_h / 2
         widget.setGeometry(round(cx - w / 2), round(cy - h / 2), w, h)
         self.pill = QRectF((w - pill_w) / 2, (h - pill_h) / 2, pill_w, pill_h)
         if tucked and t < 0.75:

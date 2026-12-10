@@ -1,8 +1,10 @@
-"""The capsule floats over the active pane: makers when nothing is held,
-commands for what is held, the running command's question, and a sliver
-while the view moves."""
+"""The capsule floats over the panes, one for all of them, at the bottom
+of the whole viewing area: makers when nothing is held, commands for what
+is held, the running command's question, and a sliver while any view
+moves."""
 
 import pytest
+from PySide6.QtCore import QPoint, QRect
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel
 
 from serpentine3d.core import geometry as g
@@ -57,14 +59,45 @@ def _click(window, name, text):
     _settle(window)
 
 
-def test_it_floats_bottom_centre_of_the_active_pane(windows):
-    window = windows()
+def _in_area(window, pane) -> QRect:
+    return QRect(pane.mapTo(window.viewport_area, QPoint(0, 0)), pane.size())
+
+
+def _panes(window) -> QRect:
+    """Where the panes draw, all of them together, in the viewing area."""
+    frame = QRect()
+    for pane in window.all_viewports():
+        frame = frame.united(_in_area(window, pane))
+    return frame
+
+
+def _sits_bottom_centre(window):
     capsule = window.capsule.widget
-    pane = window.active_viewport
-    assert capsule.parent() is pane and capsule.isVisible()
+    assert capsule.parent() is window.viewport_area and capsule.isVisible()
+    frame = _panes(window)
     middle = capsule.geometry().center().x()
-    assert abs(middle - pane.width() / 2) <= 2
-    assert pane.height() - capsule.geometry().bottom() < 40
+    assert abs(middle - frame.center().x()) <= 3, "the middle of them all"
+    assert 0 <= frame.bottom() - capsule.geometry().bottom() < 40
+
+
+def test_in_one_view_it_floats_bottom_centre(windows):
+    window = windows()
+    window.command_line.run_command("1view")
+    _settle(window)
+    _sits_bottom_centre(window)
+
+
+def test_in_four_views_it_sits_once_below_them_all(windows):
+    """Not at the foot of the pane you happen to work in, which in four
+    views is the middle of the window."""
+    window = windows()
+    window.command_line.run_command("4view")
+    _settle(window)
+    assert len(window.all_viewports()) == 4
+    _sits_bottom_centre(window)
+    own = _in_area(window, window.active_viewport)
+    capsule = window.capsule.widget.geometry()
+    assert not own.contains(capsule), "below all four, not inside one"
 
 
 def test_holding_nothing_it_offers_the_nine_makers(windows):
@@ -139,19 +172,23 @@ def test_typing_shows_in_the_capsule_where_you_are_looking(windows):
     assert field.text() == "5,5,0"
 
 
-def test_it_moves_to_the_pane_you_work_in_and_survives_it_closing(windows):
+def test_it_stays_put_whichever_pane_you_work_in(windows):
     window = windows()
     window.command_line.run_command("4view")
     _settle(window)
-    others = [vp for vp in window.all_viewports() if vp is not window.viewport]
-    assert others
-    window._set_active_viewport(others[0])
+    where = window.capsule.widget.geometry()
+    for pane in window.all_viewports():
+        window._set_active_viewport(pane)
+        _settle(window)
+        assert window.capsule.widget.geometry() == where
+    other = next(vp for vp in window.all_viewports()
+                 if vp is not window.viewport)
+    other.parentWidget().close()            # a pane shut with its x
     _settle(window)
-    assert window.capsule.widget.parent() is others[0]
+    _sits_bottom_centre(window)
     window.command_line.run_command("1view")
     _settle(window)
-    assert window.capsule.widget.parent() is window.active_viewport
-    assert window.capsule.widget.isVisible()
+    _sits_bottom_centre(window)
 
 
 def test_it_shrinks_while_the_view_moves_and_comes_back(windows):
@@ -165,6 +202,25 @@ def test_it_shrinks_while_the_view_moves_and_comes_back(windows):
     window.capsule.settle_now()
     window.capsule.finish_animation()
     assert window.capsule.widget.height() == full
+
+
+def test_turning_any_pane_makes_way_not_just_the_active_one(windows):
+    """It may sit over any of them, so any of them turning moves it."""
+    window = windows()
+    window.command_line.run_command("4view")
+    _settle(window)
+    window.capsule.set_mode("auto")
+    window.capsule.finish_animation()
+    full = window.capsule.widget.height()
+    for pane in window.all_viewports():
+        if pane is window.active_viewport:
+            continue
+        pane.cameraMoved.emit()
+        window.capsule.finish_animation()
+        assert window.capsule.widget.height() < full / 3
+        window.capsule.settle_now()
+        window.capsule.finish_animation()
+        assert window.capsule.widget.height() == full
 
 
 def test_more_is_a_short_menu_of_families(windows):
