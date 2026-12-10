@@ -1514,6 +1514,8 @@ class Viewport(QOpenGLWidget):
         self._active_snap = None            # (point, kind) under cursor
         self.snap_base = None               # reference point for perp snap
         self.point_axis = None              # (base, axis) while axis-locked
+        self.point_guides = None            # lines the pick snaps onto, but
+                                            # may leave (PointReq.guides)
         self.point_frame = False            # the pick drags out a frame
         self.dir_lock = None                # (base, dir) frozen by Tab/Ctrl
         # which point the lock was taken for. Tab's base *is* that point, but
@@ -4087,7 +4089,10 @@ class Viewport(QOpenGLWidget):
         # it did nothing at all.
         held = (self._locked_axis()
                 if self.point_mode and self.space == "model" else None)
-        if len(pts) == 0 and not markers and snap is None and held is None:
+        guides = (self.point_guides
+                  if self.point_mode and self.space == "model" else None)
+        if (len(pts) == 0 and not markers and snap is None and held is None
+                and not guides):
             return
         segs = [pts] if len(pts) else []
         # screen-scaled cross markers at picked points
@@ -4108,6 +4113,18 @@ class Viewport(QOpenGLWidget):
                 self._frame_anchor))
             self._draw_lines(self._preview, mvp,
                              (*theme.SELECTION_COLOR, 0.35), 1.0)
+        on_line = snap is not None and snap[1] == "tan"
+        for base, axis in guides or ():
+            # a tangent line to move along: the colour of the control points
+            # it belongs to, and plainer than a lock, since it only pulls.
+            # Brighter and heavier while the point is on it, so letting go
+            # of the line is as plain as catching it.
+            self._preview.update(rebased(
+                _axis_guide(base, axis, self.camera.distance * 4.0),
+                self._frame_anchor))
+            self._draw_lines(self._preview, mvp,
+                             (*theme.CONTROL_POINT, 1.0 if on_line else 0.6),
+                             2.0 if on_line else 1.0)
         if segs:
             allpts = np.concatenate(segs)
             self._preview.update(rebased(allpts, self._frame_anchor))
@@ -5423,6 +5440,11 @@ class Viewport(QOpenGLWidget):
             self._active_snap = snap
             return snap[0]
         self._active_snap = None
+        on = self._on_point_guide(px, py)
+        if on is not None:
+            # marked like any other snap, so you can see it has caught
+            self._active_snap = (on, "tan")
+            return on
         origin, direction = self.camera.ray_through(px, py, self.width(),
                                                     self.height())
         hit = ray_plane(origin, direction, self.cplane.origin,
@@ -5454,6 +5476,36 @@ class Viewport(QOpenGLWidget):
             else:
                 hit = np.asarray(self.cplane.to_world(bu, v, bw))
         return tuple(round(float(c), 9) for c in hit)
+
+    def _on_point_guide(self, px, py, radius_px: float = 12.0):
+        """The point of a guide line the command offered (a tangent line,
+        while moving a blend's point) that the cursor is within reach of,
+        nearest first. A pull, not a lock: away from the line the cursor
+        goes where it would have gone. With grid snap on it steps along the
+        line from its base, as it does along a held direction."""
+        if not self.point_guides:
+            return None
+        origin, direction = self.camera.ray_through(px, py, self.width(),
+                                                    self.height())
+        best = None
+        for base, axis in self.point_guides:
+            base = np.asarray(base, float)
+            unit = normalize(np.asarray(axis, float))
+            t = ray_line_parameter(origin, direction, base, unit)
+            if t is None:
+                continue
+            p = base + t * unit
+            scr = self.camera.project(p[None, :], self.width(),
+                                      self.height())[0]
+            gap = math.hypot(float(scr[0]) - px, float(scr[1]) - py)
+            if gap <= radius_px and (best is None or gap < best[0]):
+                best = (gap, base, unit, t)
+        if best is None:
+            return None
+        _, base, unit, t = best
+        if self.grid_snap and self.grid_snap_step > 0:
+            t = round(t / self.grid_snap_step) * self.grid_snap_step
+        return tuple(float(c) for c in base + t * unit)
 
     def _reject_boxes(self, boxes: list, x0, y0, x1, y1, w, h) -> np.ndarray:
         """Mask over `boxes`: True where one projects clear of the rect.
@@ -7159,6 +7211,14 @@ def _snap_marker(kind: str, c: np.ndarray, right: np.ndarray,
         # nothing is joined, which is what separates this from `int`
         segs = [np.stack([c + d * 0.4, c + d])
                 for d in (r + u, -(r + u), r - u, u - r)]
+    elif kind == "tan":                   # a circle with a line across its top
+        # the circle sits on the snapped point's line from below and the
+        # bar touches its top: a tangent, drawn
+        mid = c - u * 0.25
+        pts = [mid + r * 0.65 * np.cos(k * np.pi / 4)
+               + u * 0.65 * np.sin(k * np.pi / 4) for k in range(8)]
+        segs = loop(pts) + [np.stack([c - r * 1.3 + u * 0.4,
+                                      c + r * 1.3 + u * 0.4])]
     elif kind == "perp":                  # perpendicular glyph
         segs = [np.stack([c - r - u, c + r - u]),
                 np.stack([c - u, c + u])]

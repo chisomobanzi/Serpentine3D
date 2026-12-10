@@ -4659,6 +4659,72 @@ def move_control_point(shape, index: int, new_point: Point) -> TopoDS_Shape:
     return _curve_from_splines(splines)
 
 
+def _curve_end_tangents(shape) -> list:
+    """(point, unit tangent) at a curve's two ends, the tangent pointing
+    along the curve."""
+    import numpy as np
+    edges = edges_of(shape)
+    if not edges:
+        return []
+    out = []
+    for edge, first in ((edges[0], True), (edges[-1], False)):
+        ad = occ.edge_adaptor(edge)
+        t = ad.FirstParameter() if first else ad.LastParameter()
+        p, v = gp_Pnt(), gp_Vec()
+        ad.D1(t, p, v)
+        n = np.array([v.X(), v.Y(), v.Z()])
+        length = float(np.linalg.norm(n))
+        if length < 1e-12:
+            continue
+        out.append((np.array([p.X(), p.Y(), p.Z()]), n / length))
+    return out
+
+
+def tangent_guides(shape, others, angle: float = 1e-3) -> dict:
+    """The control points that hold a curve tangent to the curves its ends
+    touch, and the line each one has to stay on.
+
+    A blend leaves a curve whose end sits on the end of another curve,
+    running on in the same direction. The curve keeps that tangency only
+    while its second control point stays on the line through the end along
+    that direction, so the point is dragged along the line, as Rhino does.
+
+    Returns {index: (end point, unit direction)}: the direction points from
+    the end into the curve, the way the point may go.
+    """
+    import numpy as np
+    try:
+        _, pts, _ = _control_point_map(shape)
+    except GeometryError:
+        return {}
+    n = len(pts)
+    if n < 3:
+        return {}                       # a line's second point is its end
+    pts = np.asarray(pts, float)
+    if np.linalg.norm(pts[0] - pts[-1]) < 1e-7:
+        return {}                       # closed: no ends to be tangent at
+    ends = [e for o in others for e in _curve_end_tangents(o)]
+    near = max(tol(), 1e-7)
+    guides: dict = {}
+    for end, inner in ((0, 1), (n - 1, n - 2)):
+        out = pts[inner] - pts[end]
+        length = float(np.linalg.norm(out))
+        if length < 1e-12:
+            continue
+        out = out / length
+        for p, t in ends:
+            if np.linalg.norm(p - pts[end]) > near:
+                continue
+            if np.linalg.norm(np.cross(out, t)) > angle:
+                continue
+            if inner in guides:         # held by both ends: leave it free
+                del guides[inner]
+            else:
+                guides[inner] = (pts[end].copy(), out)
+            break
+    return guides
+
+
 def delete_control_points(shape, indices: list[int]):
     """What is left of a curve once the given control points (0-based) go.
 
