@@ -58,6 +58,12 @@ zoom, tilt/twist to orbit; buttons default to Fit and Perspective.
 Sensitivity and inversion live in *Settings → Mouse*; the `spacemouse`
 command shows status and a live axis readout (`Diag`).
 
+If the cap moves the view the wrong way, calibrate it: *Settings → Mouse
+→ Calibrate…* (or `spacemouse` then `Calibrate`) asks for five movements
+of the cap (push it right, pull it up, push it away, tilt it away, twist it
+clockwise), then lets you try camera or model mode on a live box before
+you save. `Reset mapping` goes back to the defaults.
+
 ## Configuration
 
 Settings live in `~/.config/serpentine3d/config.json` (edit through
