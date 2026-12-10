@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
+  second control point of a curve that runs on tangent from another curve's
+  end, such as a `BlendCrv` made with Tangent, and `Move` draws the line it
+  can travel along and keep that tangency, through the point you move from.
+  Near the line the cursor snaps onto it and shows a Tan mark; away from it
+  the point goes where you put it. Contributed by SlapBackers (#237).
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath

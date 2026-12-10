@@ -5481,7 +5481,8 @@ class Viewport(QOpenGLWidget):
         """The point of a guide line the command offered (a tangent line,
         while moving a blend's point) that the cursor is within reach of,
         nearest first. A pull, not a lock: away from the line the cursor
-        goes where it would have gone."""
+        goes where it would have gone. With grid snap on it steps along the
+        line from its base, as it does along a held direction."""
         if not self.point_guides:
             return None
         origin, direction = self.camera.ray_through(px, py, self.width(),
@@ -5498,10 +5499,13 @@ class Viewport(QOpenGLWidget):
                                       self.height())[0]
             gap = math.hypot(float(scr[0]) - px, float(scr[1]) - py)
             if gap <= radius_px and (best is None or gap < best[0]):
-                best = (gap, p)
+                best = (gap, base, unit, t)
         if best is None:
             return None
-        return tuple(float(c) for c in best[1])
+        _, base, unit, t = best
+        if self.grid_snap and self.grid_snap_step > 0:
+            t = round(t / self.grid_snap_step) * self.grid_snap_step
+        return tuple(float(c) for c in base + t * unit)
 
     def _reject_boxes(self, boxes: list, x0, y0, x1, y1, w, h) -> np.ndarray:
         """Mask over `boxes`: True where one projects clear of the rect.

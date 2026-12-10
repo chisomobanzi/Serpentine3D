@@ -210,6 +210,21 @@ def test_a_point_on_the_line_is_marked_as_a_tangent_snap(pane):
     assert vp._active_snap is None, "the mark stayed after leaving the line"
 
 
+def test_with_grid_snap_the_point_steps_along_the_line(pane):
+    # as it does along a held direction: whole grid steps from the point
+    # the move is taken from, not from the world's grid lines
+    vp, _ = pane
+    vp.grid_snap = True
+    vp.grid_snap_step = 1.0
+    vp.point_guides = (((0.3, 30.0, 0.0), (1.0, 0.0, 0.0)),)
+    vp.point_mode = True
+    x, y = _screen(vp, (12.4, 30.0, 0.0))
+    p = vp.world_point_at(x, y + 5.0)
+    assert p is not None
+    assert np.allclose(p, (12.3, 30.0, 0.0)), p
+    assert vp._active_snap is not None and vp._active_snap[1] == "tan"
+
+
 def test_the_tangent_snap_has_a_glyph_of_its_own():
     from serpentine3d.ui.viewport import _snap_marker
     at, right, up = np.zeros(3), np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
