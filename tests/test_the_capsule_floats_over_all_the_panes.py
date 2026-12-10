@@ -176,11 +176,13 @@ def test_it_stays_put_whichever_pane_you_work_in(windows):
     window = windows()
     window.command_line.run_command("4view")
     _settle(window)
-    where = window.capsule.widget.geometry()
     for pane in window.all_viewports():
+        # at the foot of them all, whichever is active; not to the pixel,
+        # since the panels beside the panes can take a few pixels more
+        # or less for another pane, and the capsule keeps to the middle
         window._set_active_viewport(pane)
         _settle(window)
-        assert window.capsule.widget.geometry() == where
+        _sits_bottom_centre(window)
     other = next(vp for vp in window.all_viewports()
                  if vp is not window.viewport)
     other.parentWidget().close()            # a pane shut with its x
