@@ -67,8 +67,9 @@ def _story_frame(image, width: int = 1080, height: int = 1920):
 
 @command("turntable", mutates=False)
 def cmd_turntable(ctx):
-    """Orbit the camera once around the work and write a video clip;
-    orbits the selection if there is one, at the pane's own elevation."""
+    """Orbit the camera once around the work and save it as a video clip.
+
+    It orbits the selection if there is one, at the pane's own elevation."""
     from ..media import encode, endcard
     from ..media.turntable import default_size, orbit_azimuths, \
         turntable_camera
@@ -120,7 +121,7 @@ def cmd_turntable(ctx):
                  f"Assemble with: {writer.assembly_hint()}")
 
 
-@command("turntableui", mutates=False)
+@command("turntableui", label="Turntable with interface", mutates=False)
 def cmd_turntable_ui(ctx):
     """Record a portrait turntable of the current shot and application UI."""
     from PySide6.QtWidgets import QApplication

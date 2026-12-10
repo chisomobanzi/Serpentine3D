@@ -187,6 +187,7 @@ def cmd_sphere(ctx):
 
 @command("cylinder", aliases=("cyl",))
 def cmd_cylinder(ctx):
+    """Cylinder from a base circle and a height."""
     base = yield PointReq("Center of base")
     cp = ctx.cplane
     # the disc lies on the plane you are drawing on and the barrel runs up
@@ -222,6 +223,7 @@ def cmd_cylinder(ctx):
 
 @command("cone")
 def cmd_cone(ctx):
+    """Cone from a base circle and the height of its tip."""
     base = yield PointReq("Center of base")
     cp = ctx.cplane
     up = tuple(float(a) for a in cp.normal)
@@ -256,6 +258,7 @@ def cmd_cone(ctx):
 
 @command("torus")
 def cmd_torus(ctx):
+    """Torus from a centre, a ring radius and a tube radius."""
     center = yield PointReq("Center of torus")
     cp = ctx.cplane
     up = tuple(float(a) for a in cp.normal)

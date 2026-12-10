@@ -80,6 +80,11 @@ class MainWindow(QMainWindow):
         self.updateAvailable.connect(self._on_update_available)
         from .utils.config import Config
         self.cfg = Config()
+        # No window saved yet: nobody has closed Serpentine3D here before.
+        # A first launch starts tools from the capsule, open, rather than
+        # the strip; anyone coming from an earlier version keeps what they
+        # had (see _build_toolbar and the capsule's mode).
+        self.first_launch = not self.cfg.get("window", "state", default="")
         self.scene = Scene()
         from .utils.units import UNITS
         default_units = self.cfg.get("default_units", default="mm")
@@ -263,6 +268,13 @@ class MainWindow(QMainWindow):
         self.selection.add_listener(self._update_status)
         self.scene.add_listener(self._refresh_space_tabs)
         self._refresh_space_tabs()
+        # The capsule reads the selection and the running command, so it
+        # comes after both; it puts itself on the active pane.
+        from .ui.capsule import Capsule
+        self.capsule = Capsule(self)
+        self._capsule_position_menu = self.capsule.fill_menu(
+            self._capsule_menu)
+        self.capsule.refresh()
         # A plane added, paused or switched off in a view starts or stops
         # it cutting a pane, which the pane's title says.
         self.scene.add_listener(self._refresh_viewport_titles,
@@ -336,6 +348,9 @@ class MainWindow(QMainWindow):
         self._active_vp = vp
         self.ctx.viewport = vp                   # commands act on this pane
         self.properties.refresh()                # and so does the panel
+        capsule = getattr(self, "capsule", None)
+        if capsule is not None:
+            capsule.refresh()                    # paper or model, it asks
 
     def _dock_viewport(self, vp, title: str, closable: bool = True,
                        name: str | None = None):
@@ -792,9 +807,21 @@ class MainWindow(QMainWindow):
         vp.popupRequested.connect(self._show_mmb_popup)
         vp.chordActivated.connect(self.run_command)
 
-    def _show_palette(self):
-        from .ui.palette import CommandPalette
-        CommandPalette.popup(self, self.command_line.run_command)
+    def _show_library(self, section=None):
+        """The Library over the window, opening on `section` or on what the
+        selection holds (see ui/library.py)."""
+        from .ui import capsule_model
+        from .ui.library import Library
+        old = getattr(self, "_library", None)
+        if old is not None:
+            old.close()
+            old.deleteLater()
+        self._library = Library(
+            self, self.command_line.run_command,
+            held=capsule_model.held_from(self.selection),
+            recent=self.command_line.recent_commands(), cfg=self.cfg,
+            section=section)
+        self._library.open_over(self)
 
     def _show_mmb_popup(self):
         from PySide6.QtGui import QCursor
@@ -840,7 +867,7 @@ class MainWindow(QMainWindow):
             if name not in recent:
                 menu.addAction(name, lambda n=name: run(n))
         menu.addSeparator()
-        menu.addAction("Command palette…", self._show_palette)
+        menu.addAction("Library…", self._show_library)
         return menu
 
     def flash_objects(self, ids):
@@ -1049,6 +1076,10 @@ class MainWindow(QMainWindow):
             pal.columnsChanged.connect(lambda _c: self._repaint_panes())
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, bar)
         self._tools_toolbar = bar
+        if self.first_launch:
+            # the capsule is where a first launch starts tools; View › Tools
+            # Toolbar brings the strip, and the saved layout keeps it then
+            bar.hide()
 
     def _build_menus(self):
         mb = self.menuBar()
@@ -1133,6 +1164,9 @@ class MainWindow(QMainWindow):
         tools_toolbar_action = self._tools_toolbar.toggleViewAction()
         tools_toolbar_action.setText("Tools Toolbar")
         m_view.addAction(tools_toolbar_action)
+        # Built before the capsule itself, which needs the command engine;
+        # the capsule puts its choices in it once it is made.
+        self._capsule_menu = m_view.addMenu("Capsule")
         m_view.addSeparator()
         # Four Viewports was two levels down and went unfound (GitHub #5
         # asked for a layout that had shipped), so it sits in View itself.
@@ -1179,8 +1213,10 @@ class MainWindow(QMainWindow):
                      lambda: self.run_command("gridsnap"), binding="gridsnap")
 
         m_tools = mb.addMenu("&Tools")
-        self._action(m_tools, "Command Palette...", "Ctrl+Shift+P",
-                     self._show_palette)
+        # still bound as "commandpalette", so a shortcut someone changed
+        # keeps working for what replaced the palette
+        self._action(m_tools, "Library...", "Ctrl+Shift+P",
+                     self._show_library)
         self._action(m_tools, "Script Editor", "Ctrl+`",
                      self._toggle_console)
         self._action(m_tools, "Settings...", "Ctrl+,", self._show_settings)

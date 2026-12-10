@@ -22,7 +22,7 @@ from serpentine3d.core.selection import SelectionManager
 from serpentine3d.ui import viewport as vp_mod
 from serpentine3d.ui.dialogs import untether
 from serpentine3d.ui.help_browser import HelpBrowser
-from serpentine3d.ui.palette import CommandPalette
+from serpentine3d.ui.library import Library
 from serpentine3d.ui.settings_dialog import SettingsDialog
 from serpentine3d.ui.welcome import WelcomeScreen
 from serpentine3d.utils.config import Config
@@ -61,7 +61,7 @@ def win(tmp_path):
     pytest.param(lambda w: SettingsDialog(w), id="settings"),
     pytest.param(lambda w: WelcomeScreen(w), id="welcome"),
     pytest.param(lambda w: HelpBrowser(w), id="help"),
-    pytest.param(lambda w: CommandPalette(w, lambda _: None), id="palette"),
+    pytest.param(lambda w: Library(w, lambda _: None), id="library"),
 ])
 def test_no_dialog_is_tethered_to_the_window_that_opened_it(build, win):
     dlg = build(win)

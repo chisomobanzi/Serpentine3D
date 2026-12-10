@@ -23,7 +23,8 @@ from ..core import geometry
 from ..utils.math_expr import eval_number_expr
 from ..utils.units import TO_MM, paper_units
 from .session_options import (command_defaults, format_number_option,
-                              parse_radial_assignment, set_sticky)
+                              parse_radial_assignment, recall_value,
+                              remember_value, set_sticky)
 
 Point = tuple[float, float, float]
 
@@ -143,6 +144,9 @@ class IntReq(Req):
 class TextReq(Req):
     prompt: str
     default: str | None = None
+    # A number that has to be typed as text (start,end or d1,d2) is kept
+    # for next time as a plain number is; a name or a note is not.
+    remember: bool = field(default=False, kw_only=True)
 
 
 @dataclass
@@ -357,6 +361,9 @@ class CommandContext:
         # command name -> option -> value it was last left on, for as long
         # as this window or Document runs (commands/session_options.py)
         self.sticky_options: dict[str, dict[str, str]] = {}
+        # (command, prompt) -> (the default offered, the answer given), so
+        # a number asked for again opens on the last one (session_options)
+        self.remembered_values: dict[tuple[str, str], tuple] = {}
         self.last_point: Point | None = None
         self._echo_fns: list = []
         self.result_ids: list[str] = []
@@ -831,6 +838,69 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     return False, "Unsupported input"
 
 
+def takes_a_number(req) -> bool:
+    """A point prompt a typed number answers, as a distance along an axis
+    or an angle or factor; Enter alone does not mean done there."""
+    return (isinstance(req, PointReq) and not req.allow_empty
+            and (req.number_from is not None or req.allow_number))
+
+
+def _axis_number(req):
+    """The number a number-taking point prompt's default stands for: 10
+    for Extrude's, rather than the point 10 along. None when there is no
+    default, or it is a point off any axis."""
+    known = getattr(req, "_as_number", None)
+    if known is not None:
+        return known
+    d = req.default
+    if d is None or isinstance(d, (int, float)):
+        return d
+    if isinstance(req.number_from, tuple):
+        base, direction = req.number_from
+        dd = sum(c * c for c in direction)
+        if dd > 1e-24:
+            return round(sum((p - b) * c for p, b, c
+                             in zip(d, base, direction)) / dd, 9)
+    return None
+
+
+def offered_number(req, ctx=None):
+    """The number a number-taking point prompt offers, in the units it
+    is typed in; None where it offers none."""
+    n = _axis_number(req) if takes_a_number(req) else None
+    if n is None or req.number_from is None or ctx is None:
+        return n
+    return n / ctx.typed_units()[1]
+
+
+def _along(req, n):
+    """The answer a number-taking point prompt takes `n` as."""
+    along = req.number_from
+    if along is None:
+        return float(n)                  # an angle or a factor, as typed
+    if callable(along):
+        try:
+            return tuple(float(c) for c in along(n))
+        except Exception:                                  # noqa: BLE001
+            return None
+    base, direction = along
+    return tuple(b + n * d for b, d in zip(base, direction))
+
+
+def _typed_number(req, text: str, ctx) -> float | None:
+    """The number typed at a number-taking point prompt, as `_along`
+    takes it back: in world units along an axis, as typed otherwise."""
+    text = text.strip()
+    if not text or "=" in text:
+        return None
+    from ..utils.units import parse_length
+    units, per = ctx.typed_units()
+    v = parse_length(text, units)
+    if v is None:
+        return None
+    return float(v) if req.number_from is None else v * per
+
+
 def format_prompt(req: Req, ctx: CommandContext | None = None) -> str:
     p = req.prompt
     # A size on paper says the units it is typed in, which the sheet's
@@ -845,7 +915,10 @@ def format_prompt(req: Req, ctx: CommandContext | None = None) -> str:
     if extras:
         p += f" ({'/'.join(extras)})"
     default = getattr(req, "default", None)
-    if default is not None:
+    number = offered_number(req, ctx)
+    if number is not None:
+        p += f" <{number:g}>"           # how far, not where that lands
+    elif default is not None:
         if paper:
             # in those units; Enter still keeps the default exactly
             p += f" <{round(default / per, 4)}>"
@@ -1036,6 +1109,8 @@ class CommandProcessor:
         self.form = form
         self._form_values = {}
         self._form_index = 0
+        for asked in form.fields:        # a popup shows them all at once
+            self._recall(asked.req)
         if not self._ask_next_field():
             values = dict(self._form_values)
             self._end_form()
@@ -1106,6 +1181,8 @@ class CommandProcessor:
                     continue
                 seen[field.name] = answers[field.name]
                 self.journal.value(answers[field.name], self.ctx)
+        for asked in form.fields:
+            self._remember(asked.req, answers[asked.name])
         self._end_form()
         self._advance(answers, journal=False)
 
@@ -1128,6 +1205,7 @@ class CommandProcessor:
             self.ctx.echo("Double-click a detail to work inside it, or "
                           "annotate the sheet with text, dim, leader or hatch.")
             return
+        self._recall(req)
         if isinstance(req, SelectReq):
             self._select_buffer = []
             self.ctx.pick_points = {}
@@ -1216,11 +1294,70 @@ class CommandProcessor:
             self.gen = None
             self._finish(success=False)
 
+    # -- remembered answers --
+    def _recall(self, req):
+        """Open `req` on the answer it was given last time it was asked
+        the same way (see session_options.recall_value): numbers, a typed
+        number at a point prompt that takes one, and text prompts that
+        say so. Never a name or a place, nor a size on paper, which the
+        sheet's annotation style keeps."""
+        if self.active is None or hasattr(req, "_offered"):
+            return
+        if isinstance(req, LengthReq) and req.paper:
+            return                       # the sheet's style says, not habit
+        number_point = takes_a_number(req)
+        if number_point:
+            offered = _axis_number(req)
+            if offered is None and req.default is not None:
+                return                   # a default point off any axis
+        elif isinstance(req, (NumberReq, IntReq)) or (
+                type(req) is TextReq and req.remember):
+            offered = req.default
+        else:
+            return
+        req._offered = offered
+        answer = recall_value(self.ctx, self.active.name, req.prompt,
+                              offered)
+        if answer is None or answer == offered:
+            return
+        minimum = getattr(req, "minimum", None)
+        if minimum is not None and answer < minimum:
+            return
+        if number_point:
+            point = _along(req, answer)
+            if point is None:
+                return
+            req.default, req._as_number = point, answer
+        else:
+            req.default = answer
+        req._recalled = True
+
+    def _remember(self, req, value, typed: bool = False):
+        """Keep the answer to a prompt `_recall` offered one for."""
+        if self.active is None or not hasattr(req, "_offered"):
+            return
+        if isinstance(req, PointReq):
+            if not typed:
+                return                   # a click: a place, not a number
+        elif isinstance(req, TextReq):
+            if not isinstance(value, str):
+                return
+        elif not isinstance(value, (int, float)) or isinstance(value, bool):
+            return
+        remember_value(self.ctx, self.active.name, req.prompt,
+                       req._offered, value)
+
+    def recalled(self) -> bool:
+        """Whether the prompt up now opens on an answer you gave before,
+        rather than the command's own default."""
+        return bool(getattr(self.request, "_recalled", False))
+
     # -- input feeding --
     def provide(self, value):
         """Feed a resolved value (from click or programmatic caller)."""
         if not self.busy or self.request is None:
             return
+        self._remember(self.request, value)
         if isinstance(self.request, PointReq):
             # Enter answers with None and an option answers with its name;
             # neither is somewhere you can snap to
@@ -1418,6 +1555,11 @@ class CommandProcessor:
             self.ctx.echo(result)
             self._notify()
             return
+        if takes_a_number(req):
+            # the number typed is what is kept, not the point it made
+            typed = _typed_number(req, text, self.ctx)
+            if typed is not None:
+                self._remember(req, typed, typed=True)
         self.provide(result)
 
     # -- selection request handling --
@@ -1572,6 +1714,11 @@ class CommandProcessor:
             return []
         return [(n, self.command_options.get(n, v[0] if v else ""))
                 for n, v in req.choices.items()]
+
+    @property
+    def picked_count(self) -> int:
+        """How many objects a selection prompt has been given so far."""
+        return len(self._select_buffer)
 
     def prompt_text(self) -> str:
         if self.request is None:

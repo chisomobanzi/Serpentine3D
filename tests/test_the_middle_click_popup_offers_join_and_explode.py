@@ -1,5 +1,5 @@
 """A middle click offers Join and Explode side by side above what the popup
-always held: up to twelve recent commands, the staples and the palette."""
+always held: up to twelve recent commands, the staples and the Library."""
 
 import pytest
 from PySide6.QtWidgets import QApplication, QToolButton, QWidgetAction
@@ -52,7 +52,7 @@ def test_join_and_explode_sit_side_by_side_above_the_recent_commands(window):
     recent = ["copy", "box", "circle", "sphere"]
     assert _entries(menu) == (
         recent + [s for s in STAPLES if s not in recent]
-        + ["Command palette…"]), "all four recent commands are retained"
+        + ["Library…"]), "all four recent commands are retained"
 
 
 def test_each_button_is_as_wide_as_what_it_shows(window):
@@ -78,7 +78,7 @@ def test_a_popup_button_runs_its_command(window, index, name):
 
 
 def test_with_no_history_the_staples_still_show(window):
-    assert _entries(window._mmb_menu()) == STAPLES + ["Command palette…"]
+    assert _entries(window._mmb_menu()) == STAPLES + ["Library…"]
 
 
 def test_recent_commands_keep_twelve_distinct_names_most_recent_first(window):
@@ -90,4 +90,4 @@ def test_recent_commands_keep_twelve_distinct_names_most_recent_first(window):
     assert window.command_line.recent_commands() == recent
     assert _entries(window._mmb_menu()) == (
         recent + [s for s in STAPLES if s not in recent]
-        + ["Command palette…"])
+        + ["Library…"])

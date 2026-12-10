@@ -6,6 +6,7 @@ from .base import NumberReq, OptionReq, PointReq, command
 
 @command("camera", aliases=("cam",), mutates=False)
 def cmd_camera(ctx):
+    """Set the view's lens, sensor, camera position or frame guides."""
     vp = ctx.viewport
     cam = vp.camera
     action = yield OptionReq(

@@ -155,6 +155,7 @@ def _delete_held_segments(ctx) -> bool:
 
 @command("delete", aliases=("del", "erase"), space="any", repeatable=False)
 def cmd_delete(ctx):
+    """Delete the selected objects, or the points, faces or segments held."""
     lv = ctx.sheet_view()
     if lv is not None:
         # what is picked on a sheet is the sheet's own, and the sheet is what
@@ -191,6 +192,8 @@ def cmd_delete(ctx):
 
 @command("join", aliases=("j",))
 def cmd_join(ctx):
+    """Join curves that meet end to end, surfaces that share edges, or
+    Sub-Ds into one cage."""
     objs = yield SelectReq("Select curves, surfaces or Sub-Ds to join",
                            kinds=("curve", "surface", "subd"), min_count=2,
                            too_few_ends=True)
@@ -456,7 +459,7 @@ def _fillet_radius(ctx) -> float:
     return radius
 
 
-@command("filletcorners")
+@command("filletcorners", label="Fillet corners")
 def cmd_filletcorners(ctx):
     """Round every corner of a polyline at once, straight and arc pieces alike."""
     from .solids_edit import _edge_size_req
@@ -478,7 +481,7 @@ def cmd_filletcorners(ctx):
     ctx.echo(f"Rounded every corner of {new.name} (r={radius:g}).")
 
 
-@command("chamfercorners")
+@command("chamfercorners", label="Chamfer corners")
 def cmd_chamfercorners(ctx):
     """Bevel every sharp corner of a polyline at once with one distance."""
     from .solids_edit import _edge_size_req
@@ -502,6 +505,7 @@ def cmd_chamfercorners(ctx):
 
 @command("explode", aliases=("x",))
 def cmd_explode(ctx):
+    """Break objects apart: curves into segments, polysurfaces into faces."""
     objs = yield SelectReq("Select objects to explode")
     made, whole = [], []
     for o in objs:
@@ -530,6 +534,7 @@ def _add_split_piece(ctx, shape, target):
 
 @command("split")
 def cmd_split(ctx):
+    """Cut an object into pieces where the cutting objects cross it."""
     targets = yield SelectReq(
         "Select curve, surface, hatch or picture to split",
         kinds=("curve", "surface", "solid", "picture", "hatch"),
@@ -660,6 +665,7 @@ def _trim_by_asking(ctx, target, pieces):
 
 @command("rebuild")
 def cmd_rebuild(ctx):
+    """Redraw curves with the number of control points and degree you set."""
     objs = yield SelectReq("Select curves to rebuild", kinds=("curve",))
     from .base import IntReq
     count = yield IntReq("Point count", default=10, minimum=2)
@@ -705,7 +711,7 @@ def _show_points(ctx, ids):
     _redraw_all(ctx)
 
 
-@command("insertknot", aliases=("insertcontrolpoint",))
+@command("insertknot", aliases=("insertcontrolpoint",), label="Insert knot")
 def cmd_insertknot(ctx):
     """Add a control point to a curve without moving the curve.
 
@@ -764,7 +770,7 @@ def cmd_insertknot(ctx):
              else "Nothing added.")
 
 
-@command("removeknot")
+@command("removeknot", label="Remove knot")
 def cmd_removeknot(ctx):
     """Take a knot out of a curve and say how far the curve moved.
 
@@ -810,7 +816,8 @@ def cmd_removeknot(ctx):
     ctx.echo(f"Removed {removed} knot(s)." if removed else "Nothing removed.")
 
 
-@command("removecontrolpoint", repeatable=False)
+@command("removecontrolpoint", label="Remove control point",
+         repeatable=False)
 def cmd_removecontrolpoint(ctx):
     """Delete the control points you are holding, as Delete does.
 
@@ -860,7 +867,7 @@ def cmd_flip(ctx):
     ctx.echo(f"Flipped {done} object(s)." if done else "Nothing flipped.")
 
 
-@command("dir")
+@command("dir", label="Show direction")
 def cmd_dir(ctx):
     """Show which way curves run and which way surfaces face.
 
@@ -894,6 +901,7 @@ def cmd_dir(ctx):
 
 @command("hide")
 def cmd_hide(ctx):
+    """Hide the selected objects until you show them again."""
     from ..core import clipping
     objs = yield SelectReq("Select objects to hide")
     in_sight = clipping.in_sight(ctx.scene)
@@ -905,7 +913,7 @@ def cmd_hide(ctx):
         ctx.echo(note)
 
 
-@command("show", aliases=("unhide",))
+@command("show", aliases=("unhide",), label="Show all")
 def cmd_show(ctx):
     """Show every hidden object. What was selected stays selected: hiding
     something to get at what was behind it, picking that, then showing the
@@ -938,7 +946,7 @@ def pick_from_hidden(ctx, ids, prompt: str):
     return picked
 
 
-@command("showselected", aliases=("unhideselected",))
+@command("showselected", aliases=("unhideselected",), label="Show selected")
 def cmd_showselected(ctx):
     """Show the hidden objects you pick and leave the rest hidden."""
     # Objects on an off layer would still be out of sight after showing.
@@ -970,10 +978,11 @@ def _set_hidden_in(ctx, detail, ids):
     ctx.scene.notify("layouts")
 
 
-@command("hideindetail")
+@command("hideindetail", label="Hide in detail")
 def cmd_hideindetail(ctx):
-    """Hide the objects you pick in the detail you are inside, and nowhere
-    else: the model and every other detail still show them."""
+    """Hide the objects you pick in the detail you are in, and nowhere else.
+
+    The model and every other detail still show them."""
     detail = _detail_here(ctx)
     if detail is None:
         return
@@ -985,7 +994,7 @@ def cmd_hideindetail(ctx):
              "brings them back.")
 
 
-@command("showindetail")
+@command("showindetail", label="Show in detail")
 def cmd_showindetail(ctx):
     """Show everything the detail you are inside has hidden. What was
     selected stays selected, as `show` leaves it."""
@@ -1000,10 +1009,12 @@ def cmd_showindetail(ctx):
     yield from ()
 
 
-@command("showselectedindetail")
+@command("showselectedindetail", label="Show selected in detail")
 def cmd_showselectedindetail(ctx):
-    """Show the objects you pick of those the detail you are inside has
-    hidden, and leave the rest hidden there."""
+    """Bring back the picked objects that the detail you are in hides.
+
+    Of those the detail you are inside has hidden, only the ones you pick
+    come back; the rest stay hidden there."""
     detail = _detail_here(ctx)
     if detail is None:
         return
@@ -1027,15 +1038,17 @@ def cmd_showselectedindetail(ctx):
              f"{len(offered) - len(back)} still hidden here.")
 
 
-@command("selall", aliases=("sa",), mutates=False)
+@command("selall", aliases=("sa",), label="Select all", mutates=False)
 def cmd_selall(ctx):
+    """Select every object that is visible and not locked."""
     ctx.selection.select_all()
     ctx.echo(f"Selected {len(ctx.selection.ids)} object(s).")
     yield from ()
 
 
-@command("selnone", aliases=("sn",), mutates=False)
+@command("selnone", aliases=("sn",), label="Select none", mutates=False)
 def cmd_selnone(ctx):
+    """Deselect everything."""
     ctx.selection.clear()
     ctx.echo("Selection cleared.")
     yield from ()
@@ -1048,6 +1061,7 @@ def cmd_selnone(ctx):
 # of the one before it.
 @command("undo", mutates=False, repeatable=False)
 def cmd_undo(ctx):
+    """Take back the last change."""
     label = ctx.history.undo()
     ctx.echo(f"Undid {label}." if label else "Nothing to undo.")
     yield from ()
@@ -1055,6 +1069,7 @@ def cmd_undo(ctx):
 
 @command("redo", mutates=False, repeatable=False)
 def cmd_redo(ctx):
+    """Put back the last change you undid."""
     label = ctx.history.redo()
     ctx.echo(f"Redid {label}." if label else "Nothing to redo.")
     yield from ()
@@ -1062,6 +1077,7 @@ def cmd_redo(ctx):
 
 @command("rename")
 def cmd_rename(ctx):
+    """Give an object a new name."""
     objs = yield SelectReq("Select object to rename", max_count=1)
     name = yield TextReq("New name", default=objs[0].name)
     ctx.scene.update(objs[0].id, name=name)
@@ -1070,6 +1086,7 @@ def cmd_rename(ctx):
 
 @command("layer")
 def cmd_layer(ctx):
+    """Add, rename, show or hide a layer, make it current or set its style."""
     action = yield OptionReq(
         "Layer action", options=["New", "Current", "Show", "Hide", "Rename",
                                  "Weight", "Linetype", "Hatch"],
@@ -1198,7 +1215,8 @@ def cmd_material(ctx):
              "'rendered' or 'raytraced'.")
 
 
-@command("recordhistory", aliases=("history",), mutates=False)
+@command("recordhistory", aliases=("history",), label="Record history",
+         mutates=False)
 def cmd_recordhistory(ctx):
     """Toggle record history: loft/extrude/revolve outputs rebuild when
     their input curves are edited."""
@@ -1226,7 +1244,7 @@ def cmd_plugins(ctx):
     yield from ()
 
 
-@command("boundingbox", aliases=("bb",))
+@command("boundingbox", aliases=("bb",), label="Bounding box")
 def cmd_boundingbox(ctx):
     """Create the world-aligned bounding box of the selection."""
     objs = yield SelectReq("Select objects for the bounding box")
@@ -1322,7 +1340,8 @@ def cmd_chamfer(ctx):
             ctx.echo(f"{exc}")
             return
 
-    t = yield TextReq("Chamfer distance (or d1,d2)", default="1")
+    t = yield TextReq("Chamfer distance (or d1,d2)", default="1",
+                      remember=True)
     d1, d2 = _parse_chamfer_distances(t, ctx.scene.units)
     if d1 is None:
         ctx.echo("Could not parse distance.")

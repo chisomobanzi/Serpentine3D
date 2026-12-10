@@ -39,28 +39,33 @@ def _turn(ctx, name: str, said: str | None = None):
         ctx.echo(said)
 
 
-@command("top", mutates=False)
+@command("top", label="Top view", mutates=False)
 def cmd_top(ctx):
+    """Look straight down on the model from above, in a parallel view."""
     _turn(ctx, "top", "Top view.")
     yield from ()
 
 
-@command("front", mutates=False)
+@command("front", label="Front view", mutates=False)
 def cmd_front(ctx):
+    """Look at the model from the front, in a parallel view."""
     _turn(ctx, "front", "Front view.")
     yield from ()
 
 
-@command("right", mutates=False)
+@command("right", label="Right view", mutates=False)
 def cmd_right(ctx):
+    """Look at the model from the right side, in a parallel view."""
     _turn(ctx, "right", "Right view.")
     yield from ()
 
 
-@command("isometric", aliases=("iso",), mutates=False)
+@command("isometric", aliases=("iso",), label="Isometric view", mutates=False)
 def cmd_isometric(ctx):
-    """Isometric, from the corner the pane was last given; a word after it
-    picks the corner (`isometric backleft`, `iso fl`) without asking."""
+    """Look at the model in an isometric view, from the last corner used.
+
+    A word after it picks the corner (`isometric backleft`, `iso fl`)
+    without asking."""
     from ..ui.camera import ISO_CORNERS, iso_corner_named
     vp = _vp(ctx)
     words = [w for w in ctx.typed_words if w]
@@ -77,20 +82,24 @@ def cmd_isometric(ctx):
     yield from ()
 
 
-@command("perspective", aliases=("persp",), mutates=False)
+@command("perspective",
+         aliases=("persp",), label="Perspective view", mutates=False)
 def cmd_persp(ctx):
+    """Look at the model in perspective, the way a camera sees it."""
     _turn(ctx, "perspective", "Perspective view.")
     yield from ()
 
 
-@command("zoomextents", aliases=("ze", "zea"), mutates=False, space="any")
+@command("zoomextents", aliases=("ze", "zea"), label="Zoom extents",
+         mutates=False, space="any")
 def cmd_zoom_extents(ctx):
+    """Zoom so that everything in the model fits the view."""
     _vp(ctx).zoom_extents()
     ctx.echo("Zoomed to extents.")
     yield from ()
 
 
-@command("undoview", mutates=False, space="any")
+@command("undoview", label="Undo view", mutates=False, space="any")
 def cmd_undoview(ctx):
     """Put the view back where it was before the last view change.
 
@@ -108,7 +117,7 @@ def cmd_undoview(ctx):
     yield from ()
 
 
-@command("redoview", mutates=False, space="any")
+@command("redoview", label="Redo view", mutates=False, space="any")
 def cmd_redoview(ctx):
     """Go forward again through the views `undoview` stepped back through."""
     vp = _vp(ctx)
@@ -121,6 +130,7 @@ def cmd_redoview(ctx):
 
 @command("wireframe", aliases=("wf",), mutates=False)
 def cmd_wireframe(ctx):
+    """Show the model as wires only, with no shaded surfaces."""
     _vp(ctx).set_display_mode("wireframe")
     ctx.echo("Wireframe display.")
     yield from ()
@@ -128,6 +138,7 @@ def cmd_wireframe(ctx):
 
 @command("shaded", aliases=("sh",), mutates=False)
 def cmd_shaded(ctx):
+    """Show surfaces and solids shaded in their colours."""
     _vp(ctx).set_display_mode("shaded")
     ctx.echo("Shaded display.")
     yield from ()
@@ -135,30 +146,35 @@ def cmd_shaded(ctx):
 
 @command("ghosted", aliases=("gh",), mutates=False)
 def cmd_ghosted(ctx):
+    """Shade surfaces see-through, so you can see what is behind them."""
     _vp(ctx).set_display_mode("ghosted")
     ctx.echo("Ghosted display.")
     yield from ()
 
 
-@command("back", mutates=False)
+@command("back", label="Back view", mutates=False)
 def cmd_back(ctx):
+    """Look at the model from the back, in a parallel view."""
     _turn(ctx, "back")
     yield from ()
 
 
-@command("left", mutates=False)
+@command("left", label="Left view", mutates=False)
 def cmd_left(ctx):
+    """Look at the model from the left side, in a parallel view."""
     _turn(ctx, "left")
     yield from ()
 
 
-@command("bottom", mutates=False)
+@command("bottom", label="Bottom view", mutates=False)
 def cmd_bottom(ctx):
+    """Look up at the model from below, in a parallel view."""
     _turn(ctx, "bottom")
     yield from ()
 
 
-@command("viewcapturetofile", aliases=("vcf", "viewcapture"), mutates=False)
+@command("viewcapturetofile", aliases=("vcf", "viewcapture"),
+         label="View capture to file", mutates=False)
 def cmd_viewcapturetofile(ctx):
     """Save the active viewport as a PNG image."""
     import os
@@ -173,7 +189,8 @@ def cmd_viewcapturetofile(ctx):
     ctx.echo(f"Saved {img.width()}x{img.height()} capture to {path}")
 
 
-@command("viewcapturetoclipboard", aliases=("vcc",), mutates=False)
+@command("viewcapturetoclipboard", aliases=("vcc",),
+         label="View capture to clipboard", mutates=False)
 def cmd_viewcapturetoclipboard(ctx):
     """Copy the active viewport image to the clipboard."""
     from PySide6.QtWidgets import QApplication
@@ -184,7 +201,7 @@ def cmd_viewcapturetoclipboard(ctx):
     yield from ()
 
 
-@command("clippingplane", aliases=("clip",))
+@command("clippingplane", aliases=("clip",), label="Clipping plane")
 def cmd_clippingplane(ctx):
     """Place a rectangular clipping plane parallel to the CPlane through
     the first corner. It cuts away the side toward the view it is drawn
@@ -262,7 +279,8 @@ def _clip_planes_from(ctx, objs):
     return planes
 
 
-@command("disableclippingplane", aliases=("dcc",), mutates=False)
+@command("disableclippingplane", aliases=("dcc",),
+         label="Disable clipping plane", mutates=False)
 def cmd_disableclippingplane(ctx):
     """Pause clipping planes (they stay in the scene, the cut stops)."""
     # min_count=0: Enter on nothing is every plane, as the prompt says,
@@ -276,7 +294,8 @@ def cmd_disableclippingplane(ctx):
     ctx.echo(f"Disabled {len(planes)} clipping plane(s).")
 
 
-@command("enableclippingplane", aliases=("ecc",), mutates=False)
+@command("enableclippingplane", aliases=("ecc",),
+         label="Enable clipping plane", mutates=False)
 def cmd_enableclippingplane(ctx):
     """Re-enable paused clipping planes."""
     # min_count=0: Enter on nothing is every plane, as the prompt says,
@@ -300,10 +319,12 @@ def _view_here(ctx):
     return view
 
 
-@command("disableclippinginview", aliases=("dcv",), mutates=False)
+@command("disableclippinginview", aliases=("dcv",),
+         label="Disable clipping in view", mutates=False)
 def cmd_disableclippinginview(ctx):
-    """Switch clipping planes off in the view you are in (the pane, or the
-    detail you are inside) and leave them cutting every other view."""
+    """Switch clipping planes off in this view, leaving the others cut.
+
+    This view is the pane you are in, or the detail you are inside."""
     view = _view_here(ctx)
     if view is None:
         return
@@ -317,7 +338,8 @@ def cmd_disableclippinginview(ctx):
              "'enableclippinginview' brings them back.")
 
 
-@command("enableclippinginview", aliases=("ecv",), mutates=False)
+@command("enableclippinginview", aliases=("ecv",),
+         label="Enable clipping in view", mutates=False)
 def cmd_enableclippinginview(ctx):
     """Switch clipping planes back on in the view you are in (the pane, or
     the detail you are inside). A paused one resumes, and so cuts its
@@ -342,7 +364,8 @@ def cmd_enableclippinginview(ctx):
                  "cut their other views again too.")
 
 
-@command("selclippingplane", mutates=False)
+@command("selclippingplane", label="Select clipping planes",
+         mutates=False)
 def cmd_selclippingplane(ctx):
     """Select every clipping plane object."""
     ids = [o.id for o in ctx.scene.all() if o.clip_plane]
@@ -351,7 +374,8 @@ def cmd_selclippingplane(ctx):
     yield from ()
 
 
-@command("spacemouse", aliases=("3dmouse",), mutates=False)
+@command("spacemouse", aliases=("3dmouse",), label="SpaceMouse",
+         mutates=False)
 def cmd_spacemouse(ctx):
     """SpaceMouse status, on/off toggle, a live axis readout for checking
     the motion mapping, and calibrating it (or resetting a calibration)."""
@@ -411,7 +435,8 @@ def cmd_zoom(ctx):
         vp.zoom_steps(3.0 if mode == "In" else -3.0)
 
 
-@command("zoomselected", aliases=("zs",), mutates=False, space="any")
+@command("zoomselected", aliases=("zs",), label="Zoom selected",
+         mutates=False, space="any")
 def cmd_zoomselected(ctx):
     """Frame the current selection in the active view."""
     vp = _vp(ctx)
@@ -420,7 +445,8 @@ def cmd_zoomselected(ctx):
     yield from ()
 
 
-@command("zoomwindow", aliases=("zw",), mutates=False, space="any")
+@command("zoomwindow", aliases=("zw",), label="Zoom window",
+         mutates=False, space="any")
 def cmd_zoomwindow(ctx):
     """Zoom into a window picked with two corner points."""
     vp = _vp(ctx)
@@ -429,11 +455,14 @@ def cmd_zoomwindow(ctx):
     vp.zoom_to_points(p1, p2)
 
 
-@command("newviewport", aliases=("newvp", "splitview"), mutates=False)
+@command("newviewport", aliases=("newvp", "splitview"),
+         label="New viewport", mutates=False)
 def cmd_newviewport(ctx):
-    """Open an extra live viewport in a dockable panel — drag its title
-    bar to rearrange or tear it off to float; a pane's own title menu picks
-    what it shows, so a paper sheet can sit beside the model."""
+    """Open an extra live viewport in a panel you can dock or float.
+
+    Drag its title bar to rearrange it or tear it off to float. A pane's
+    own title menu picks what it shows, so a paper sheet can sit beside
+    the model."""
     win = ctx.window
     if win is None:
         ctx.echo("Extra viewports need the GUI.")
@@ -455,7 +484,8 @@ def cmd_newviewport(ctx):
              "its title menu picks what it shows.")
 
 
-@command("floatviewport", aliases=("floatvp",), mutates=False)
+@command("floatviewport", aliases=("floatvp",),
+         label="Floating viewport", mutates=False)
 def cmd_floatviewport(ctx):
     """Open a floating viewport window (drag it to another monitor)."""
     win = ctx.window
@@ -467,7 +497,8 @@ def cmd_floatviewport(ctx):
     yield from ()
 
 
-@command("4view", aliases=("fourview", "quadview"), mutates=False)
+@command("4view", aliases=("fourview", "quadview"),
+         label="Four viewports", mutates=False)
 def cmd_4view(ctx):
     """Split the model area into Top / Front / Right / Perspective."""
     win = ctx.window
@@ -479,8 +510,10 @@ def cmd_4view(ctx):
     yield from ()
 
 
-@command("1view", aliases=("oneview", "singleview"), mutates=False)
+@command("1view", aliases=("oneview", "singleview"),
+         label="Single viewport", mutates=False)
 def cmd_1view(ctx):
+    """Go back to one viewport filling the whole model area."""
     win = ctx.window
     if win is None:
         ctx.echo("Viewport layouts need the GUI.")
@@ -490,7 +523,8 @@ def cmd_1view(ctx):
     yield from ()
 
 
-@command("maxviewport", aliases=("max", "maximizeviewport"), mutates=False)
+@command("maxviewport", aliases=("max", "maximizeviewport"),
+         label="Maximise viewport", mutates=False)
 def cmd_maxviewport(ctx):
     """Give the pane you are in the whole window; again puts it back."""
     win = ctx.window
@@ -534,7 +568,8 @@ def cmd_isocurves(ctx):
     ctx.echo(f"Surface isocurves {'on' if vp.shows_isocurves() else 'off'}.")
 
 
-@command("surfaceedges", aliases=("showedges",), mutates=False)
+@command("surfaceedges", aliases=("showedges",), label="Surface edges",
+         mutates=False)
 def cmd_surfaceedges(ctx):
     """Show or hide the outlines of faces. Curves and text are unaffected."""
     from .base import OptionReq
@@ -649,14 +684,16 @@ def cmd_technical(ctx):
 
 @command("grid", mutates=False)
 def cmd_grid(ctx):
+    """Show or hide the construction grid in this viewport."""
     vp = _vp(ctx)
     vp.set_grid_visible(not vp.grid_visible)
     ctx.echo(f"Grid {'on' if vp.grid_visible else 'off'}.")
     yield from ()
 
 
-@command("snap", mutates=False)
+@command("snap", label="All object snaps", mutates=False)
 def cmd_snap(ctx):
+    """Turn all object snaps on or off at once."""
     vp = _vp(ctx)
     vp.snaps.enabled = not vp.snaps.enabled
     ctx.echo(f"Object snap {'on' if vp.snaps.enabled else 'off'} "
@@ -668,10 +705,11 @@ _OSNAP_KINDS = ("End", "Point", "Mid", "Center", "Quad", "Int", "AppInt", "Perp"
                 "Near")
 
 
-@command("osnap", mutates=False)
+@command("osnap", label="Object snap", mutates=False)
 def cmd_osnap(ctx):
-    """Toggle one object-snap type (or All = the master switch) —
-    scriptable, e.g. bind a key to 'osnap mid toggle'."""
+    """Turn one kind of object snap on or off, or all of them with All.
+
+    It is scriptable: bind a key to 'osnap mid toggle', for instance."""
     kind = yield OptionReq("Snap type", options=["All", *_OSNAP_KINDS],
                            default="All")
     action = yield OptionReq("Action", options=["Toggle", "On", "Off"],
@@ -703,8 +741,9 @@ def cmd_osnap(ctx):
         win.osnap_bar.refresh()
 
 
-@command("gridsnap", mutates=False)
+@command("gridsnap", label="Grid snap", mutates=False)
 def cmd_gridsnap(ctx):
+    """Turn grid snap on or off, so picked points land on the grid."""
     vp = _vp(ctx)
     vp.grid_snap = not vp.grid_snap
     ctx.echo(f"Grid snap {'on' if vp.grid_snap else 'off'} "
@@ -712,7 +751,8 @@ def cmd_gridsnap(ctx):
     yield from ()
 
 
-@command("pointson", aliases=("po",), mutates=False)
+@command("pointson", aliases=("po",), label="Control points on",
+         mutates=False)
 def cmd_pointson(ctx):
     """Show control points of curves, surfaces and Sub-D cages (F10)."""
     from ..core import geometry as gm
@@ -737,8 +777,10 @@ def cmd_pointson(ctx):
                  "F11 or Esc to hide.")
 
 
-@command("pointsoff", aliases=("pf",), mutates=False)
+@command("pointsoff", aliases=("pf",), label="Control points off",
+         mutates=False)
 def cmd_pointsoff(ctx):
+    """Hide the control points of every curve and surface showing them."""
     vp = _vp(ctx)
     n = len(vp.cv_enabled)
     vp.cv_enabled.clear()
@@ -800,6 +842,7 @@ def cmd_units(ctx):
 
 @command("distance", aliases=("dist",), mutates=False)
 def cmd_distance(ctx):
+    """Measure the distance between two picked points."""
     p1 = yield PointReq("First point")
     p2 = yield PointReq("Second point", rubber_from=p1)
     d = sum((b - a) ** 2 for a, b in zip(p1, p2)) ** 0.5
@@ -808,6 +851,7 @@ def cmd_distance(ctx):
 
 @command("area", mutates=False)
 def cmd_area(ctx):
+    """Measure the total area of selected surfaces, solids and Sub-Ds."""
     objs = yield SelectReq("Select surfaces, solids or Sub-Ds",
                            kinds=("surface", "solid", "subd"))
     total = sum(g.surface_area(o.shape) for o in objs)
@@ -816,6 +860,7 @@ def cmd_area(ctx):
 
 @command("volume", aliases=("vol",), mutates=False)
 def cmd_volume(ctx):
+    """Measure the total volume of selected solids and closed Sub-Ds."""
     objs = yield SelectReq("Select solids or closed Sub-Ds",
                            kinds=("solid", "subd"))
     total = sum(g.volume(o.shape) for o in objs)
@@ -824,15 +869,19 @@ def cmd_volume(ctx):
 
 @command("length", aliases=("len",), mutates=False)
 def cmd_length(ctx):
+    """Measure the total length of selected curves."""
     objs = yield SelectReq("Select curves", kinds=("curve",))
     total = sum(g.curve_length(o.shape) for o in objs)
     ctx.echo(f"Length: {ctx.scene.format_length(total)}")
 
 
-@command("printcheck", aliases=("printinfo",), mutates=False)
+@command("printcheck", aliases=("printinfo",), label="Print check",
+         mutates=False)
 def cmd_printcheck(ctx):
-    """Check selected objects for 3D-print readiness: watertight, manifold,
-    degenerate facets, thin walls, overhangs and print size."""
+    """Check whether selected objects are ready to 3D print.
+
+    It reports watertight, manifold, degenerate facets, thin walls,
+    overhangs and print size."""
     objs = yield SelectReq("Select objects to check for printing",
                            kinds=("solid", "surface", "mesh", "subd"))
     if not objs:
@@ -870,6 +919,7 @@ def cmd_printcheck(ctx):
 
 @command("curvature", mutates=False)
 def cmd_curvature(ctx):
+    """Measure a curve's curvature and radius at a picked point."""
     objs = yield SelectReq("Select curve", kinds=("curve",), max_count=1)
     pt = yield PointReq("Point on curve to evaluate")
     info = g.curvature_at(objs[0].shape, pt)
@@ -878,7 +928,7 @@ def cmd_curvature(ctx):
     ctx.echo(f"Curvature: {info['curvature']:.6f}   Radius: {r_text}")
 
 
-@command("cplane", mutates=False)
+@command("cplane", label="CPlane", mutates=False)
 def cmd_cplane(ctx):
     """Reposition the construction plane (drawing plane + grid)."""
     from .base import OptionReq
@@ -904,8 +954,12 @@ def cmd_cplane(ctx):
              "grid and picking now use this plane.")
 
 
-@command("curvatureanalysis", aliases=("curvmap",), mutates=False)
+@command("curvatureanalysis", aliases=("curvmap",),
+         label="Curvature analysis", mutates=False)
 def cmd_curvature_analysis(ctx):
+    """Colour surfaces by curvature: blue concave, green flat, red convex.
+
+    Run it again to turn it off."""
     vp = _vp(ctx)
     if vp.display_mode == "curvature":
         vp.set_display_mode("shaded")
@@ -917,8 +971,10 @@ def cmd_curvature_analysis(ctx):
     yield from ()
 
 
-@command("namedview", aliases=("nv",), mutates=False)
+@command("namedview", aliases=("nv",), label="Named view",
+         mutates=False)
 def cmd_namedview(ctx):
+    """Save, restore, list or delete named camera views."""
     from .base import OptionReq, TextReq
     action = yield OptionReq("Named view",
                              options=["Save", "Restore", "List", "Delete"],
@@ -954,6 +1010,9 @@ def cmd_namedview(ctx):
 
 @command("zebra", mutates=False)
 def cmd_zebra(ctx):
+    """Show zebra stripes on surfaces to check how smoothly they join.
+
+    Run it again to turn it off."""
     vp = _vp(ctx)
     if vp.display_mode == "zebra":
         vp.set_display_mode("shaded")
@@ -967,6 +1026,7 @@ def cmd_zebra(ctx):
 
 @command("gumball", mutates=False)
 def cmd_gumball(ctx):
+    """Show or hide the gumball, the handles that move, rotate and scale."""
     gb = _vp(ctx).gumball
     gb.set_enabled(not gb.enabled)
     bar = getattr(getattr(ctx, "window", None), "osnap_bar", None)
@@ -1029,7 +1089,7 @@ _GUMBALL_ALIGNMENTS = {"CPlane": "cplane", "Object": "object",
                        "World": "world", "View": "view"}
 
 
-@command("gumballalignment", mutates=False)
+@command("gumballalignment", label="Gumball alignment", mutates=False)
 def cmd_gumballalignment(ctx):
     """Choose what the gumball's axes follow: the CPlane, the object, the world or the view."""
     gb = _vp(ctx).gumball
@@ -1041,7 +1101,8 @@ def cmd_gumballalignment(ctx):
     ctx.echo(f"Gumball aligned to the {choice if choice == 'CPlane' else choice.lower()}.")
 
 
-@command("pictureframe", aliases=("picture",), space="any")
+@command("pictureframe", aliases=("picture",), label="Picture frame",
+         space="any")
 def cmd_pictureframe(ctx):
     """Choose and place an embedded reference image for tracing."""
     from .base import OptionReq, PointReq
@@ -1141,17 +1202,19 @@ def cmd_tolerance(ctx):
     ctx.echo(f"Modelling tolerance: {ctx.scene.format_length(value)}.")
 
 
-@command("ai", aliases=("assistant",), label="AI Assistant", mutates=False)
+@command("ai", aliases=("assistant",), label="AI assistant", mutates=False)
 def cmd_ai(ctx):
-    """Open the AI assistant panel — model by describing what you want."""
+    """Open the AI assistant panel: model by describing what you want."""
     ctx.window.show_ai_panel()
     yield from ()
 
 
 @command("ortho", mutates=False)
 def cmd_ortho(ctx):
-    """Toggle ortho: picked points lock to CPlane axes from the last
-    point (hold Shift for the momentary opposite)."""
+    """Toggle ortho: picked points lock to the CPlane axes.
+
+    They lock along the axes from the last point; hold Shift for the
+    momentary opposite."""
     vp = _vp(ctx)
     vp.ortho = not vp.ortho
     if getattr(ctx, "window", None) is not None:
@@ -1164,7 +1227,7 @@ def cmd_ortho(ctx):
 
 @command("angle", mutates=False)
 def cmd_angle(ctx):
-    """Angle at a vertex point between two directions."""
+    """Measure the angle at a vertex point between two directions."""
     import math
 
     import numpy as np
@@ -1184,7 +1247,7 @@ def cmd_angle(ctx):
 
 @command("radius", mutates=False)
 def cmd_radius(ctx):
-    """Radius of curvature of a curve at a picked point."""
+    """Measure a curve's radius of curvature at a picked point."""
     curves = yield SelectReq("Select curve", kinds=("curve",), max_count=1)
     p = yield PointReq("Point on curve")
     try:

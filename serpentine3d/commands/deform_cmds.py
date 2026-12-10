@@ -20,6 +20,7 @@ def _apply(ctx, objs, fn, label):
 
 @command("twist")
 def cmd_twist(ctx):
+    """Twist objects around an axis, more the further along it."""
     objs = yield SelectReq("Select objects to twist")
     base = yield PointReq("Twist axis base")
     top = yield PointReq("Twist axis top", rubber_from=base)
@@ -35,6 +36,7 @@ def cmd_twist(ctx):
 
 @command("taper")
 def cmd_taper(ctx):
+    """Taper objects along an axis, from full size to a set scale."""
     objs = yield SelectReq("Select objects to taper")
     base = yield PointReq("Taper axis base")
     top = yield PointReq("Taper axis top", rubber_from=base)
@@ -50,6 +52,7 @@ def cmd_taper(ctx):
 
 @command("bend")
 def cmd_bend(ctx):
+    """Bend objects along a spine you draw, by a set angle."""
     objs = yield SelectReq("Select objects to bend")
     base = yield PointReq("Bend spine start")
     end = yield PointReq("Bend spine end", rubber_from=base)
@@ -63,8 +66,9 @@ def cmd_bend(ctx):
     _apply(ctx, objs, fn, f"Bent ({angle:g}°)")
 
 
-@command("flow", aliases=("flowalongcrv",))
+@command("flow", aliases=("flowalongcrv",), label="Flow along curve")
 def cmd_flow(ctx):
+    """Bend objects along a curve by mapping a base line onto it."""
     objs = yield SelectReq("Select objects to flow")
     rails = yield SelectReq("Select the target curve", kinds=("curve",),
                             max_count=1, allow_preselected=False)
@@ -79,8 +83,9 @@ def cmd_flow(ctx):
     _apply(ctx, objs, fn, "Flowed")
 
 
-@command("extend")
+@command("extend", label="Extend curve")
 def cmd_extend(ctx):
+    """Lengthen curves straight on from their start, end or both."""
     objs = yield SelectReq("Select curves to extend", kinds=("curve",))
     side = yield OptionReq("Which end", options=["End", "Start", "Both"],
                            default="End")
@@ -136,8 +141,9 @@ def cmd_extend(ctx):
                  f"{ctx.scene.format_length(length)}.")
 
 
-@command("matchcrv", aliases=("match",))
+@command("matchcrv", aliases=("match",), label="Match curve")
 def cmd_matchcrv(ctx):
+    """Change a curve's end to meet another curve, touching or tangent."""
     a = yield SelectReq("Select curve to change", kinds=("curve",),
                         max_count=1)
     b = yield SelectReq("Select curve to match", kinds=("curve",),
@@ -149,7 +155,8 @@ def cmd_matchcrv(ctx):
     ctx.echo(f"Matched {a[0].name} to {b[0].name} ({cont.lower()}).")
 
 
-@command("curvaturegraph", aliases=("combs",), mutates=False)
+@command("curvaturegraph", aliases=("combs",), mutates=False,
+         label="Curvature graph")
 def cmd_curvaturegraph(ctx):
     """Toggle curvature combs on selected curves."""
     vp = ctx.viewport
@@ -166,10 +173,12 @@ def cmd_curvaturegraph(ctx):
     ctx.echo(f"Curvature graph toggled on {changed} curve(s).")
 
 
-@command("draftanalysis", aliases=("draft",), mutates=False)
+@command("draftanalysis", aliases=("draft",), mutates=False,
+         label="Draft analysis")
 def cmd_draftanalysis(ctx):
-    """Colour faces by draft angle relative to the pull direction (+Z):
-    green = enough draft, blue = vertical-side risk, red = undercut."""
+    """Colour faces by draft angle relative to the pull direction (+Z).
+
+    Green = enough draft, blue = vertical-side risk, red = undercut."""
     vp = ctx.viewport
     if vp.display_mode == "draft":
         vp.set_display_mode("shaded")
