@@ -376,3 +376,23 @@ def test_a_bevel_wider_than_its_edges_is_held_back():
     # still a sound cage: the width was kept under half of every edge
     assert out.is_closed and _consistent(out)
     assert np.all(np.abs(out.vertices) <= 2 + 1e-9)
+
+
+def test_a_bevel_reaching_an_open_edge_leaves_the_sheet_open():
+    sheet = sb.plane((0, 0, 0), (4, 4), (4, 4))
+    P = sheet.vertices
+    # the line of edges across the middle at y = 2, border to border
+    across = _edges_where(sheet, lambda p, q: p[1] == q[1] == 2)
+    out = se.bevel_edges(sheet, across, 0.3)
+    assert _consistent(out) and not out.is_closed
+    c = out.topology.cage
+    rim = [tuple(e) for e, n in zip(c.edges.tolist(), c.edge_nfaces) if n == 1]
+    from serpentine3d.core.subd_edit import _loops
+    # still one open border all the way round, and no face over it
+    halves = []
+    for f in out.faces():
+        for a, b in zip(f, f[1:] + f[:1]):
+            if (min(a, b), max(a, b)) in rim:
+                halves.append((b, a))
+    assert len(_loops(halves)) == 1
+    assert out.n_faces == 16 + 4
