@@ -39,28 +39,28 @@ def _turn(ctx, name: str, said: str | None = None):
         ctx.echo(said)
 
 
-@command("top", mutates=False)
+@command("top", label="Top view", mutates=False)
 def cmd_top(ctx):
     """Look straight down on the model from above, in a parallel view."""
     _turn(ctx, "top", "Top view.")
     yield from ()
 
 
-@command("front", mutates=False)
+@command("front", label="Front view", mutates=False)
 def cmd_front(ctx):
     """Look at the model from the front, in a parallel view."""
     _turn(ctx, "front", "Front view.")
     yield from ()
 
 
-@command("right", mutates=False)
+@command("right", label="Right view", mutates=False)
 def cmd_right(ctx):
     """Look at the model from the right side, in a parallel view."""
     _turn(ctx, "right", "Right view.")
     yield from ()
 
 
-@command("isometric", aliases=("iso",), mutates=False)
+@command("isometric", aliases=("iso",), label="Isometric view", mutates=False)
 def cmd_isometric(ctx):
     """Look at the model in an isometric view, from the last corner used.
 
@@ -82,7 +82,8 @@ def cmd_isometric(ctx):
     yield from ()
 
 
-@command("perspective", aliases=("persp",), mutates=False)
+@command("perspective",
+         aliases=("persp",), label="Perspective view", mutates=False)
 def cmd_persp(ctx):
     """Look at the model in perspective, the way a camera sees it."""
     _turn(ctx, "perspective", "Perspective view.")
@@ -151,21 +152,21 @@ def cmd_ghosted(ctx):
     yield from ()
 
 
-@command("back", mutates=False)
+@command("back", label="Back view", mutates=False)
 def cmd_back(ctx):
     """Look at the model from the back, in a parallel view."""
     _turn(ctx, "back")
     yield from ()
 
 
-@command("left", mutates=False)
+@command("left", label="Left view", mutates=False)
 def cmd_left(ctx):
     """Look at the model from the left side, in a parallel view."""
     _turn(ctx, "left")
     yield from ()
 
 
-@command("bottom", mutates=False)
+@command("bottom", label="Bottom view", mutates=False)
 def cmd_bottom(ctx):
     """Look up at the model from below, in a parallel view."""
     _turn(ctx, "bottom")
@@ -690,7 +691,7 @@ def cmd_grid(ctx):
     yield from ()
 
 
-@command("snap", mutates=False)
+@command("snap", label="All object snaps", mutates=False)
 def cmd_snap(ctx):
     """Turn all object snaps on or off at once."""
     vp = _vp(ctx)
@@ -1201,7 +1202,7 @@ def cmd_tolerance(ctx):
     ctx.echo(f"Modelling tolerance: {ctx.scene.format_length(value)}.")
 
 
-@command("ai", aliases=("assistant",), label="AI Assistant", mutates=False)
+@command("ai", aliases=("assistant",), label="AI assistant", mutates=False)
 def cmd_ai(ctx):
     """Open the AI assistant panel: model by describing what you want."""
     ctx.window.show_ai_panel()

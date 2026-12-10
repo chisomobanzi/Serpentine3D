@@ -350,7 +350,7 @@ def cmd_crease(ctx):
     ctx.echo(f"Creased {' and '.join(said)}, {how}.")
 
 
-@command("removecrease", aliases=("uncrease",), label="Remove Sub-D crease")
+@command("removecrease", aliases=("uncrease",), label="Remove Sub-D creases")
 def cmd_removecrease(ctx):
     """Smooth held Sub-D edges, face outlines and corners again.
 
@@ -530,7 +530,7 @@ def cmd_mergefaces(ctx):
     ctx.echo(f"Merged faces on {n} Sub-D(s).")
 
 
-@command("dissolve", aliases=("removeedge",), label="Dissolve Sub-D edge")
+@command("dissolve", aliases=("removeedge",), label="Dissolve Sub-D edges")
 def cmd_dissolve(ctx):
     """Take held Sub-D edges out, merging the faces either side."""
     from ..core import subd_edit as se

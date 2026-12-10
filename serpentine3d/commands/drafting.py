@@ -340,7 +340,7 @@ def cmd_detaildelete(ctx):
 
 # ------------------------------------------------------------------- make2d
 
-@command("make2d", label="Make2D")
+@command("make2d", label="Make 2D")
 def cmd_make2d(ctx):
     """Project objects as this view sees them into flat 2D curves."""
     objs = yield SelectReq(
@@ -1466,7 +1466,7 @@ def cmd_revision(ctx):
              f"({len(lay.revisions)} row(s) in the table).")
 
 
-@command("dot", aliases=("annotationdot",), space="paper")
+@command("dot", aliases=("annotationdot",), label="Text dot", space="paper")
 def cmd_dot(ctx):
     """Model-space annotation dots: a label bubble anchored to a 3D point.
     Dots keep their size on screen and always face the camera."""

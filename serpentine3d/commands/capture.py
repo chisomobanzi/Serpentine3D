@@ -121,7 +121,7 @@ def cmd_turntable(ctx):
                  f"Assemble with: {writer.assembly_hint()}")
 
 
-@command("turntableui", label="Turntable UI", mutates=False)
+@command("turntableui", label="Turntable with interface", mutates=False)
 def cmd_turntable_ui(ctx):
     """Record a portrait turntable of the current shot and application UI."""
     from PySide6.QtWidgets import QApplication

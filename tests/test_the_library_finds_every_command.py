@@ -56,6 +56,54 @@ def test_a_tool_goes_by_its_full_name_among_all_the_others():
     assert by["closecrv"].label == "Close curve", "among everything"
 
 
+# Every tool in one list, or among a search's other finds, so a name has
+# to say what it is on its own. The typed words stay Rhino's.
+@pytest.mark.parametrize("command,label", [
+    ("top", "Top view"), ("front", "Front view"), ("right", "Right view"),
+    ("back", "Back view"), ("left", "Left view"), ("bottom", "Bottom view"),
+    ("perspective", "Perspective view"), ("isometric", "Isometric view"),
+    ("show", "Show all"),                 # beside Show selected
+    ("insert", "Insert block"),
+    ("invert", "Invert selection"),
+    ("cap", "Cap holes"),
+    ("divide", "Divide curve"),
+    ("dir", "Show direction"),
+    ("dot", "Text dot"),
+    ("block", "Make block"),
+    ("what", "Object details"),
+    ("audit", "Check geometry"),
+    ("snap", "All object snaps"),         # beside Object snap
+    ("breptomesh", "To mesh"),            # beside To NURBS and To Sub-D
+    ("meshtobrep", "Mesh to polysurface"),
+    ("dissolve", "Dissolve Sub-D edges"),
+    ("removecrease", "Remove Sub-D creases"),
+    ("make2d", "Make 2D"),                # as the capsule says it
+    ("ai", "AI assistant"),
+    ("turntableui", "Turntable with interface"),
+])
+def test_a_name_says_what_the_tool_is_on_its_own(command, label):
+    by = {e.command: e for e in lm.entries()}
+    assert by[command].label == label
+    cd, = [c for c in all_commands() if c.name == command]
+    assert cd.label == label, "the same name in messages and the assistant"
+
+
+def test_no_two_tools_share_a_name():
+    labels = [e.label.lower() for e in lm.entries()]
+    twice = sorted({x for x in labels if labels.count(x) > 1})
+    assert not twice, twice
+
+
+def test_no_description_uses_b_rep_jargon():
+    assert not [e.command for e in lm.entries()
+                if "brep" in (e.summary + e.label).lower().replace("-", "")]
+
+
+def test_fillet_edges_says_what_it_does():
+    by = {e.command: e for e in lm.entries()}
+    assert by["filletedge"].summary.startswith("Round ")
+
+
 @pytest.mark.parametrize("query,first", [
     ("loft", "loft"),
     ("bu", "booleanunion"),

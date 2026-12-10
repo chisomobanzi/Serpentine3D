@@ -143,7 +143,7 @@ def cmd_unlockall(ctx):
 
 # ---------------------------------------------------------------- blocks
 
-@command("block")
+@command("block", label="Make block")
 def cmd_block(ctx):
     """Turn a selection into a reusable block definition + one instance."""
     objs = yield SelectReq("Select objects for the block", min_count=1)
@@ -168,7 +168,7 @@ def cmd_block(ctx):
              "shape(s)). Place more copies with 'insert'.")
 
 
-@command("insert")
+@command("insert", label="Insert block")
 def cmd_insert(ctx):
     """Place a copy of a block at a point you pick."""
     defs = ctx.scene.block_defs
@@ -272,9 +272,10 @@ def cmd_pointcloud(ctx):
         ctx.echo(f"{o.name}: {thinned.count:,} points kept.")
 
 
-@command("meshtobrep", label="Mesh to B-rep")
+@command("meshtobrep", label="Mesh to polysurface")
 def cmd_meshtobrep(ctx):
-    """Convert mesh objects into exact B-rep shells (slow for big meshes)."""
+    """Sew meshes into polysurfaces, one flat face to a triangle (slow for
+    big meshes)."""
     objs = yield SelectReq("Select meshes to convert", kinds=("mesh",))
     from ..core.mesh import brep_from_mesh
     done = 0
@@ -287,9 +288,9 @@ def cmd_meshtobrep(ctx):
     ctx.echo(f"Converted {done} mesh(es) to BREP.")
 
 
-@command("breptomesh", aliases=("meshify",), label="B-rep to mesh")
+@command("breptomesh", aliases=("meshify",), label="To mesh")
 def cmd_breptomesh(ctx):
-    """Convert BREP objects into lightweight native meshes."""
+    """Turn surfaces and solids into lightweight meshes."""
     objs = yield SelectReq("Select objects to mesh",
                            kinds=("surface", "solid"))
     from ..core.mesh import mesh_from_brep
@@ -331,7 +332,7 @@ def cmd_purge(ctx):
     yield from ()
 
 
-@command("what", mutates=False)
+@command("what", label="Object details", mutates=False)
 def cmd_what(ctx):
     """Report details of the selected objects."""
     objs = yield SelectReq("Select objects to describe")
@@ -621,7 +622,7 @@ def cmd_copytolayer(ctx):
     ctx.echo(f"Copied {len(copies)} object(s) to {layer.name}.")
 
 
-@command("audit", mutates=False)
+@command("audit", label="Check geometry", mutates=False)
 def cmd_audit(ctx):
     """Check every object's geometry for validity."""
     bad = []

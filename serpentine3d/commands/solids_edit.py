@@ -87,8 +87,9 @@ def _subobject_edge_map(ctx):
 
 @command("filletedge", aliases=("fe",), label="Fillet edges")
 def cmd_filletedge(ctx, objs=None):
-    """Fillet edges. Ctrl+Shift-click edges first to fillet only those;
-    otherwise fillets every edge of the selected solids."""
+    """Round Ctrl+Shift-picked edges, or every edge of the selected solids.
+    Ctrl+Shift-click edges first to fillet only those; otherwise it
+    fillets every edge of the selected solids."""
     picked = _subobject_edge_map(ctx)
     if picked:
         held_picks = list(ctx.selection.subobjects)
@@ -236,7 +237,7 @@ def cmd_chamferedge(ctx, objs=None):
         ctx.echo(f"Chamfered {done} object(s) at {dist:g}.")
 
 
-@command("cap")
+@command("cap", label="Cap holes")
 def cmd_cap(ctx):
     """Close planar holes in surfaces, making solids where it can."""
     objs = yield SelectReq("Select open surfaces to cap",

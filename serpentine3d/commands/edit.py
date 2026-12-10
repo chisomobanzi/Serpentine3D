@@ -867,7 +867,7 @@ def cmd_flip(ctx):
     ctx.echo(f"Flipped {done} object(s)." if done else "Nothing flipped.")
 
 
-@command("dir", label="Direction")
+@command("dir", label="Show direction")
 def cmd_dir(ctx):
     """Show which way curves run and which way surfaces face.
 
@@ -913,7 +913,7 @@ def cmd_hide(ctx):
         ctx.echo(note)
 
 
-@command("show", aliases=("unhide",))
+@command("show", aliases=("unhide",), label="Show all")
 def cmd_show(ctx):
     """Show every hidden object. What was selected stays selected: hiding
     something to get at what was behind it, picking that, then showing the

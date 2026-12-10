@@ -864,7 +864,7 @@ def cmd_point(ctx):
     ctx.echo(f"Placed {count} point object(s).")
 
 
-@command("divide")
+@command("divide", label="Divide curve")
 def cmd_divide(ctx):
     """Mark points that divide curves into equal-length segments."""
     from .base import IntReq

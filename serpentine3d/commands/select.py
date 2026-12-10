@@ -154,7 +154,8 @@ def cmd_sellast(ctx):
     yield from ()
 
 
-@command("invert", aliases=("selinv",), mutates=False)
+@command("invert",
+         aliases=("selinv",), label="Invert selection", mutates=False)
 def cmd_invert(ctx):
     """Select everything that is not selected, and deselect the rest."""
     current = set(ctx.selection.ids)
