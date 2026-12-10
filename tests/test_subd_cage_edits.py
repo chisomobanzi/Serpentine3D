@@ -240,3 +240,60 @@ def test_inset_puts_a_smaller_face_inside_each_held_face():
     assert out.is_closed and _consistent(out)
     inner = out.vertices[list(out.face(top))]
     assert np.allclose(np.abs(inner[:, :2]), 1.5)
+
+
+def test_offset_gives_an_open_cage_a_wall_with_a_rim():
+    box = _box(1)
+    cup = se.delete_faces(box, _top(box))
+    solid = se.offset(cup, 0.25, solid=True)
+    assert solid.is_closed and _consistent(solid)
+    assert solid.n_faces == 5 + 5 + 4
+    assert len(solid.vertices) == 16
+    # the inner wall is inside the outer one: each inner vertex nearer the
+    # middle than the outer one it was moved from
+    outer = np.linalg.norm(cup.vertices, axis=1)
+    inner = np.linalg.norm(solid.vertices[8:], axis=1)
+    assert np.all(inner < outer - 0.1)
+    assert _signed_volume(solid) > 0
+    # not solid: just the surface moved along its normals
+    skin = se.offset(cup, 0.25, solid=False)
+    assert skin.n_faces == 5 and not skin.is_closed
+
+
+def test_joining_two_halves_welds_them_where_they_meet():
+    a = sb.box((0, -1, -1), (2, 2, 2), (1, 1, 1))
+    b = sb.box((-2, -1, -1), (2, 2, 2), (1, 1, 1))
+    on = lambda s: _faces_where(s, lambda p: np.all(np.abs(p[:, 0]) < 1e-9))
+    a = se.delete_faces(a, on(a))
+    b = se.delete_faces(b, on(b))
+    whole = se.join([a, b])
+    assert whole.is_closed and _consistent(whole)
+    assert len(whole.vertices) == 12 and whole.n_faces == 10
+    # apart, they are one cage with two pieces
+    far = se.join([a, b.translated((-5, 0, 0))])
+    assert far.n_faces == 10 and len(far.vertices) == 16
+
+
+def test_a_bridge_between_faces_on_one_side_stays_a_round_tube():
+    # two faces looking the same way, one above the other: the handle
+    # loops out and back, and its cross-section must not flatten half way
+    cyl = sb.cylinder((0, 0, 0), 3.0, 8.0, around=8, vertical=5)
+    P = cyl.vertices
+    quads = [i for i, f in enumerate(cyl.faces()) if len(f) == 4]
+    mid = {i: P[list(cyl.face(i))].mean(axis=0) for i in quads}
+    ang = {i: np.arctan2(mid[i][1], mid[i][0]) for i in quads}
+    col = sorted((i for i in quads if abs(ang[i] - np.pi / 8) < 1e-6),
+                 key=lambda i: mid[i][2])
+    a, b = col[1], col[3]
+    width = np.ptp(P[list(cyl.face(a))], axis=0).max()
+    out = se.bridge_faces(cyl, a, b, segments=6)
+    new = out.vertices[len(cyl.vertices):]
+    rings = new.reshape(-1, 4, 3)
+    for ring in rings:
+        sides = np.linalg.norm(ring - np.roll(ring, 1, axis=0), axis=1)
+        # every ring keeps roughly the size of the faces it joins
+        assert sides.min() > 0.4 * width
+    # and it loops well out, about half the gap between the faces
+    gap = np.linalg.norm(mid[b] - mid[a])
+    reach = np.max(new @ np.array([np.cos(np.pi / 8), np.sin(np.pi / 8), 0]))
+    assert reach - 3.0 > 0.35 * gap

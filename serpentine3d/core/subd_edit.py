@@ -358,8 +358,13 @@ def bridge_faces(shape: SubDShape, f1: int, f2: int, segments: int = 3,
     match = [B[(shift - i) % n] for i in range(n)]
     na, nb = _newell(PA), _newell(PB)
     ca, cb = PA.mean(axis=0), PB.mean(axis=0)
-    reach = np.linalg.norm(cb - ca) * bulge
+    # Leaving each face square to it, a Hermite curve between the two
+    # middles. Square-on tangents of twice the gap make two faces looking
+    # the same way loop out about half the gap: a handle's shape.
+    reach = 2.0 * np.linalg.norm(cb - ca) * bulge
     m0, m1 = na * reach, -nb * reach
+    offA = np.asarray([cage.points[v] for v in A]) - ca
+    offB = np.asarray([cage.points[v] for v in match]) - cb
     rings = [A]
     segments = max(1, int(segments))
     for j in range(1, segments):
@@ -368,16 +373,16 @@ def bridge_faces(shape: SubDShape, f1: int, f2: int, segments: int = 3,
         h10 = t ** 3 - 2 * t ** 2 + t
         h01 = -2 * t ** 3 + 3 * t ** 2
         h11 = t ** 3 - t ** 2
-        ring = []
         centre = h00 * ca + h10 * m0 + h01 * cb + h11 * m1
-        for i in range(n):
-            pa = cage.points[A[i]]
-            pb = cage.points[match[i]]
-            # each corner carried along the centre's path, its offset
-            # from the centre blended from one face's to the other's
-            off = (1 - t) * (pa - ca) + t * (pb - cb)
-            ring.append(cage.add_point(centre + off))
-        rings.append(ring)
+        tangent = ((6 * t ** 2 - 6 * t) * ca + (3 * t ** 2 - 4 * t + 1) * m0
+                   + (-6 * t ** 2 + 6 * t) * cb + (3 * t ** 2 - 2 * t) * m1)
+        # Each end's cross-section carried along, turned as the curve
+        # turns, and the two blended: blending them as they lie would
+        # flatten the tube wherever the ends face different ways.
+        from_a = offA @ _turning(na, tangent).T
+        from_b = offB @ _turning(-nb, tangent).T
+        off = (1 - t) * from_a + t * from_b
+        rings.append([cage.add_point(centre + o) for o in off])
     rings.append(match)
     for j in range(segments):
         lo, hi = rings[j], rings[j + 1]
@@ -387,6 +392,23 @@ def bridge_faces(shape: SubDShape, f1: int, f2: int, segments: int = 3,
     cage.faces = [f for i, f in enumerate(cage.faces)
                   if i not in (int(f1), int(f2))]
     return cage.shape()
+
+
+def _turning(a, b) -> np.ndarray:
+    """The rotation taking direction `a` to direction `b` the short way."""
+    a = np.asarray(a, float) / max(np.linalg.norm(a), 1e-300)
+    b = np.asarray(b, float) / max(np.linalg.norm(b), 1e-300)
+    v = np.cross(a, b)
+    c = float(np.dot(a, b))
+    if c < -1 + 1e-12:
+        # straight back: half a turn about anything square to a
+        axis = np.cross(a, (1.0, 0.0, 0.0))
+        if np.linalg.norm(axis) < 1e-6:
+            axis = np.cross(a, (0.0, 1.0, 0.0))
+        axis /= np.linalg.norm(axis)
+        return 2 * np.outer(axis, axis) - np.eye(3)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K + K @ K / (1 + c)
 
 
 def fill_hole(shape: SubDShape, edge: int) -> SubDShape:
@@ -494,4 +516,86 @@ def inset_faces(shape: SubDShape, faces, fraction: float = 0.2) -> SubDShape:
                           inner[i]])
         cage.faces[fi] = inner
     cage.faces.extend(rings)
+    return cage.shape()
+
+
+def vertex_normals(shape: SubDShape) -> np.ndarray:
+    """Each cage vertex's normal: its faces' normals, weighted by their
+    size, averaged."""
+    P = shape.vertices
+    n = np.zeros_like(P)
+    for f in shape.faces():
+        pts = P[list(f)]
+        fn = np.cross(pts, np.roll(pts, -1, axis=0)).sum(axis=0)
+        n[list(f)] += fn
+    length = np.linalg.norm(n, axis=1)
+    length[length < 1e-300] = 1.0
+    return n / length[:, None]
+
+
+def offset(shape: SubDShape, distance: float, solid: bool = True,
+           ) -> SubDShape:
+    """The cage moved `distance` in along its normals (out if negative).
+    Solid, the original and the moved copy are both kept, the copy turned
+    inside out, and every open edge joined to its copy by a rim: an open
+    cup's cage becomes a cup with a wall."""
+    cage = _Cage(shape)
+    n = vertex_normals(shape)
+    V = len(cage.points)
+    inner = [cage.add_point(cage.points[v] - n[v] * float(distance))
+             for v in range(V)]
+    if not solid:
+        cage.points = cage.points[V:]
+        return cage.shape()
+    outer_faces = [list(f) for f in cage.faces]
+    rims = []
+    for (a, b), users in cage.edge_faces().items():
+        if len(users) != 1:
+            continue
+        fi, k = users[0]
+        f = outer_faces[fi]
+        u, w = f[k], f[(k + 1) % len(f)]
+        rims.append([w, u, inner[u], inner[w]])
+    cage.faces = (outer_faces
+                  + [[inner[v] for v in reversed(f)] for f in outer_faces]
+                  + rims)
+    for (a, b), s in list(cage.creases.items()):
+        cage.creases[_key(inner[a], inner[b])] = s
+    return cage.shape()
+
+
+def join(shapes, tol: float | None = None) -> SubDShape:
+    """Sub-Ds as one cage, their vertices welded where they meet and their
+    faces turned to agree: two halves become one, open edges stitched."""
+    from .subd_build import _orient
+    pts, faces, creases, corners = [], [], {}, {}
+    for s in shapes:
+        base = len(pts)
+        pts.extend(np.asarray(s.vertices, float))
+        faces.extend([[base + v for v in f] for f in s.faces()])
+        for (a, b), x in s.creases.items():
+            creases[(base + a, base + b)] = x
+        for v, x in s.corners.items():
+            corners[base + v] = x
+    P = np.asarray(pts, float)
+    if tol is None:
+        span = float(np.linalg.norm(P.max(axis=0) - P.min(axis=0)))
+        tol = max(span * 1e-7, 1e-9)
+    keys = {}
+    canon = []
+    for p in P:
+        k = tuple(np.round(p / tol).astype(np.int64))
+        canon.append(keys.setdefault(k, len(keys)))
+    faces = [[canon[v] for v in f] for f in faces]
+    faces = [f for f in faces if len(set(f)) == len(f)]
+    first = {}
+    for i, c in enumerate(canon):
+        first.setdefault(c, i)
+    welded = np.asarray([P[first[c]] for c in range(len(keys))])
+    cage = _Cage(shapes[0])
+    cage.points = list(welded)
+    cage.faces = _orient(faces)
+    cage.creases = {_key(canon[a], canon[b]): x
+                    for (a, b), x in creases.items()}
+    cage.corners = {canon[v]: x for v, x in corners.items()}
     return cage.shape()

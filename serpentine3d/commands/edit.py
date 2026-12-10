@@ -191,10 +191,24 @@ def cmd_delete(ctx):
 
 @command("join", aliases=("j",))
 def cmd_join(ctx):
-    objs = yield SelectReq("Select curves or surfaces to join",
-                           kinds=("curve", "surface"), min_count=2,
+    objs = yield SelectReq("Select curves, surfaces or Sub-Ds to join",
+                           kinds=("curve", "surface", "subd"), min_count=2,
                            too_few_ends=True)
     kinds = {o.kind for o in objs}
+    if kinds == {"subd"}:
+        # one cage, welded where the pieces meet (#75)
+        from ..core import subd_edit as se
+        joined = se.join([o.shape for o in objs])
+        for o in objs[1:]:
+            ctx.scene.remove(o.id)
+        new = ctx.scene.replace_shape(objs[0].id, joined)
+        ctx.select_result([new])
+        ctx.flash([new])
+        ctx.echo(f"Joined {len(objs)} Sub-Ds into {new.name}.")
+        return
+    if "subd" in kinds:
+        ctx.echo("A Sub-D joins Sub-Ds only.")
+        return
     if kinds == {"curve"}:
         joined = g.join_curves([o.shape for o in objs])
         for o in objs[1:]:

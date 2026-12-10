@@ -686,3 +686,38 @@ def _on_edge(face, key) -> bool:
     n = len(face)
     return any(tuple(sorted((face[i], face[(i + 1) % n]))) == key
                for i in range(n))
+
+
+@command("offsetsubd", aliases=("thickensubd",), label="Offset Sub-D")
+def cmd_offsetsubd(ctx):
+    """Give a Sub-D a wall: its cage offset inward and joined back to it
+    round every open edge (Solid=No just offsets the surface)."""
+    from ..core import subd_edit as se
+    from .base import LengthReq
+    choices = {"Solid": ["Yes", "No"]}
+    objs = yield SelectReq("Select Sub-Ds to offset", kinds=("subd",),
+                           choices=choices)
+
+    def _preview(d):
+        try:
+            d = float(d)
+        except (TypeError, ValueError):
+            return None
+        if len(objs) != 1 or abs(d) < 1e-12:
+            return None
+        return se.offset(objs[0].shape, d,
+                         solid=ctx.opt("Solid", "Yes") == "Yes")
+
+    d = yield LengthReq("Offset distance (in from the surface; negative "
+                        "goes out)", choices=choices, preview_fn=_preview)
+    if abs(float(d)) < 1e-12:
+        ctx.echo("Zero distance — nothing offset.")
+        return
+    solid = ctx.opt("Solid", "Yes") == "Yes"
+    for o in objs:
+        out = se.offset(o.shape, float(d), solid=solid)
+        if solid:
+            ctx.scene.replace_shape(o.id, out)
+        else:
+            ctx.scene.add_from(out, o)
+    ctx.echo(f"Offset {len(objs)} Sub-D(s).")
