@@ -56,7 +56,7 @@ def cmd_subdbox(ctx):
                         preview_fn=_base_to, choices=choices)
     u2, v2, _w = cp.from_world(c2)
     if abs(u2 - u1) < 1e-9 or abs(v2 - v1) < 1e-9:
-        ctx.echo("Zero width — no Sub-D box created.")
+        ctx.echo("Zero width: no Sub-D box created.")
         return
 
     def _box_to(p):
@@ -70,7 +70,7 @@ def cmd_subdbox(ctx):
                         rubber_from=c2, preview_fn=_box_to, choices=choices)
     shape = _box_to(hp)
     if shape is None:
-        ctx.echo("Zero height — no Sub-D box created.")
+        ctx.echo("Zero height: no Sub-D box created.")
         return
     _made(ctx, shape, "box")
 
@@ -92,7 +92,7 @@ def cmd_subdsphere(ctx):
     rp = yield from pick_radius(ctx, center, tuple(cp.xdir), _sphere_to)
     shape = _sphere_to(rp)
     if shape is None:
-        ctx.echo("Zero radius — no Sub-D sphere created.")
+        ctx.echo("Zero radius: no Sub-D sphere created.")
         return
     _made(ctx, shape, "sphere")
 
@@ -122,7 +122,7 @@ def _barrel(ctx, what: str, build, choices: dict):
                         preview_fn=_to, choices=choices)
     shape = _to(hp)
     if shape is None:
-        ctx.echo(f"Zero radius or height — no Sub-D {what} created.")
+        ctx.echo(f"Zero radius or height: no Sub-D {what} created.")
         return
     _made(ctx, shape, what)
 
@@ -175,7 +175,7 @@ def cmd_subdtorus(ctx):
         diameter_prompt="Major diameter (click, or type a number)")
     r1 = math.dist(center, rp)
     if r1 < 1e-9:
-        ctx.echo("Zero major radius — no Sub-D torus created.")
+        ctx.echo("Zero major radius: no Sub-D torus created.")
         return
     u, v, w = cp.from_world(center)
     ring = cp.to_world(u + r1, v, w)
@@ -195,7 +195,7 @@ def cmd_subdtorus(ctx):
     shape = _torus_to(tp)
     if shape is None:
         ctx.echo("The tube's radius must be more than zero and less than the "
-                 "ring's — no Sub-D torus created.")
+                 "ring's. No Sub-D torus created.")
         return
     _made(ctx, shape, "torus")
 
@@ -220,7 +220,7 @@ def cmd_subdplane(ctx):
                         preview_fn=_plane_to, choices=choices)
     shape = _plane_to(c2)
     if shape is None:
-        ctx.echo("Zero width — no Sub-D plane created.")
+        ctx.echo("Zero width: no Sub-D plane created.")
         return
     _made(ctx, shape, "plane")
 
@@ -262,8 +262,9 @@ def _subd_in_hand(ctx) -> list:
 @command("subddisplaytoggle", aliases=("subdtoggle",),
          label="Sub-D smooth / box")
 def cmd_subddisplaytoggle(ctx):
-    """Show Sub-Ds smooth or as their cage (Tab); the selected ones, else
-    all of them."""
+    """Show Sub-Ds smooth or as their cage (Tab).
+
+    The selected ones, or every Sub-D when none is."""
     ids = _subd_in_hand(ctx) or [o.id for o in ctx.scene.all()
                                  if o.kind == "subd"]
     if not ids:
@@ -309,8 +310,9 @@ def _sharpness(text: str):
 
 @command("crease", label="Crease Sub-D edges")
 def cmd_crease(ctx):
-    """Crease held Sub-D edges, the outline of held faces, and make held
-    vertices corners; a number of steps makes the crease soft."""
+    """Make held Sub-D edges sharp, hard or for a number of steps.
+
+    Held faces crease their outline and held vertices become corners."""
     from .base import TextReq
     held = _held_subd(ctx)
     keep = list(ctx.selection.subobjects)
@@ -350,8 +352,9 @@ def cmd_crease(ctx):
 
 @command("removecrease", aliases=("uncrease",), label="Remove Sub-D crease")
 def cmd_removecrease(ctx):
-    """Smooth held Sub-D edges, faces' outlines and corners again; with
-    whole Sub-Ds selected, every crease on them."""
+    """Smooth held Sub-D edges, face outlines and corners again.
+
+    With whole Sub-Ds selected instead, every crease on them goes."""
     held = _held_subd(ctx)
     keep = list(ctx.selection.subobjects)
     if not held:
@@ -411,8 +414,10 @@ def _each(ctx, held: dict, edit) -> int:
 
 @command("extrudesubd", aliases=("subdextrude",), label="Extrude Sub-D")
 def cmd_extrudesubd(ctx):
-    """Pull held Sub-D faces out by a distance, with walls round them; held
-    open edges grow a strip. Ctrl+drag on the gumball does it by hand."""
+    """Pull held Sub-D faces out by a distance, walls and all.
+
+    Held open edges grow a strip. Ctrl+drag on the gumball does it by
+    hand."""
     from .base import LengthReq
     from ..core import subd_edit as se
     held = _need(ctx, _held_subd(ctx), ("face", "edge"), "faces or open "
@@ -451,8 +456,10 @@ def cmd_extrudesubd(ctx):
 
 @command("insertedge", label="Insert Sub-D edge loop")
 def cmd_insertedge(ctx):
-    """Cut a new edge loop round the ring of quads across each held Sub-D
-    edge, a fraction of the way along."""
+    """Cut a new edge loop across each held Sub-D edge.
+
+    The loop runs round the ring of quads the edge crosses, a fraction of
+    the way along each edge of it."""
     from ..core import subd_edit as se
     from .base import NumberReq
     held = _need(ctx, _held_subd(ctx), ("edge",), "edges to cut a loop "
@@ -501,7 +508,7 @@ def cmd_mergefaces(ctx):
 
 @command("dissolve", aliases=("removeedge",), label="Dissolve Sub-D edge")
 def cmd_dissolve(ctx):
-    """Take held Sub-D edges out, merging the faces either side of each."""
+    """Take held Sub-D edges out, merging the faces either side."""
     from ..core import subd_edit as se
     held = _need(ctx, _held_subd(ctx), ("edge",), "edges to dissolve")
     if not held:
@@ -513,8 +520,9 @@ def cmd_dissolve(ctx):
 
 @command("bridge", label="Bridge Sub-D faces")
 def cmd_bridge(ctx):
-    """Join two held Sub-D faces with a tube curving out of one and into
-    the other: a handle, an arm, a loop."""
+    """Join two held Sub-D faces with a curving tube, such as a handle.
+
+    The tube leaves each face square to it and curves between them."""
     from ..core import subd_edit as se
     from .base import IntReq
     held = _need(ctx, _held_subd(ctx), ("face",), "two faces to bridge")
@@ -547,8 +555,9 @@ def cmd_bridge(ctx):
 
 @command("fill", aliases=("fillhole",), label="Fill Sub-D hole")
 def cmd_fill(ctx):
-    """Close the holes whose rims the held open edges are on, a face each;
-    with whole Sub-Ds selected, every hole in them."""
+    """Close the hole a held open Sub-D edge is on with one face.
+
+    With whole Sub-Ds selected instead, every hole in them closes."""
     from ..core import subd_edit as se
     held = _held_subd(ctx)
     edges = _need(ctx, held, ("edge",), "rim edges of a hole") \
@@ -604,7 +613,7 @@ def cmd_reflect(ctx):
                         preview_fn=_preview)
     n = _normal(p2)
     if n is None:
-        ctx.echo("The two points are the same — nothing reflected.")
+        ctx.echo("The two points are the same: nothing reflected.")
         return
     for o in objs:
         ctx.scene.replace_shape(o.id, se.reflect(o.shape, p1, n))
@@ -623,8 +632,10 @@ def cmd_subdivide(ctx):
 
 @command("inset", label="Inset Sub-D faces")
 def cmd_inset(ctx):
-    """Put a smaller face inside each held Sub-D face, a ring of quads
-    round it: the start of a boss, a hole or a button."""
+    """Put a smaller face inside each held Sub-D face.
+
+    A ring of quads joins the two: the start of a boss, a hole or a
+    button."""
     from ..core import subd_edit as se
     from .base import NumberReq
     held = _need(ctx, _held_subd(ctx), ("face",), "faces to inset")
@@ -690,8 +701,9 @@ def _on_edge(face, key) -> bool:
 
 @command("offsetsubd", aliases=("thickensubd",), label="Offset Sub-D")
 def cmd_offsetsubd(ctx):
-    """Give a Sub-D a wall: its cage offset inward and joined back to it
-    round every open edge (Solid=No just offsets the surface)."""
+    """Give a Sub-D a wall, its open edges joined round in a rim.
+
+    Solid=No offsets the surface alone."""
     from ..core import subd_edit as se
     from .base import LengthReq
     choices = {"Solid": ["Yes", "No"]}
@@ -711,7 +723,7 @@ def cmd_offsetsubd(ctx):
     d = yield LengthReq("Offset distance (in from the surface; negative "
                         "goes out)", choices=choices, preview_fn=_preview)
     if abs(float(d)) < 1e-12:
-        ctx.echo("Zero distance — nothing offset.")
+        ctx.echo("Zero distance: nothing offset.")
         return
     solid = ctx.opt("Solid", "Yes") == "Yes"
     for o in objs:
@@ -725,8 +737,9 @@ def cmd_offsetsubd(ctx):
 
 @command("tonurbs", aliases=("subdtonurbs",), label="To NURBS")
 def cmd_tonurbs(ctx):
-    """Turn Sub-Ds into NURBS: B-spline faces sewn into a polysurface, a
-    solid when the Sub-D is closed. Exact where its cage is regular."""
+    """Turn Sub-Ds into NURBS, a solid when the Sub-D is closed.
+
+    B-spline faces sewn together, exact where the cage is regular."""
     from ..core import subd_nurbs as sn
     choices = {"DeleteInput": ["Yes", "No"]}
     objs = yield SelectReq("Select Sub-Ds to turn into NURBS",

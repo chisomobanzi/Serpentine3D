@@ -185,7 +185,8 @@ def cmd_selfilter(ctx):
     'selfiltertoggle' (F6-style) pauses/resumes without forgetting."""
     kind = yield OptionReq(
         "Selectable objects",
-        options=["Off", "Curves", "Surfaces", "Solids", "Meshes", "Points"],
+        options=["Off", "Curves", "Surfaces", "Solids", "Meshes", "SubDs",
+                 "Points"],
         default="Off")
     sel = ctx.selection
     if kind == "Off":

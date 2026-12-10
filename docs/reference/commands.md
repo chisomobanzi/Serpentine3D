@@ -97,7 +97,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `perspective` (`persp`) | Perspective |
 | `pictureframe` (`picture`) | Choose and place an embedded reference image for tracing. |
 | `pointsoff` (`pf`) | Pointsoff |
-| `pointson` (`po`) | Show control points for selected curves and surfaces (F10). |
+| `pointson` (`po`) | Show control points of curves, surfaces and Sub-D cages (F10). |
 | `printcheck` (`printinfo`) | Check selected objects for 3D-print readiness: watertight, manifold, |
 | `radius` | Radius of curvature of a curve at a picked point. |
 | `raytraced` (`raytrace`) | A live path-traced view of the model, rendered by Cycles. |
@@ -294,6 +294,32 @@ Commands that need a file open a filtered chooser by default. Append
 | `pyramid` | N-sided regular pyramid; NumSides, Inscribed/Circumscribed, or Edge. |
 | `sphere` (`sph`) | Sphere from center and radius; 2Point spans a diameter instead. |
 | `torus` | Torus |
+
+## SubD
+
+| Command | Does |
+|---|---|
+| `bridge` | Join two held Sub-D faces with a curving tube, such as a handle. |
+| `crease` | Make held Sub-D edges sharp, hard or for a number of steps. |
+| `dissolve` (`removeedge`) | Take held Sub-D edges out, merging the faces either side. |
+| `extrudesubd` (`subdextrude`) | Pull held Sub-D faces out by a distance, walls and all. |
+| `fill` (`fillhole`) | Close the hole a held open Sub-D edge is on with one face. |
+| `insertedge` | Cut a new edge loop across each held Sub-D edge. |
+| `inset` | Put a smaller face inside each held Sub-D face. |
+| `mergefaces` | Merge held Sub-D faces that touch into one polygon. |
+| `offsetsubd` (`thickensubd`) | Give a Sub-D a wall, its open edges joined round in a rim. |
+| `reflect` (`subdmirror`) | Mirror a Sub-D half across a plane and weld the halves into one. |
+| `removecrease` (`uncrease`) | Smooth held Sub-D edges, face outlines and corners again. |
+| `subdbox` | Sub-D box from a base and height; its surface rounds off inside it. |
+| `subdcone` | Sub-D cone: rings narrowing to a point. |
+| `subdcylinder` | Sub-D cylinder; Caps=No leaves it an open tube, as for a cup. |
+| `subddisplaytoggle` (`subdtoggle`) | Show Sub-Ds smooth or as their cage (Tab). |
+| `subdivide` | Make a Sub-D's cage one step finer, keeping its surface exactly. |
+| `subdplane` | Open Sub-D sheet whose corners stay where they are put. |
+| `subdsphere` | Sub-D sphere: a cube's cage fitted so its surface is the sphere. |
+| `subdtorus` | Sub-D torus fitted to its two radii. |
+| `tonurbs` (`subdtonurbs`) | Turn Sub-Ds into NURBS, a solid when the Sub-D is closed. |
+| `tosubd` (`meshtosubd`) | Turn meshes, polygon solids and NURBS surfaces into Sub-D cages. |
 
 ## Surfaces
 

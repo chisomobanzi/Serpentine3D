@@ -40,6 +40,12 @@ page maps your habits over and is honest about the gaps.
   Object, World or View. Object follows a line, a planar curve or surface,
   text, a hatch or a picture; solids and selections of several objects use
   the CPlane. View follows the current viewport's view plane.
+- **Sub-D**, Rhino's way: `SubDBox`, `SubDSphere` and the other
+  primitives, `ToSubD` from a mesh or a polygon solid, ++ctrl+shift++-click
+  a face, edge or vertex for the gumball (++ctrl++-drag extrudes), ++tab++
+  for smooth or box display, `Crease`, `InsertEdge`, `Bridge`, `Reflect`,
+  `OffsetSubD` and `ToNURBS`. A Sub-D in a `.3dm` comes in as one. See
+  [Model with Sub-D](howto/subd.md).
 - **Layers**, display modes (`wireframe` / `shaded` / `ghosted` / `rendered`
   / `technical`), and **linetypes** per layer or object.
 - **Surface isocurves and edges are yours to switch off**, as they are in
@@ -112,7 +118,6 @@ Notably absent today:
 
 - **Grasshopper** / visual programming (and full history-based parametrics —
   `recordhistory` covers loft/extrude/revolve only).
-- **SubD** modelling.
 - A production **render engine** (`rendered` is a lit preview, not a raytracer)
   and Rhino's materials/lighting depth.
 - The long tail of specialist commands, and the third-party plugin ecosystem.

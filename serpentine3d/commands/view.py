@@ -707,8 +707,7 @@ def cmd_gridsnap(ctx):
 
 @command("pointson", aliases=("po",), mutates=False)
 def cmd_pointson(ctx):
-    """Show control points for selected curves, surfaces and Sub-D cages
-    (F10)."""
+    """Show control points of curves, surfaces and Sub-D cages (F10)."""
     from ..core import geometry as gm
     objs = yield SelectReq("Select curves, surfaces or Sub-Ds to show "
                            "control points",
