@@ -243,11 +243,48 @@ class SettingsDialog(QDialog):
                                             default=False)))
             cb.toggled.connect(self._mouse_changed)
             layout.addWidget(cb)
+        row = QHBoxLayout()
+        self.sm_calibrate_button = QPushButton("Calibrate…")
+        self.sm_calibrate_button.setToolTip(
+            "Show it which way each movement should move the view")
+        self.sm_calibrate_button.clicked.connect(self._calibrate_spacemouse)
+        row.addWidget(self.sm_calibrate_button)
+        self.sm_reset_button = QPushButton("Reset mapping")
+        self.sm_reset_button.setToolTip("Forget a calibration")
+        self.sm_reset_button.clicked.connect(self._reset_spacemouse)
+        row.addWidget(self.sm_reset_button)
+        row.addStretch(1)
+        layout.addLayout(row)
         sm = getattr(self.window, "spacemouse", None)
         layout.addWidget(QLabel(f"Status: {sm.status() if sm else 'n/a'}"))
 
         layout.addStretch(1)
         return w
+
+    def _calibrate_spacemouse(self):
+        sm = getattr(self.window, "spacemouse", None)
+        if sm is None:
+            return
+        # over this dialog: it is modal, and would block one over the window
+        self.sm_calibration = sm.open_calibration(parent=self)
+        self.sm_calibration.saved.connect(self._spacemouse_calibrated)
+
+    def _spacemouse_calibrated(self):
+        # the calibration turned the inverts off; show that, or the next
+        # change on this page would write the old ticks back over it
+        for cb, key in ((self.cb_sm_pan, "invert_pan"),
+                        (self.cb_sm_zoom, "invert_zoom"),
+                        (self.cb_sm_orbit, "invert_orbit")):
+            cb.blockSignals(True)
+            cb.setChecked(bool(self.cfg.get("spacemouse", key, default=False)))
+            cb.blockSignals(False)
+
+    def _reset_spacemouse(self):
+        sm = getattr(self.window, "spacemouse", None)
+        if sm is not None:
+            sm.reset_mapping()
+        else:
+            self.cfg.set("spacemouse", "axis_map", None)
 
     def _mouse_changed(self, *_):
         self.cfg.set("mouse", "orbit_button",

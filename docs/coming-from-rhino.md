@@ -17,7 +17,7 @@ page maps your habits over and is honest about the gaps.
   expect, and you can import your own (below).
 - **Command options.** The words in a prompt's parentheses are choices, as
   in Rhino: `arc` offers *Center* and *StartEnd*, `circle` offers *2Point*,
-  *3Point* and *Diameter*, `rectangle` *Center* and *3Point*, `polygon`
+  *3Point* and *Diameter*, `rectangle` *Center*, *3Point* and *Rounded*, `polygon`
   *NumSides*, *Mode*, *Edge* and *Star*, `line` *BothSides*, `box`
   *Center*, `sphere` *2Point*, `pyramid` *NumSides*, *Mode* and *Edge*, `offset` *BothSides* and *Cap*, and the
   transforms (`rotate`, `rotate3d`, `scale`, `scale1d`, `scale2d`,
@@ -40,6 +40,13 @@ page maps your habits over and is honest about the gaps.
   Object, World or View. Object follows a line, a planar curve or surface,
   text, a hatch or a picture; solids and selections of several objects use
   the CPlane. View follows the current viewport's view plane.
+- **Sub-D**, Rhino's way: `SubDBox`, `SubDSphere` and the other
+  primitives, `ToSubD` from a mesh or a polygon solid, ++ctrl+shift++-click
+  a face, edge or vertex for the gumball (++ctrl++-drag extrudes), ++tab++
+  for smooth or box display, `Crease`, `InsertEdge`, `Bridge`, `Reflect`,
+  `OffsetSubD` and `ToNURBS`. A Sub-D in a `.3dm` comes in as one and goes
+  back out as one. See
+  [Model with Sub-D](howto/subd.md).
 - **Layers**, display modes (`wireframe` / `shaded` / `ghosted` / `rendered`
   / `technical`), and **linetypes** per layer or object.
 - **Surface isocurves and edges are yours to switch off**, as they are in
@@ -112,7 +119,6 @@ Notably absent today:
 
 - **Grasshopper** / visual programming (and full history-based parametrics —
   `recordhistory` covers loft/extrude/revolve only).
-- **SubD** modelling.
 - A production **render engine** (`rendered` is a lit preview, not a raytracer)
   and Rhino's materials/lighting depth.
 - The long tail of specialist commands, and the third-party plugin ecosystem.

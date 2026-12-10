@@ -3159,6 +3159,15 @@ class PropertiesPanel(QWidget):
                 return cloud_measures(obj, fmt)
             if obj.kind == "hatch":
                 return f"Area: {g.surface_area(obj.shape):.3f} {u}²"
+            if obj.kind == "subd":
+                s = obj.shape
+                head = f"Cage: {s.n_faces} faces"
+                if s.creases:
+                    head += f", {len(s.creases)} creased edges"
+                lines = [head, f"Area: {g.surface_area(s):.3f} {u}²"]
+                if s.is_closed:
+                    lines.append(f"Volume: {g.volume(s):.3f} {u}³")
+                return "\n".join(lines)
         except Exception:
             pass
         return "—"

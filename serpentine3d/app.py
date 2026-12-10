@@ -1063,7 +1063,12 @@ class MainWindow(QMainWindow):
         # One widget rather than thirty-two actions: a toolbar hides the
         # actions it has no room for behind a chevron, where the palette
         # sizes the tools to the height it has and keeps them all in sight.
-        bar.addWidget(tool_strip(groups, self.run_command, bar))
+        cols = int(self.cfg.get("window", "toolbar_columns", default=1) or 1)
+        strip = tool_strip(groups, self.run_command, bar, columns=cols)
+        bar.addWidget(strip)
+        pal = strip.widget()
+        if pal is not None:
+            pal.columnsChanged.connect(lambda _c: self._repaint_panes())
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, bar)
         self._tools_toolbar = bar
 
@@ -1345,6 +1350,12 @@ class MainWindow(QMainWindow):
         the lock belongs to that one rather than to all of them.
         """
         vp = self.active_viewport
+        # With no point being picked, Tab is Rhino's other Tab: a Sub-D in
+        # hand shows smooth or as its cage.
+        if not vp.point_mode and not self.processor.busy \
+                and vp.subd_in_hand():
+            self.run_command("subddisplaytoggle")
+            return
         if vp.toggle_direction_lock():
             self.command_line.echo("Direction locked (Tab to release)")
         else:
@@ -1461,6 +1472,7 @@ class MainWindow(QMainWindow):
                 vp.set_point_mode(True)
                 vp.snap_base = base
                 vp.point_axis = req.axis_lock
+                vp.point_guides = req.guides
                 # a prompt that drags out sides is a frame, which ortho
                 # squares rather than flattening onto an axis
                 vp.point_frame = req.rubber_sides is not None
@@ -1477,6 +1489,7 @@ class MainWindow(QMainWindow):
                 vp.set_point_mode(False)
                 vp.snap_base = None
                 vp.point_axis = None
+                vp.point_guides = None
                 vp.point_frame = False
                 vp.pending_points = []
                 vp.picked_points = []
@@ -2588,6 +2601,10 @@ class MainWindow(QMainWindow):
 
     def _remember_window(self):
         self.command_workspace.save_settings()
+        from .ui.tool_palette import ToolPalette
+        pal = self._tools_toolbar.findChild(ToolPalette)
+        if pal is not None:
+            self.cfg.set("window", "toolbar_columns", pal.columns())
         self.cfg.set("window", "geometry",
                      bytes(self.saveGeometry().toBase64()).decode())
         self.cfg.set("window", "state",

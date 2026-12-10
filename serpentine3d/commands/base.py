@@ -54,6 +54,9 @@ class PointReq(Req):
     choices: dict | None = None
     preview_fn: object = None             # value/point -> ghost shape
     axis_lock: tuple | None = None        # (base, dir): pick along this axis
+    guides: tuple | None = None           # ((base, dir), ...): lines drawn
+                                          # while picking that the cursor
+                                          # snaps onto near them, and can leave
     number_from: object = None            # (base, dir) or point-fn: '10' ->
                                           # base+10*dir / number_from(10.0)
     number_any_way: bool = False          # that number is a distance from
@@ -412,12 +415,21 @@ class CommandContext:
             obj = self.scene.get(obj_id)
             if obj is None:
                 continue
+            if obj.kind == "subd":
+                # a Sub-D's parts are its cage's: one bucket of (kind,
+                # index) pairs, since a face of a cage moves its vertices
+                # where a face of a solid is rebuilt (#75)
+                parts.setdefault("subd", {}).setdefault(obj_id, []).append(
+                    (kind, int(index)))
+                continue
             if kind == "cv":
                 bucket = "cv"
             elif kind == "face":
                 bucket = "face"
             elif kind == "edge":
                 bucket = "segment" if obj.kind == "curve" else "edge"
+            elif kind == "vertex":
+                bucket = "vertex"             # a Sub-D cage's
             else:
                 continue
             parts.setdefault(bucket, {}).setdefault(obj_id, []).append(

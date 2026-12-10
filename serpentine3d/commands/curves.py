@@ -432,7 +432,47 @@ def cmd_ellipse(ctx):
              f"{ctx.as_typed(math.dist(center, tp)):g}).")
 
 
-def _rect_from_center(ctx):
+def _finish_rectangle(ctx, shape, anchor, axis_dir, rounded: bool):
+    """Commit a sharp rectangle, or prompt for a corner radius with live preview."""
+    if not rounded:
+        obj = ctx.add(shape)
+        ctx.echo(f"Created {obj.name}.")
+        return
+
+    import math
+
+    def _round_to(p):
+        r = math.dist(anchor, p)
+        if r < 1e-9:
+            return shape
+        try:
+            return g.fillet_corners(shape, r)
+        except g.GeometryError:
+            return None
+
+    rp = yield PointReq(
+        "Corner radius (click, or type a number)",
+        number_from=(anchor, axis_dir),
+        number_any_way=True,
+        radial=True,
+        rubber_from=anchor,
+        preview_fn=_round_to,
+    )
+    r = math.dist(anchor, rp)
+    if r < 1e-9:
+        obj = ctx.add(shape)
+        ctx.echo(f"Created {obj.name}.")
+        return
+    try:
+        final = g.fillet_corners(shape, r)
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc} — no rectangle created.")
+        return
+    obj = ctx.add(final)
+    ctx.echo(f"Created {obj.name} (r={ctx.as_typed(r):g}).")
+
+
+def _rect_from_center(ctx, rounded: bool = False):
     """Center then a corner — or a length and a width, both spread evenly."""
     cpt = yield PointReq("Center of rectangle")
     cp = ctx.cplane          # after the pick: it may have entered a detail
@@ -475,11 +515,11 @@ def _rect_from_center(ctx):
     if shape is None:
         ctx.echo("Zero width — no rectangle created.")
         return
-    obj = ctx.add(shape)
-    ctx.echo(f"Created {obj.name}.")
+    yield from _finish_rectangle(
+        ctx, shape, cpt, tuple(float(a) for a in cp.xdir), rounded)
 
 
-def _rect_from_edge(ctx):
+def _rect_from_edge(ctx, rounded: bool = False):
     """One whole side then a width, so the rectangle can lean.
 
     The corner-to-corner rectangle stands square to the plane's axes; this
@@ -519,21 +559,22 @@ def _rect_from_edge(ctx):
     if shape is None:
         ctx.echo("Zero width — no rectangle created.")
         return
-    obj = ctx.add(shape)
-    ctx.echo(f"Created {obj.name}.")
+    yield from _finish_rectangle(
+        ctx, shape, a, tuple(float(x) for x in cp.xdir), rounded)
 
 
 @command("rectangle", aliases=("rect", "rec"), space="any")
 def cmd_rectangle(ctx):
-    """Rectangle corner to corner; or Center out, or 3Point to lean it."""
-    c1 = yield PointReq("First corner",
-                        extra_options=("Center", "3Point"))
+    """Rectangle corner to corner; or Center out, 3Point to lean it, and Rounded for filleted corners."""
+    c1 = yield PointReq("First corner", extra_options=("Center", "3Point"),
+                        choices={"Rounded": ["No", "Yes"]})
+    rounded = ctx.opt("Rounded", "No") == "Yes"
 
     if c1 == "Center":
-        yield from _rect_from_center(ctx)
+        yield from _rect_from_center(ctx, rounded=rounded)
         return
     if c1 == "3Point":
-        yield from _rect_from_edge(ctx)
+        yield from _rect_from_edge(ctx, rounded=rounded)
         return
     cp = ctx.cplane
 
@@ -579,7 +620,7 @@ def cmd_rectangle(ctx):
         _u, wv, _w = cp.from_world(wp)
         c2 = cp.to_world(far_u, wv, w1)
     if cp.is_world_xy():
-        obj = ctx.add(g.make_rectangle(c1, c2))
+        shape = g.make_rectangle(c1, c2)
     else:
         u1, v1, _ = cp.from_world(c1)
         u2, v2, _ = cp.from_world(c2)
@@ -588,8 +629,9 @@ def cmd_rectangle(ctx):
             raise GeometryError("Degenerate rectangle")
         pts = [cp.to_world(u1, v1), cp.to_world(u2, v1),
                cp.to_world(u2, v2), cp.to_world(u1, v2)]
-        obj = ctx.add(g.make_polyline(pts, closed=True))
-    ctx.echo(f"Created {obj.name}.")
+        shape = g.make_polyline(pts, closed=True)
+    yield from _finish_rectangle(
+        ctx, shape, c1, tuple(float(a) for a in cp.xdir), rounded)
 
 
 def _sync_polygon_state(ctx, state: dict, include_mode: bool = False):

@@ -4,6 +4,33 @@
 
 ### Added
 
+- **Sub-D modelling** (#75): smooth, organic shapes made by pushing a
+  polygon cage around, as in Rhino. A Sub-D draws as its smooth
+  Catmull-Clark surface with its cage edges traced on it, and Tab shows it
+  as its cage instead. Make one with `SubDBox`, `SubDSphere`,
+  `SubDCylinder`, `SubDCone`, `SubDTorus` or `SubDPlane`, or turn a mesh, a
+  solid made of polygons or a NURBS surface into one with `ToSubD`.
+  Ctrl+Shift-click a face, edge or vertex and the gumball moves, turns and
+  scales the cage under it, as do `Move`, `Rotate` and `Scale`; Ctrl+drag
+  extrudes a face. `MultiPipe` wraps curves in smooth tubes, joined into one Sub-D
+  where the curves meet. `Crease` makes edges
+  hard or, given a number, softly sharp, and `RemoveCrease` smooths them
+  again. To model with it there are `ExtrudeSubD`, `InsertEdge` (an edge
+  loop), `Bevel` (edges into strips, for tighter corners), `Bridge` (a
+  tube from one face to another: a cup's handle),
+  `Inset`, `MergeFaces`, `Dissolve`, `Fill`, `Reflect` (a half mirrored
+  and welded), `OffsetSubD` (a wall with a rim), `Subdivide` and `Join`,
+  and Delete takes out held faces. `ToNURBS` turns a Sub-D into sewn NURBS
+  faces, a solid when it is closed: exact wherever the cage is a regular
+  grid, and within about a ten-thousandth of its size near the others.
+  STEP export, Make2D, the Technical display and sheet details use that
+  NURBS form. A Sub-D in a .3dm comes in as a Sub-D, creases and all, and
+  goes back out as one (as a mesh in a Rhino 5 or 6 file, which have no
+  Sub-D). Its surface is Rhino's own: smooth edges ending at a crease, a
+  dart or a corner are weighted by the angle of their sector as Rhino
+  weights them, and Rhino's limit points and ours agree. Drawings with a Sub-D are saved as .serp
+  version 11, which needs this release to open.
+
 - **The capsule**, one floating control over the viewport you are working
   in. With nothing selected it offers the shapes you make most, with + for
   the rest. Select something and it names what you hold ("2 curves") and
@@ -39,20 +66,83 @@
   them: "round corner" finds Fillet. The footer says what to type next
   time. Every command now has a description and a readable name, which
   tooltips and messages use too ("Bring to front cancelled.").
+
+- **A SpaceMouse can be calibrated.** If the cap moves the view the wrong
+  way, *Settings → Mouse → Calibrate…* (or `spacemouse` then `Calibrate`)
+  asks for five plain movements of the cap, each drawn as the puck on its
+  base between you and the screen: push it right, pull it up, push it away,
+  tilt it away, twist it clockwise. That teaches it what your puck sends.
+  Then it asks the one real question, whether the cap flies the camera or
+  holds the model, with a box that moves live as you move the cap so you
+  can feel the answer (and turn pan, zoom or orbit round) before saving. A
+  puck that reports its axes differently from the one the defaults were
+  tuned on gets the view it expects. Saving turns off the Invert switches,
+  since the choice already decides every direction; `Reset mapping` goes
+  back to the defaults, which are unchanged.
+
+- **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
+  second control point of a curve that runs on tangent from another curve's
+  end, such as a `BlendCrv` made with Tangent, and `Move` draws the line it
+  can travel along and keep that tangency, through the point you move from.
+  Near the line the cursor snaps onto it and shows a Tan mark; away from it
+  the point goes where you put it. Contributed by SlapBackers (#237).
+
+### Changed
+
+- **Raytraced mode ends on a clean image once the view settles.** While
+  you orbit, drag or edit, the pane shows the same quick, grainy frames as
+  before. Once the view and the model hold still, the render stops after
+  128 samples (32 on the processor) and denoises that last frame, so the
+  grain clears in one step. On a gold ring with a diamond, on an RTX 5070
+  Laptop GPU, the clean image comes about two seconds after you let go;
+  before, the image stayed grainy as it went on refining for 12 seconds.
+  Moving again goes straight back to the quick frames, and once the image
+  is done the graphics card rests. `SERP3D_CYCLES_DENOISE` sets another
+  number of samples to stop at, or `off` keeps the raw image as before.
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+- **Raytraced mode renders cleaner, and a sun in the sky casts its
+  shadows.** The Cycles renderer moves to serpcycles 0.2.1, which samples
+  the sky by where its light is, instead of finding a bright softbox or the
+  sun only by chance. On the studio sky the image carries about a seventh of
+  the noise for the same samples, each sample taking about a fifth longer;
+  under an outdoor sky the sun now lights the model and casts shadows rather
+  than scattering bright specks. Where 0.2.0 is installed, picking Raytraced
+  offers the new download once (92 MB on Linux, 84 MB on Windows) and
+  replaces it.
+
+### Fixed
+
+- **A graphics driver without depth clamp draws** (#224). On a phone with a
+  Mali GPU in Tiny Computer, Serpentine3D opened only with the OpenGL
+  version forced up (`MESA_GL_VERSION_OVERRIDE`), and then every viewport
+  stayed black: the driver claimed an OpenGL it does not wholly have and
+  refused depth clamp, which every frame used. The viewports now check for
+  it and draw without it. On such a driver a Top or Front view can lose the
+  grid when the model sits far above or in front of it.
+
+## 0.14.1 (2026-12-06)
+
+### Added
+
 - **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
   LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
   curves, leaving out text and block instances. A curve made of several
   pieces, such as an offset to both sides, is closed only when every piece
   is. `SelColor` selects everything the same colour as the objects you pick,
   whether that colour is their own or their layer's.
-
-### Changed
-
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
+- **Rounded rectangles**, as in Rhino (#216, thanks LCmaster): `Rectangle`
+  has a `Rounded` option, corner to corner, from the center or with 3Point.
+  After the rectangle it asks for the corner radius and shows the result as
+  you move; a radius of 0 keeps the corners sharp. The option stays on for
+  the next rectangle until you turn it off.
+- **The Tools toolbar can be dragged wider**, into two to six columns
+  (#189, thanks LCmaster). Drag its right edge and it snaps to whole
+  columns, each group's tools running left to right. One column stays
+  the default, and the width you choose is kept for the next session.
 
 ### Fixed
 

@@ -376,15 +376,16 @@ def cmd_selclippingplane(ctx):
 @command("spacemouse", aliases=("3dmouse",), label="SpaceMouse",
          mutates=False)
 def cmd_spacemouse(ctx):
-    """SpaceMouse status, on/off toggle, and a live axis readout for
-    checking the motion mapping."""
+    """SpaceMouse status, on/off toggle, a live axis readout for checking
+    the motion mapping, and calibrating it (or resetting a calibration)."""
     win = ctx.window
     if win is None or not hasattr(win, "spacemouse"):
         ctx.echo("SpaceMouse support needs the GUI.")
         return
         yield  # pragma: no cover
     action = yield OptionReq("SpaceMouse",
-                             options=["Status", "Toggle", "Diag"],
+                             options=["Status", "Toggle", "Diag",
+                                      "Calibrate", "Reset"],
                              default="Status")
     sm = win.spacemouse
     cfg = win.cfg
@@ -393,6 +394,12 @@ def cmd_spacemouse(ctx):
         cfg.set("spacemouse", "enabled", new)
         ctx.echo(f"SpaceMouse {'enabled' if new else 'disabled'} "
                  f"({sm.status()}).")
+    elif action == "Calibrate":
+        sm.open_calibration()
+        ctx.echo("SpaceMouse calibration: follow the steps in its window.")
+    elif action == "Reset":
+        sm.reset_mapping()
+        ctx.echo("SpaceMouse mapping is back to the defaults.")
     elif action == "Diag":
         import time
         sm.diag_until = time.time() + 10
@@ -746,10 +753,11 @@ def cmd_gridsnap(ctx):
 @command("pointson", aliases=("po",), label="Control points on",
          mutates=False)
 def cmd_pointson(ctx):
-    """Show control points for selected curves and surfaces (F10)."""
+    """Show control points of curves, surfaces and Sub-D cages (F10)."""
     from ..core import geometry as gm
-    objs = yield SelectReq("Select curves or surfaces to show control points",
-                           kinds=("curve", "surface"))
+    objs = yield SelectReq("Select curves, surfaces or Sub-Ds to show "
+                           "control points",
+                           kinds=("curve", "surface", "subd"))
     vp = _vp(ctx)
     shown = 0
     for o in objs:
@@ -842,17 +850,18 @@ def cmd_distance(ctx):
 
 @command("area", mutates=False)
 def cmd_area(ctx):
-    """Measure the total area of selected surfaces and solids."""
-    objs = yield SelectReq("Select surfaces or solids",
-                           kinds=("surface", "solid"))
+    """Measure the total area of selected surfaces, solids and Sub-Ds."""
+    objs = yield SelectReq("Select surfaces, solids or Sub-Ds",
+                           kinds=("surface", "solid", "subd"))
     total = sum(g.surface_area(o.shape) for o in objs)
     ctx.echo(f"Area: {total:.4f} {ctx.scene.units}²")
 
 
 @command("volume", aliases=("vol",), mutates=False)
 def cmd_volume(ctx):
-    """Measure the total volume of selected solids."""
-    objs = yield SelectReq("Select solids", kinds=("solid",))
+    """Measure the total volume of selected solids and closed Sub-Ds."""
+    objs = yield SelectReq("Select solids or closed Sub-Ds",
+                           kinds=("solid", "subd"))
     total = sum(g.volume(o.shape) for o in objs)
     ctx.echo(f"Volume: {total:.4f} {ctx.scene.units}³")
 
@@ -873,7 +882,7 @@ def cmd_printcheck(ctx):
     It reports watertight, manifold, degenerate facets, thin walls,
     overhangs and print size."""
     objs = yield SelectReq("Select objects to check for printing",
-                           kinds=("solid", "surface", "mesh"))
+                           kinds=("solid", "surface", "mesh", "subd"))
     if not objs:
         ctx.echo("Nothing selected.")
         return
