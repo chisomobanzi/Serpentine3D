@@ -1,11 +1,27 @@
 [project]
 name = "serpentine3d"
 version = "0.15.0"
-description = "Open-source NURBS surface modeller for Linux with MCP integration"
+description = "Open-source NURBS modeller and drafting tool for Linux, Windows and macOS, with an AI assistant and an MCP server"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Chisomo Banzi" }]
+keywords = ["cad", "nurbs", "3d-modelling", "surface-modelling", "drafting", "opencascade", "3dm", "mcp"]
+classifiers = [
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering",
+]
 requires-python = ">=3.10"
 dependencies = [
     # OCP 8 removed compatibility names used throughout the modelling kernel.
@@ -35,7 +51,12 @@ dev = ["pytest>=8.0", "pytest-xdist>=3.5"]
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 
 [project.urls]
-Homepage = "https://github.com/chisomobanzi/Serpentine3D"
+Homepage = "https://chisomobanzi.github.io/Serpentine3D/"
+Documentation = "https://chisomobanzi.github.io/Serpentine3D/docs/"
+Source = "https://github.com/chisomobanzi/Serpentine3D"
+Changelog = "https://github.com/chisomobanzi/Serpentine3D/blob/main/CHANGELOG.md"
+Issues = "https://github.com/chisomobanzi/Serpentine3D/issues"
+Funding = "https://ko-fi.com/chisomobanzi"
 
 [project.scripts]
 serp3d = "serpentine3d.launcher:main"

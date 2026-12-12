@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **More ways to install.** On Windows, `winget install
+  ChisomoBanzi.Serpentine3D` installs the same build as the download (the
+  winget package follows each release, sometimes a day or two behind). And
+  each release is now published to PyPI too, so `pipx install serpentine3d`
+  installs the app and its `serp3d-batch` and `serp3d-mcp` commands on any
+  platform with Python 3.10 or newer.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath

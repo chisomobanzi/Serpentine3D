@@ -12,6 +12,10 @@ to install.
 | **Windows** | [`Serpentine3D-Setup-x86_64.exe`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe) — installer ([Code signing policy](../code-signing-policy.md)) |
 | **macOS** (Apple Silicon, macOS 14 or newer) | [`Serpentine3D-arm64.dmg`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.15.0-arm64.dmg) — drag to Applications |
 
+On Windows you can also install from a terminal with
+`winget install ChisomoBanzi.Serpentine3D`. The winget package follows each
+release, sometimes a day or two behind.
+
 The GUI needs a GPU with OpenGL 3.3 drivers (any normal desktop). Headless
 use (`serp3d-batch`, the MCP server, file conversion) works anywhere.
 

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream metadata: what Linux software centres show on Serpentine3D's
+  page (the Snap Store behind Ubuntu's App Center, Flathub, GNOME Software,
+  KDE Discover). Check it with `appstreamcli validate` after editing.
+
+  Every release adds a <release> line at the top of <releases>, dated as the
+  CHANGELOG dates it; tests/test_release.py fails until it does.
+
+  The launchable names packaging/appimage/serpentine3d.desktop. Flathub
+  wants the desktop file and icon named after the component ID instead
+  (io.github.chisomobanzi.Serpentine3D.desktop), so a Flathub build renames
+  them and changes the launchable to match.
+-->
+<component type="desktop-application">
+  <id>io.github.chisomobanzi.Serpentine3D</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <name>Serpentine3D</name>
+  <summary>NURBS modelling and drafting</summary>
+  <developer id="io.github.chisomobanzi">
+    <name>Chisomo Banzi</name>
+  </developer>
+
+  <description>
+    <p>
+      Serpentine3D is an open-source NURBS modeller for things that get
+      built. It models exact curves, surfaces and solids on the OpenCASCADE
+      kernel, draws them on sheets a workshop can build from, and comes with
+      an assistant that can drive all of it. It runs on Linux, Windows and
+      macOS, free and with no account.
+    </p>
+    <ul>
+      <li>Exact geometry: NURBS curves, surfaces, solids and Sub-D, with Rhino .3dm, STEP, DXF, SVG, OBJ, FBX and STL in and out, glTF, USD and 3MF out, and E57 point clouds in</li>
+      <li>A command line that speaks Rhino: loft, sweep2, filletedge, booleanunion and more than 200 other commands, with Rhino's aliases, object snaps, layers and a gumball</li>
+      <li>Drawings from the model: A4 to A0 sheets with live detail views, hidden-line views, dimensions, hatching and title blocks, printed to vector PDF</li>
+      <li>An assistant that can see: describe a change and it runs the commands, looks at the viewport to check its work and fixes its own mistakes, all undoable. Use Claude, a ChatGPT account, an OpenAI key, or a local, open-weight model</li>
+      <li>Headless: script it in the built-in editor, batch it with serp3d-batch, or let any MCP client drive a live session</li>
+      <li>Checks before you build: zebra stripes, curvature, draft analysis and a 3D print check</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">serpentine3d.desktop</launchable>
+  <provides>
+    <binary>serp3d</binary>
+    <binary>serp3d-batch</binary>
+    <binary>serp3d-mcp</binary>
+    <mediatype>application/x-serpentine3d</mediatype>
+  </provides>
+
+  <categories>
+    <category>Graphics</category>
+    <category>3DGraphics</category>
+    <category>Engineering</category>
+  </categories>
+  <keywords>
+    <keyword>CAD</keyword>
+    <keyword>NURBS</keyword>
+    <keyword>3D</keyword>
+    <keyword>modelling</keyword>
+    <keyword>modeling</keyword>
+    <keyword>surface</keyword>
+    <keyword>drafting</keyword>
+    <keyword>3dm</keyword>
+    <keyword>STEP</keyword>
+    <keyword>MCP</keyword>
+  </keywords>
+
+  <url type="homepage">https://chisomobanzi.github.io/Serpentine3D/</url>
+  <url type="help">https://chisomobanzi.github.io/Serpentine3D/docs/</url>
+  <url type="bugtracker">https://github.com/chisomobanzi/Serpentine3D/issues</url>
+  <url type="vcs-browser">https://github.com/chisomobanzi/Serpentine3D</url>
+  <url type="contribute">https://github.com/chisomobanzi/Serpentine3D/blob/main/CONTRIBUTING.md</url>
+  <url type="donation">https://ko-fi.com/chisomobanzi</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Editing a lofted vase by its control points</caption>
+      <image>https://chisomobanzi.github.io/Serpentine3D/img/ui-history.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>An archway on a sheet, with live detail views and a title block</caption>
+      <image>https://chisomobanzi.github.io/Serpentine3D/img/ui-sheet.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>The assistant modelling a spiral stair</caption>
+      <image>https://chisomobanzi.github.io/Serpentine3D/img/ui-ai.jpg</image>
+    </screenshot>
+  </screenshots>
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.15.0" date="2026-12-11">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.15.0</url>
+    </release>
+    <release version="0.14.1" date="2026-12-06">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.14.1</url>
+    </release>
+    <release version="0.14.0" date="2026-12-03">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.14.0</url>
+    </release>
+    <release version="0.13.3" date="2026-12-01">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.13.3</url>
+    </release>
+    <release version="0.13.2" date="2026-11-30">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.13.2</url>
+    </release>
+    <release version="0.13.1" date="2026-11-17">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.13.1</url>
+    </release>
+    <release version="0.13.0" date="2026-11-15">
+      <url type="details">https://github.com/chisomobanzi/Serpentine3D/releases/tag/v0.13.0</url>
+    </release>
+  </releases>
+</component>
