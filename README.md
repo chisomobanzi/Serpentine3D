@@ -80,6 +80,9 @@ https://github.com/user-attachments/assets/837002ba-7780-49d3-b966-71d6469ba884
 | **Windows** | [Serpentine3D-Setup-x86_64.exe](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe) | 119&nbsp;MB | Unsigned for now: choose **More info**, then **Run anyway**. |
 | **macOS** | [Serpentine3D-0.15.0-arm64.dmg](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.15.0-arm64.dmg) | 268&nbsp;MB | Apple Silicon, macOS 14 or newer. Unsigned for now: right-click the app and choose **Open**. |
 
+On Windows you can also run `winget install ChisomoBanzi.Serpentine3D`; the
+winget package follows each release, sometimes a day or two behind.
+
 Each build carries the OpenCASCADE kernel and its own Python, and needs a GPU
 with OpenGL 3.3. Headless use works anywhere. [Release notes](https://github.com/chisomobanzi/Serpentine3D/releases/latest) · [Code signing policy](docs/code-signing-policy.md)
 

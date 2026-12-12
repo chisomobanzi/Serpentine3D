@@ -88,3 +88,42 @@ def test_the_changelog_leads_with_the_version_being_shipped():
     assert __version__ in top or "Unreleased" in top, (
         f"the changelog opens with {top!r}, which is neither "
         f"{__version__!r} nor an Unreleased section")
+
+
+METAINFO = "packaging/linux/io.github.chisomobanzi.Serpentine3D.metainfo.xml"
+
+
+def test_the_store_listing_offers_the_version_being_shipped():
+    """Linux app stores (the Snap Store behind Ubuntu's App Center, and
+    Flathub) take the release list from the AppStream metainfo, newest
+    first. It is the one place a release has to *add* a line rather than
+    change one, so a bump that skips it leaves the store page offering the
+    previous version, under the previous date."""
+    import xml.etree.ElementTree as ET
+    from serpentine3d import __version__
+    releases = ET.parse(os.path.join(ROOT, METAINFO)).findall(
+        "releases/release")
+    assert releases, f"{METAINFO} lists no releases"
+    newest = releases[0]
+    assert newest.get("version") == __version__, (
+        f"{METAINFO} opens its releases with {newest.get('version')!r}, "
+        f"but this is {__version__!r}: add a <release> line for it at the "
+        f"top, dated as the changelog dates it")
+
+    def key(v):
+        return tuple(int(p) for p in v.split("."))
+    versions = [r.get("version") for r in releases]
+    assert versions == sorted(versions, key=key, reverse=True), (
+        f"{METAINFO}: releases must run newest first, not {versions}")
+
+    dated = dict(re.findall(r"^## (\d+(?:\.\d+)+) \((\d{4}-\d\d-\d\d)\)",
+                            open(os.path.join(ROOT, "CHANGELOG.md"),
+                                 encoding="utf-8").read(), re.M))
+    wrong = {r.get("version"): (r.get("date"), dated[r.get("version")])
+             for r in releases
+             if r.get("version") in dated
+             and r.get("date") != dated[r.get("version")]}
+    assert not wrong, (
+        "metainfo dates that disagree with the changelog's: "
+        + ", ".join(f"{v} says {m}, changelog {c}"
+                    for v, (m, c) in sorted(wrong.items())))
