@@ -151,6 +151,9 @@ class SmartGuides:
         self.borrowed: tuple | None = None   # a direction you rested on
         self.borrowed_edge: tuple | None = None   # the edge it came from
         self.live: Hit | None = None         # what the cursor is on now
+        # where the points were tracked: the model, a sheet's paper, or the
+        # model through one detail. Their coordinates mean nothing elsewhere.
+        self.space = "model"
         self._grip: frozenset = frozenset()
 
     def settings(self) -> dict:
@@ -201,6 +204,13 @@ class SmartGuides:
         self.borrowed = tuple(float(c) for c in direction)
         self.borrowed_edge = (None if edge is None else
                               tuple(tuple(float(c) for c in p) for p in edge))
+
+    def enter(self, space: str):
+        """Picking moves to another space; points tracked in the last one go,
+        since paper millimetres and model units can't be lined up."""
+        if space != self.space:
+            self.clear()
+            self.space = space
 
     def clear(self):
         self.tracked = []

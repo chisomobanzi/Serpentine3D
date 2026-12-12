@@ -820,6 +820,18 @@ def uploadable(mesh, local, anchor):
 CAP_MODES = ("shaded", "zebra", "curvature", "draft", "rendered")
 
 
+class _GuideFrame(NamedTuple):
+    """Where a pick's smart guides live: the model, a sheet's paper, or the
+    model seen through a detail. Each has its own camera for measuring
+    pixels, its own plane to run guides on, and its own edges."""
+    key: str
+    eye: object
+    cplane: object
+    index: object          # the SnapIndex holding the edges
+    clip: list
+    grid: float            # grid step for a guide's free coordinate, or 0
+
+
 class DrawTarget(NamedTuple):
     """The picture the model is being drawn into, which is the pane unless
     it is a detail (#94): on a sheet, or rasterised for a PDF.
@@ -4297,7 +4309,8 @@ class Viewport(QOpenGLWidget):
     def _guides_to_draw(self):
         """(tracked points, the live hit) while a model pick is under way."""
         sg = self.snaps.guides
-        if not (self.point_mode and self.space == "model" and sg.enabled):
+        if not (self.point_mode and sg.enabled
+                and sg.space == self._guide_key()):
             return (), None
         tracked = tuple(sg.tracked)
         if sg.borrowed_edge is not None and sg.parallels:
@@ -4312,22 +4325,34 @@ class Viewport(QOpenGLWidget):
         cross-hatch the view.
         """
         w, h = self.width(), self.height()
+        model = self.space == "model"
+
+        def place(points):
+            """On a sheet everything is drawn in paper millimetres, a model
+            point seen through a detail brought out onto the page first."""
+            arr = np.asarray(points, float).reshape(-1, 3)
+            return arr if model else self._on_paper(arr)
+
+        def pixel(at):
+            if model:
+                return float(cv_marker_size(at, self.camera, w, h, 1.0)[0])
+            return 1.0 / max(self.layout_view.px_per_mm, 1e-9)
+
         if live is not None:
-            at = np.asarray(live.point, float)
-            px = float(cv_marker_size(at, self.camera, w, h, 1.0)[0])
+            px = pixel(np.asarray(live.point, float))
             for top, foot in live.plumbs:
                 # where a guide comes down from a point above the plane
+                a, b = place([top, foot])
                 self._preview.update(rebased(
-                    _dashes(np.asarray(top, float), np.asarray(foot, float),
-                            2.0 * px, 4.0 * px, 0.0).reshape(-1, 3),
+                    _dashes(a, b, 2.0 * px, 4.0 * px, 0.0).reshape(-1, 3),
                     self._frame_anchor))
                 self._draw_lines(self._preview, mvp,
                                  (*theme.GUIDE_OTHER, 0.35), 1.0)
             for start, end, kind, source in live.draw:
+                a, b = place([start, end])
                 self._preview.update(rebased(
-                    _dashes(np.asarray(start, float), np.asarray(end, float),
-                            6.0 * px, 4.0 * px, 44.0 * px).reshape(-1, 3),
-                    self._frame_anchor))
+                    _dashes(a, b, 6.0 * px, 4.0 * px, 44.0 * px).reshape(
+                        -1, 3), self._frame_anchor))
                 # the last point's guides sit a shade back from the ones you
                 # chose to track
                 self._draw_lines(self._preview, mvp,
@@ -4337,18 +4362,23 @@ class Viewport(QOpenGLWidget):
         tracked = [t for t in tracked if hasattr(t, "point")]
         if edges:
             # the edge whose direction is on offer, lit in the guides' colour
-            self._preview.update(rebased(np.asarray(edges, float).reshape(
-                -1, 3), self._frame_anchor))
+            self._preview.update(rebased(place(edges), self._frame_anchor))
             self._draw_lines(self._preview, mvp, (*theme.GUIDE_PARALLEL, 0.8),
                              2.0)
         if tracked:
-            right, up = self.camera.right_up()
-            pts = np.array([t.point for t in tracked], float)
-            sizes = cv_marker_size(pts, self.camera, w, h, 5.0)
+            pts = place([t.point for t in tracked])
+            if model:
+                right, up = self.camera.right_up()
+                sizes = cv_marker_size(pts, self.camera, w, h, 5.0)
+            else:
+                right, up = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
+                sizes = np.full(len(pts), 5.0 * pixel(None))
             segs = np.concatenate([_snap_marker("tracked", p, right, up, s)
                                    for p, s in zip(pts, sizes)])
             self._preview.update(rebased(segs, self._frame_anchor))
-            self._draw_lines(self._preview, mvp, theme.TRACKED_POINT, 1.5)
+            self._draw_lines(self._preview, mvp,
+                             theme.TRACKED_POINT if model
+                             else theme.TRACKED_POINT_PAPER, 1.5)
 
     def _draw_subd_cages(self, mvp):
         """A Sub-D with a face, edge or vertex held shows its cage, so what
@@ -5616,6 +5646,13 @@ class Viewport(QOpenGLWidget):
         the plane; `guides=False` leaves them out, for a number typed
         through the API, which no cursor is aiming."""
         self._guide_hit = None
+        free = self._snaps_held_off()
+        sg = self.snaps.guides
+        steer = guides and not free and sg.enabled
+        frame = self._guide_frame() if steer else None
+        if frame is not None:
+            sg.enter(frame.key)
+        sg.live = None
         if self.space != "model":
             self._active_snap = None
             x, y = self.layout_view.screen_to_paper(px, py)
@@ -5626,7 +5663,7 @@ class Viewport(QOpenGLWidget):
                 # because that is where they appear on screen. Before the grid,
                 # for the reason it is before it in the model: the grid is
                 # where a point goes when nothing better is near it.
-                snap = self.snaps.find(
+                snap = None if free else self.snaps.find(
                     self._eye(), px, py, self.width(), self.height(),
                     base_point=self.snap_base,
                     pending_points=self.pending_points,
@@ -5635,11 +5672,16 @@ class Viewport(QOpenGLWidget):
                 if snap is not None:
                     self._active_snap = snap
                     return snap[0]
+                if frame is not None:
+                    hit = self._resolve_guides(px, py, frame)
+                    if hit is not None:
+                        return self._take_guide(hit)
                 from ..core.layout import detail_model_point
                 return detail_model_point(
                     entered, x, y,
                     self.grid_snap_step if self.grid_snap else 0.0)
-            snap = self.layout_view.note_snap(px, py, self.snaps)
+            snap = (None if free
+                    else self.layout_view.note_snap(px, py, self.snaps))
             locked = self._locked_axis() or self.point_axis
             if locked is not None:
                 base, axis = (np.asarray(v, float) for v in locked)
@@ -5648,18 +5690,32 @@ class Viewport(QOpenGLWidget):
                 distance = float(np.dot(hit - base, unit))
                 if snap is not None:
                     self._active_snap = snap
-                elif self.grid_snap and self.grid_snap_step > 0:
-                    distance = round(distance / self.grid_snap_step) * self.grid_snap_step
+                else:
+                    if frame is not None:
+                        stop = sg.stop_on(frame.eye, self.width(),
+                                          self.height(), px, py, base, unit,
+                                          base + distance * unit,
+                                          cplane=frame.cplane)
+                        if stop is not None:
+                            return self._take_guide(stop)
+                    if self.grid_snap and self.grid_snap_step > 0:
+                        distance = round(distance / self.grid_snap_step) \
+                            * self.grid_snap_step
                 return tuple(float(c) for c in base + distance * unit)
             if snap is not None:
                 self._active_snap = snap
                 return snap[0]
+            shift = bool(QApplication.queryKeyboardModifiers()
+                         & Qt.KeyboardModifier.ShiftModifier)
+            ortho = self.snap_base is not None and (self.ortho != shift)
+            if frame is not None and not ortho:
+                hit = self._resolve_guides(px, py, frame)
+                if hit is not None:
+                    return self._take_guide(hit)
             if self.grid_snap and self.grid_snap_step > 0:
                 step = self.grid_snap_step
                 x, y = round(x / step) * step, round(y / step) * step
-            shift = bool(QApplication.queryKeyboardModifiers()
-                         & Qt.KeyboardModifier.ShiftModifier)
-            if self.snap_base is not None and (self.ortho != shift):
+            if ortho:
                 bx, by, _ = self.snap_base
                 if self.point_frame:
                     x, y = square_corner(bx, by, x, y)
@@ -5667,14 +5723,19 @@ class Viewport(QOpenGLWidget):
                     y = by
                 else:
                     x = bx
+                way = np.array([x - bx, y - by, 0.0])
+                if frame is not None and not self.point_frame \
+                        and np.linalg.norm(way) > 1e-12:
+                    stop = sg.stop_on(frame.eye, self.width(), self.height(),
+                                      px, py, self.snap_base, way,
+                                      (float(x), float(y), 0.0),
+                                      cplane=frame.cplane)
+                    if stop is not None:
+                        return self._take_guide(stop)
             return (float(x), float(y), 0.0)
         # Alt held is a free click: no snap and no guide, the way Rhino's Alt
         # suspends its object snaps. A pull you cannot switch off leaves the
         # spots beside what it pulls to out of reach.
-        free = self._snaps_held_off()
-        sg = self.snaps.guides
-        steer = guides and not free and sg.enabled
-        sg.live = None
         locked = self._locked_axis() or self.point_axis
         if locked is not None:
             base, axis = (np.asarray(v, float) for v in locked)
@@ -5740,13 +5801,7 @@ class Viewport(QOpenGLWidget):
             self._active_snap = (on, "tan")
             return on
         if steer and not ortho:
-            hit = sg.resolve(
-                self.camera, self.width(), self.height(), px, py,
-                self.cplane, self.snap_base, meeting=self._edges_at_base(),
-                edges_near=lambda r: self.snaps.edges_near(
-                    self.camera, px, py, self.width(), self.height(), r,
-                    clip=self._clip_vectors(self.view_key)),
-                grid_step=self.grid_snap_step if self.grid_snap else 0.0)
+            hit = self._resolve_guides(px, py, frame)
             if hit is not None:
                 return self._take_guide(hit)
         origin, direction = self.camera.ray_through(px, py, self.width(),
@@ -5796,8 +5851,8 @@ class Viewport(QOpenGLWidget):
         drifts a few pixels is still resting; one that moves on is not.
         """
         sg = self.snaps.guides
-        if (not (sg.enabled and sg.rest and self.point_mode
-                 and self.space == "model") or self._snaps_held_off()):
+        if (not (sg.enabled and sg.rest and self.point_mode)
+                or self._snaps_held_off()):
             self._forget_rest()
             return
         snap = self._active_snap
@@ -5849,8 +5904,9 @@ class Viewport(QOpenGLWidget):
             self._track(snap[0], snap[1])
             self._rest_ring.pop()
             return
-        edge = self.snaps.edge_at(self.camera, px, py, self.width(),
-                                  self.height(), EDGE_PICK_PX)
+        frame = self._guide_frame()
+        edge = frame.index.edge_at(frame.eye, px, py, self.width(),
+                                   self.height(), EDGE_PICK_PX)
         if edge is None:
             return
         d = np.asarray(edge[1], float) - np.asarray(edge[0], float)
@@ -5863,10 +5919,12 @@ class Viewport(QOpenGLWidget):
     def _track(self, point, kind):
         """Track a point, carrying on along any edge that ends there."""
         exts = None
+        frame = self._guide_frame()
+        self.snaps.guides.enter(frame.key)
         if kind == "end":
-            exts = self.snaps.edges_meeting(
-                point, self.camera, self.width(), self.height(),
-                clip=self._clip_vectors(self.view_key)) or None
+            exts = frame.index.edges_meeting(
+                point, frame.eye, self.width(), self.height(),
+                clip=frame.clip) or None
         added = self.snaps.guides.track(point, kind, ext=exts)
         self.guidesChanged.emit()
         self.update()
@@ -5877,9 +5935,11 @@ class Viewport(QOpenGLWidget):
         tracked point already there (a tap of Ctrl). Returns whether
         anything changed."""
         sg = self.snaps.guides
-        if not (self.point_mode and self.space == "model" and sg.enabled):
+        if not (self.point_mode and sg.enabled):
             return False
-        near = sg.tracked_near(self.camera, self.width(), self.height(),
+        frame = self._guide_frame()
+        sg.enter(frame.key)
+        near = sg.tracked_near(frame.eye, self.width(), self.height(),
                                px, py)
         if near is not None:
             del sg.tracked[near]
@@ -5922,23 +5982,62 @@ class Viewport(QOpenGLWidget):
         self.snaps.guides.live = hit
         return tuple(hit.point)
 
-    def _edges_at_base(self) -> tuple:
+    def _guide_key(self) -> str:
+        """Which space this pane's pick is in, as smart guides name it."""
+        if self.space == "model":
+            return "model"
+        entered = self._drawing_through()
+        if entered is not None:
+            return f"detail:{entered.id}"
+        return f"paper:{self.space}"
+
+    def _guide_frame(self) -> _GuideFrame:
+        """The space this pick is in, with what smart guides need there."""
+        key = self._guide_key()
+        if key == "model":
+            return _GuideFrame(key, self.camera, self.cplane, self.snaps,
+                               self._clip_vectors(self.view_key),
+                               self.grid_snap_step if self.grid_snap else 0.0)
+        from .layout_view import DetailEye, PaperEye, detail_plane
+        lv = self.layout_view
+        entered = self._drawing_through()
+        if entered is not None:
+            return _GuideFrame(key, DetailEye(lv, entered),
+                               detail_plane(entered), self.snaps,
+                               self._clip_vectors(entered.id), 0.0)
+        paper = lv._snaps()
+        paper.sync()
+        from ..core.cplane import CPlane
+        return _GuideFrame(key, PaperEye(lv), CPlane(), paper, [],
+                           self.grid_snap_step if self.grid_snap else 0.0)
+
+    def _resolve_guides(self, px, py, frame):
+        w, h = self.width(), self.height()
+        return self.snaps.guides.resolve(
+            frame.eye, w, h, px, py, frame.cplane, self.snap_base,
+            meeting=self._edges_at_base(frame),
+            edges_near=lambda r: frame.index.edges_near(
+                frame.eye, px, py, w, h, r, clip=frame.clip),
+            grid_step=frame.grid)
+
+    def _edges_at_base(self, frame=None) -> tuple:
         """Directions of the edges that end at the last point, which offer
         themselves to draw parallel or square to. Worked out once per point."""
         base = self.snap_base
         if base is None or not self.snaps.guides.parallels:
             return ()
-        key = (tuple(base), self.scene.revision)
+        frame = frame or self._guide_frame()
+        key = (frame.key, tuple(base), frame.index.scene.revision)
         if self._meeting is None or self._meeting[0] != key:
-            self._meeting = (key, tuple(self.snaps.edges_meeting(
-                base, self.camera, self.width(), self.height(),
-                clip=self._clip_vectors(self.view_key))))
+            self._meeting = (key, tuple(frame.index.edges_meeting(
+                base, frame.eye, self.width(), self.height(),
+                clip=frame.clip)))
         return self._meeting[1]
 
     def pick_name(self) -> str:
         """What the cursor is on, said the way the label says it."""
         snap = self._active_snap
-        if snap is None or self.space != "model":
+        if snap is None:
             return ""
         if self._guide_hit is not None and snap[1] == self._guide_hit.kind:
             return self._guide_hit.label
@@ -6733,6 +6832,8 @@ class Viewport(QOpenGLWidget):
                 pt = self.world_point_at(pos.x(), pos.y())
                 if pt is not None:
                     self.mouseWorldMoved.emit(pt)
+                self._show_pick(pt)
+                self._note_rest(pos)
             self._last_mouse = pos
             return
         if ev.buttons() & self._nav_button():

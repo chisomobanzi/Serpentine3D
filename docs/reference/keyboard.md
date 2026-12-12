@@ -149,7 +149,9 @@ or enter a signed distance such as `-25mm`. Add `! _Move _Vertical` or
   and so is where a guide meets a curve. A tracked end carries on past
   itself, and resting on an edge offers its direction from the last point
   as *Parallel* and *Perpendicular*. A label by the cursor names what it
-  is on. Object snaps always win over a guide. Tracked points last until
+  is on. Object snaps always win over a guide. On a sheet they run along
+  the page in millimetres, and inside a detail along the plane the detail
+  looks at. Tracked points last until
   the command ends, five at most, the oldest going first. *Toggle Smart
   Guides* on the Drafting menu, or `smarttrack`, turns them off;
   **Settings › Object Snaps** holds the rest (the rest time, angle steps

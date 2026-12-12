@@ -18,7 +18,10 @@
   Ctrl+click elevator stop level with a tracked point, so a height can match
   a corner. A number typed on a tracked point's guide is measured from that
   point, so a line can start 20 past a corner. Hold Alt for a click free of
-  snaps and guides. Object snaps always win over a guide. *Toggle Smart
+  snaps and guides. Object snaps always win over a guide. They work on
+  sheets too: in paper millimetres on the page, to line a note or a
+  dimension up with a detail's corner, and in the model inside a detail.
+  *Toggle Smart
   Guides* on the Drafting menu, or `smarttrack`, turns them off, and
   Settings › Object Snaps sets the rest time, angle steps and which guides
   are offered.
