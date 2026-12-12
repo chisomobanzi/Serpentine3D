@@ -54,6 +54,7 @@ def cmd_line(ctx):
 
 @command("polyline", aliases=("pl", "pline"), space="any")
 def cmd_polyline(ctx):
+    """Draw straight segments joined end to end, open or closed."""
     pts = []
     while True:
         if not pts:
@@ -161,7 +162,8 @@ def cmd_curve(ctx):
     ctx.echo(f"Created {obj.name} from {len(pts)} control points.")
 
 
-@command("interpcrv", aliases=("interpcurve",), space="any")
+@command("interpcrv", aliases=("interpcurve",), space="any",
+         label="Curve through points")
 def cmd_interpcrv(ctx):
     """NURBS curve through picked points; Close joins it back smoothly."""
     pts = []
@@ -834,7 +836,7 @@ def cmd_polygon(ctx):
              f"r={ctx.as_typed(math.dist(center, rp)):g}).")
 
 
-@command("closecrv", aliases=("cc", "closecurve"))
+@command("closecrv", aliases=("cc", "closecurve"), label="Close curve")
 def cmd_closecrv(ctx):
     """Close open curves with a straight segment between their ends."""
     objs = yield SelectReq("Select open curves to close", kinds=("curve",))
@@ -852,6 +854,7 @@ def cmd_closecrv(ctx):
 # mark on the page, at the millimetres it was put at, and it is not printed.
 @command("point", aliases=("pt",), space="any")
 def cmd_point(ctx):
+    """Place point objects, one per click, until you press Enter."""
     count = 0
     p = yield PointReq("Location of point object")
     while p is not None:
@@ -861,8 +864,9 @@ def cmd_point(ctx):
     ctx.echo(f"Placed {count} point object(s).")
 
 
-@command("divide")
+@command("divide", label="Divide curve")
 def cmd_divide(ctx):
+    """Mark points that divide curves into equal-length segments."""
     from .base import IntReq
     curves = yield SelectReq("Select curves to divide", kinds=("curve",))
     n = yield IntReq("Number of segments", default=10, minimum=1)
@@ -881,8 +885,9 @@ def cmd_divide(ctx):
     ctx.echo(f"Placed {total} division points.")
 
 
-@command("tweencurves", aliases=("tween",))
+@command("tweencurves", aliases=("tween",), label="Tween curves")
 def cmd_tweencurves(ctx):
+    """Make evenly spaced curves that morph one curve into another."""
     from .base import IntReq
     first = yield SelectReq("Select first curve", kinds=("curve",),
                             max_count=1)

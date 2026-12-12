@@ -31,6 +31,7 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     """
     from OCP.Interface import Interface_Static
     from ..core.mesh import MeshShape
+    from ..core.subd import SubDShape
     writer = STEPControl_Writer()
     writer.Model().SetLocalLengthUnit(TO_MM[units])
     # The unit the file is written in is a session setting in OCCT, not the
@@ -40,6 +41,9 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     try:
         skipped = 0
         for shape in shapes:
+            if isinstance(shape, SubDShape):
+                # STEP carries NURBS, and a Sub-D has a NURBS form (#75)
+                shape = shape.as_brep()
             if isinstance(shape, MeshShape):
                 skipped += 1
                 continue

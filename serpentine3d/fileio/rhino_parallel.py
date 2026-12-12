@@ -214,6 +214,9 @@ _DOWNCAST = None
 def _encode(shape):
     """A shape as something pickle can carry."""
     from ..core.hatch import HatchShape
+    from ..core.subd import SubDShape
+    if isinstance(shape, SubDShape):
+        return ("subd", shape.to_bytes(), None, None)
     if isinstance(shape, MeshShape):
         return ("mesh", shape.vertices, shape.triangles, shape.normals)
     if isinstance(shape, HatchShape):
@@ -232,6 +235,9 @@ def _decode(payload):
     if kind == "hatch":
         from ..core.hatch import HatchShape
         return HatchShape.from_bytes(first)
+    if kind == "subd":
+        from ..core.subd import SubDShape
+        return SubDShape.from_bytes(first)
     from OCP.BinTools import BinTools
     from OCP.TopoDS import TopoDS_Shape
     shape = TopoDS_Shape()

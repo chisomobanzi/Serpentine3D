@@ -1618,7 +1618,71 @@ def object_to_shapes(geo, report=None, patterns=None) -> list:
     elif isinstance(geo, r3.Mesh):
         shape = _r3_mesh_to_shape(geo, report=step)
         shapes = [shape] if shape is not None else []
+    elif isinstance(geo, r3.SubD):
+        try:
+            shape = r3_subd_to_shape(geo)
+        except Exception:                                       # noqa: BLE001
+            shape = None
+        shapes = [shape] if shape is not None else []
     return shapes
+
+
+def _walk(items):
+    """Each item of a rhino3dm SubD list, in order. Counted rather than
+    walked to the end: asking past the last one crashes the process."""
+    n = items.Count
+    if not n:
+        return
+    item = items.First()
+    for k in range(n):
+        yield item
+        if k + 1 < n:
+            item = items.Next()
+
+
+def r3_subd_to_shape(geo):
+    """A Rhino SubD as a SubDShape: its control net, its creased edges
+    (hard, or Rhino 8's semi-sharp ones by their mean sharpness) and its
+    corner-tagged vertices. Before this a Sub-D in a .3dm was dropped without a
+    word (#75)."""
+    from ..core.subd import INF, SubDShape
+    index, pts, corners = {}, [], {}
+    for v in _walk(geo.Vertices):
+        k = len(pts)
+        index[v.Id] = k
+        p = v.ControlNetPoint
+        pts.append((p.X, p.Y, p.Z))
+        # Only a corner tag is a corner. Rhino works out a VertexSharpness
+        # of its own wherever semi-sharp edges meet, which reads as a
+        # corner nobody asked for if it is taken as one.
+        if str(v.Tag).endswith("Corner"):
+            corners[k] = INF
+    if not pts:
+        return None
+    faces = []
+    for f in _walk(geo.Faces):
+        faces.append([index[f.Vertex(i).Id] for i in range(f.VertexCount)])
+    creases = {}
+    for e in _walk(geo.Edges):
+        a, b = index[e.VertexId(0)], index[e.VertexId(1)]
+        if str(e.Tag).endswith(".Crease"):
+            s = INF
+        else:
+            try:
+                s = (float(e.EndSharpness(0)) + float(e.EndSharpness(1))) / 2
+            except Exception:                                   # noqa: BLE001
+                s = 0.0
+        if s > 0:
+            creases[(a, b)] = s
+    used = sorted({v for f in faces for v in f})
+    if len(used) != len(pts):
+        remap = {v: i for i, v in enumerate(used)}
+        pts = [pts[v] for v in used]
+        faces = [[remap[v] for v in f] for f in faces]
+        creases = {(remap[a], remap[b]): s for (a, b), s in creases.items()
+                   if a in remap and b in remap}
+        corners = {remap[v]: s for v, s in corners.items() if v in remap}
+    return SubDShape(pts, faces, creases, corners)
 
 
 # The file's dimension styles by id, read with the file as its hatch
@@ -1825,11 +1889,41 @@ def file_kind(geo) -> str:
             return "surface"
     if isinstance(geo, r3.Mesh):
         return "mesh"
+    if isinstance(geo, r3.SubD):
+        return "subd"
     if isinstance(geo, r3.Point):
         return "point"
     if isinstance(geo, r3.Hatch):
         return "hatch"
     return "curve"
+
+
+def _subd_for_rhino(obj, notes):
+    """`obj`'s Sub-D as a rhino3dm SubD, or None for one Rhino cannot hold,
+    which then goes as a mesh. A corner Rhino has no place for (one with
+    fewer than two hard creases through it, or one that is only fairly
+    sharp) goes out smooth rather than the whole object as a mesh."""
+    from .rhino_subd_archive import subd_to_r3
+    shape = obj.shape
+    try:
+        return subd_to_r3(shape)
+    except ValueError as exc:
+        why = str(exc)
+    if shape.corners:
+        try:
+            plain = shape.with_corners({v: 0 for v in shape.corners})
+            subd = subd_to_r3(plain)
+        except ValueError:
+            subd = None
+        if subd is not None:
+            if notes is not None:
+                notes.append(f"{obj.name}: its corners went to Rhino "
+                             "smooth, since Rhino keeps a corner only "
+                             "where hard creases meet.")
+            return subd
+    if notes is not None:
+        notes.append(f"{obj.name} went to Rhino as a mesh: {why}.")
+    return None
 
 
 class PendingFile:
@@ -2063,7 +2157,7 @@ def _parents_first(layers) -> list:
 
 
 def export_3dm(scene, path: str, only_ids: list | None = None,
-               version: int = 8):
+               version: int = 8, notes: list | None = None):
     model = r3.File3dm()
     # A new file says millimetres whatever it holds.
     model.Settings.ModelUnitSystem = _RHINO_UNITS[scene.units]
@@ -2127,6 +2221,13 @@ def export_3dm(scene, path: str, only_ids: list | None = None,
                     model.Objects.AddCurve(nc, attrs)
                     exported = True
             if exported:
+                continue
+        # A Sub-D goes as a Rhino Sub-D, cage and creases, from Rhino 7's
+        # file on; before that there were none, so it goes as its mesh.
+        if obj.kind == "subd" and int(version) >= 7:
+            subd = _subd_for_rhino(obj, notes)
+            if subd is not None:
+                model.Objects.Add(subd, attrs)
                 continue
         mesh = tessellate(obj.shape)
         if not mesh.has_faces:

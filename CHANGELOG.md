@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **More ways to install.** On Windows, `winget install
+  ChisomoBanzi.Serpentine3D` installs the same build as the download (the
+  winget package follows each release, sometimes a day or two behind). And
+  each release is now published to PyPI too, so `pipx install serpentine3d`
+  installs the app and its `serp3d-batch` and `serp3d-mcp` commands on any
+  platform with Python 3.10 or newer.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
@@ -9,6 +18,135 @@
   Every signature is approved by hand; the
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
+
+### Fixed
+
+- **`serp3d --help` prints its options** instead of opening the app.
+  `serp3d-batch --help` shows its usage rather than looking for a script
+  called "--help", and `serp3d-mcp --help` explains how to connect a client
+  rather than starting the server and waiting on the terminal.
+
+## 0.15.0 (2026-12-11)
+
+### Added
+
+- **Sub-D modelling** (#75): smooth, organic shapes made by pushing a
+  polygon cage around, as in Rhino. A Sub-D draws as its smooth
+  Catmull-Clark surface with its cage edges traced on it, and Tab shows it
+  as its cage instead. Make one with `SubDBox`, `SubDSphere`,
+  `SubDCylinder`, `SubDCone`, `SubDTorus` or `SubDPlane`, or turn a mesh, a
+  solid made of polygons or a NURBS surface into one with `ToSubD`.
+  Ctrl+Shift-click a face, edge or vertex and the gumball moves, turns and
+  scales the cage under it, as do `Move`, `Rotate` and `Scale`; Ctrl+drag
+  extrudes a face. `MultiPipe` wraps curves in smooth tubes, joined into one Sub-D
+  where the curves meet. `Crease` makes edges
+  hard or, given a number, softly sharp, and `RemoveCrease` smooths them
+  again. To model with it there are `ExtrudeSubD`, `InsertEdge` (an edge
+  loop), `Bevel` (edges into strips, for tighter corners), `Bridge` (a
+  tube from one face to another: a cup's handle),
+  `Inset`, `MergeFaces`, `Dissolve`, `Fill`, `Reflect` (a half mirrored
+  and welded), `OffsetSubD` (a wall with a rim), `Subdivide` and `Join`,
+  and Delete takes out held faces. `ToNURBS` turns a Sub-D into sewn NURBS
+  faces, a solid when it is closed: exact wherever the cage is a regular
+  grid, and within about a ten-thousandth of its size near the others.
+  STEP export, Make2D, the Technical display and sheet details use that
+  NURBS form. A Sub-D in a .3dm comes in as a Sub-D, creases and all, and
+  goes back out as one (as a mesh in a Rhino 5 or 6 file, which have no
+  Sub-D). Its surface is Rhino's own: smooth edges ending at a crease, a
+  dart or a corner are weighted by the angle of their sector as Rhino
+  weights them, and Rhino's limit points and ours agree. Drawings with a Sub-D are saved as .serp
+  version 11, which needs this release to open.
+
+- **The capsule**, one floating control over the views. With nothing
+  selected it offers the shapes you make most, and + opens the Library on
+  every tool. Select something and it names what you hold ("2 curves") and
+  offers the commands that can take it, always in the same order, with ⋯
+  for everything else by family. While a command runs it shows that
+  command's question, a box with the value Enter would use, its options and
+  answers as buttons, and OK or Done. Typing works exactly as before and
+  shows in the capsule as you type. A first launch opens with the capsule
+  open and no tool strip, so tools start in one place; the welcome screen
+  says where the strip is (View › Tools Toolbar). Coming from an earlier
+  version you keep the strip you had, and the capsule waits minimised: a
+  sliver that opens by itself when a command asks you something, however
+  you started it, and goes back once the command is done; click it to open
+  it any time. View › Capsule, or a right-click on it, changes that:
+  always open, open but shrinking out of the way while you orbit, pan or
+  zoom, minimised, or off, and the strip is switched on and off on its
+  own. There is one capsule for all the views, at the bottom of them
+  together rather than of whichever you work in, so in four views it stays
+  put below them all. It sits on the bottom, or on the left, right or top
+  edge: drag it there, or choose under Position. On a side it stands
+  upright, a column of commands, with the running command's question
+  written out in full.
+- **Prompts offer your last value**, as in Rhino: fillet at 2.5 once and the
+  next fillet offers 2.5, and Enter takes it. Every number a command asks
+  for is kept, including a distance you could also drag (extrude, offset,
+  fillet and chamfer edges), for as long as the window is open; a sheet's
+  text and arrow sizes still come from its annotation style. Where a
+  command works out a fresh default, from the size of what you hold, that
+  default stands.
+- **The Library** replaces the command palette: every tool on one searchable
+  sheet, opened with Ctrl+Shift+P, Tools › Library, the capsule's +, or
+  Library… at the foot of its ⋯ menu. It opens on what can take what you
+  hold, best first, with what you ran lately, what you pinned (Ctrl+D) and
+  every family down the side. Each tool shows its name, a line on what it
+  does and the shortest word that types it, and a search finds it by any of
+  them: "round corner" finds Fillet. The footer says what to type next time.
+  Every command now has a description and a readable name, which tooltips
+  and messages use too ("Bring to front cancelled.").
+
+- **A SpaceMouse can be calibrated.** If the cap moves the view the wrong
+  way, *Settings → Mouse → Calibrate…* (or `spacemouse` then `Calibrate`)
+  asks for five plain movements of the cap, each drawn as the puck on its
+  base between you and the screen: push it right, pull it up, push it away,
+  tilt it away, twist it clockwise. That teaches it what your puck sends.
+  Then it asks the one real question, whether the cap flies the camera or
+  holds the model, with a box that moves live as you move the cap so you
+  can feel the answer (and turn pan, zoom or orbit round) before saving. A
+  puck that reports its axes differently from the one the defaults were
+  tuned on gets the view it expects. Saving turns off the Invert switches,
+  since the choice already decides every direction; `Reset mapping` goes
+  back to the defaults, which are unchanged.
+
+- **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
+  second control point of a curve that runs on tangent from another curve's
+  end, such as a `BlendCrv` made with Tangent, and `Move` draws the line it
+  can travel along and keep that tangency, through the point you move from.
+  Near the line the cursor snaps onto it and shows a Tan mark; away from it
+  the point goes where you put it. Contributed by SlapBackers (#237).
+
+### Changed
+
+- **Raytraced mode ends on a clean image once the view settles.** While
+  you orbit, drag or edit, the pane shows the same quick, grainy frames as
+  before. Once the view and the model hold still, the render stops after
+  128 samples (32 on the processor) and denoises that last frame, so the
+  grain clears in one step. On a gold ring with a diamond, on an RTX 5070
+  Laptop GPU, the clean image comes about two seconds after you let go;
+  before, the image stayed grainy as it went on refining for 12 seconds.
+  Moving again goes straight back to the quick frames, and once the image
+  is done the graphics card rests. `SERP3D_CYCLES_DENOISE` sets another
+  number of samples to stop at, or `off` keeps the raw image as before.
+- **Raytraced mode renders cleaner, and a sun in the sky casts its
+  shadows.** The Cycles renderer moves to serpcycles 0.2.1, which samples
+  the sky by where its light is, instead of finding a bright softbox or the
+  sun only by chance. On the studio sky the image carries about a seventh of
+  the noise for the same samples, each sample taking about a fifth longer;
+  under an outdoor sky the sun now lights the model and casts shadows rather
+  than scattering bright specks. Where 0.2.0 is installed, picking Raytraced
+  offers the new download once (92 MB on Linux, 84 MB on Windows) and
+  replaces it.
+
+### Fixed
+
+- **A graphics driver without depth clamp draws** (#224). On a phone with a
+  Mali GPU in Tiny Computer, Serpentine3D opened only with the OpenGL
+  version forced up (`MESA_GL_VERSION_OVERRIDE`), and then every viewport
+  stayed black: the driver claimed an OpenGL it does not wholly have and
+  refused depth clamp, which every frame used. The viewports now check for
+  it and draw without it. On such a driver a Top or Front view can lose the
+  grid when the model sits far above or in front of it.
 
 ## 0.14.1 (2026-12-06)
 

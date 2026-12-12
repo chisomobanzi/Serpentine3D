@@ -33,6 +33,10 @@ def main(argv: list | None = None) -> int:
     if not argv:
         print(__doc__)
         return 2
+    # only in front of the script: after its name, --help is the script's
+    if argv[0] in ("--help", "-h"):
+        print(__doc__)
+        return 0
     script_path = argv[0]
     if not os.path.exists(script_path):
         print(f"serp3d-batch: script not found: {script_path}",

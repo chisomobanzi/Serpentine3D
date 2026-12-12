@@ -1,10 +1,11 @@
 """Session-sticky command options and radial parameter=value parsing.
 
 A command's options open on the values they had when it last ran, for as
-long as the window, or the scripting Document, runs. They are kept on the
-command context, never in the module: one Document's choices are not
-another's, so a script asking for radius 10 gets radius 10 whatever was
-clicked in another window or run in another Document before it.
+long as the window, or the scripting Document, runs. So do the numbers its
+prompts were given: fillet at 2.5 once and the next fillet offers 2.5.
+Both are kept on the command context, never in the module: one Document's
+choices are not another's, so a script asking for radius 10 gets radius 10
+whatever was clicked in another window or run in another Document before it.
 """
 
 from __future__ import annotations
@@ -42,6 +43,35 @@ def command_defaults(ctx, command_name: str) -> dict[str, str]:
     if store is None or not command_name:
         return {}
     return dict(store.get(command_name.lower(), {}))
+
+
+def _question(command_name: str, prompt: str) -> tuple[str, str]:
+    return command_name.lower(), " ".join(prompt.split()).lower()
+
+
+def recall_value(ctx, command_name: str, prompt: str, offered):
+    """The answer `prompt` was given when `command_name` last asked it
+    here, None if it never was, or was asked with another default since.
+
+    A default that changed is the command knowing something new (the
+    size of what is held, a sheet's scale), so the old answer gives way.
+    """
+    store = getattr(ctx, "remembered_values", None)
+    if store is None or not command_name:
+        return None
+    last = store.get(_question(command_name, prompt))
+    if last is None or last[0] != offered:
+        return None
+    return last[1]
+
+
+def remember_value(ctx, command_name: str, prompt: str, offered,
+                   answer) -> None:
+    """Keep `answer` for the next time `prompt` is asked with `offered`."""
+    store = getattr(ctx, "remembered_values", None)
+    if store is None or not command_name:
+        return
+    store[_question(command_name, prompt)] = (offered, answer)
 
 
 def parse_radial_assignment(req, text: str, units: str = "mm",

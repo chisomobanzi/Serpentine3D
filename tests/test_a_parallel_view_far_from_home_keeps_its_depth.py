@@ -95,9 +95,10 @@ def test_the_frame_clamps_depth_before_the_grid_in_a_parallel_view():
     # The model is drawn by _paint_model, once a frame or once per eye in
     # anaglyph stereo, and an eye starts from a reset state, so the clamp
     # is switched on there as well as in the frame.
+    # It goes through _clamp_depth, which leaves out a driver without it.
     src = inspect.getsource(vp_mod.Viewport._paint_model)
-    assert "glEnable(GL.GL_DEPTH_CLAMP)" in src
-    assert (src.index("glEnable(GL.GL_DEPTH_CLAMP)")
+    assert "self._clamp_depth(True)" in src
+    assert (src.index("self._clamp_depth(True)")
             < src.index("self._draw_grid("))
 
 

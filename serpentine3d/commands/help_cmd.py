@@ -11,6 +11,7 @@ _SECTIONS = {
     "select": "Selection", "organize": "Organisation",
     "view": "Display & views", "camera_cmds": "Camera",
     "drafting": "Drafting & layouts", "file": "Files",
+    "subd": "SubD",
     "help_cmd": "Help",
 }
 

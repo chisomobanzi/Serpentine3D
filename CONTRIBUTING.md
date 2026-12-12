@@ -2,7 +2,7 @@
 
 Thanks for looking under the hood. Bug reports, commands, and file-format
 work are all welcome — this project aims to be a serious NURBS modeller
-for Linux, and it gets there faster with more hands.
+on Linux, Windows and macOS, and it gets there faster with more hands.
 
 ## Dev setup
 

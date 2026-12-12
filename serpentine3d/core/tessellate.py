@@ -724,6 +724,9 @@ def tessellate(shape, deflection: float | None = None,
     than the drawing's own is made on a copy."""
     from .mesh import MeshShape, mesh_to_display
     from .pointcloud import PointCloudShape, cloud_to_display
+    from .subd import SubDShape, subd_to_display
+    if isinstance(shape, SubDShape):
+        return subd_to_display(shape)
     if isinstance(shape, MeshShape):
         return mesh_to_display(shape)
     if isinstance(shape, PointCloudShape):

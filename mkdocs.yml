@@ -48,6 +48,7 @@ nav:
   - How-to guides:
       - Commands, AI, and scripts: howto/workspace.md
       - Export for 3D printing: howto/3d-printing.md
+      - Model with Sub-D: howto/subd.md
       - Make a drawing sheet: howto/drawings.md
       - Make a clip of your work: howto/clips.md
       - Script & automate: howto/scripting.md

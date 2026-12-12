@@ -146,6 +146,9 @@ def _static_snap_points(shape) -> list[tuple[tuple, str]]:
         return shape.snap_points()
     # Any other mesh (an OBJ, an STL) has triangles, not CAD edges: no end,
     # mid or centre of its own. The nearest point on its outline still snaps.
+    from .subd import SubDShape
+    if isinstance(shape, SubDShape):
+        return shape.snap_points()
     from .mesh import MeshShape
     if isinstance(shape, MeshShape):
         return []

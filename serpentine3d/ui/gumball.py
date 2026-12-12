@@ -333,12 +333,55 @@ class Gumball:
         if self.drag is not None:            # a drag stays live to its end
             return True
         return (bool(vp.selection.ids)
+                or self._subd_target() is not None
                 or self._cv_target() is not None
                 or self._pushpull_target() is not None
                 or self._multiface_target() is not None
                 or self._parts_target() is not None
                 or self._segment_target() is not None
                 or self._fillet_target() is not None)
+
+    def _subd_target(self):
+        """({obj_id: [cage vertex]}, anchor, axes or None) when everything
+        held is a part of a Sub-D: its faces, edges or vertices, or the
+        cage points shown by PointsOn. The axes are a lone face's own."""
+        subs = getattr(self.vp.selection, "subobjects", None)
+        if not subs:
+            return None
+        return self._remembered(("subd", tuple(subs)), self._subd_target_of)
+
+    def _subd_target_of(self):
+        parts: dict = {}
+        for oid, kind, idx in self.vp.selection.subobjects:
+            obj = self.vp.scene.get(oid)
+            if obj is None or obj.kind != "subd":
+                return None
+            if kind not in ("face", "edge", "vertex", "cv"):
+                return None
+            kind = "vertex" if kind == "cv" else kind
+            parts.setdefault(oid, {}).setdefault(kind, []).append(int(idx))
+        if not parts:
+            return None
+        held, at = {}, []
+        for oid, got in parts.items():
+            shape = self.vp.scene.get(oid).shape
+            verts = shape.part_vertices(got.get("face", ()),
+                                        got.get("edge", ()),
+                                        got.get("vertex", ()))
+            if len(verts):
+                held[oid] = verts.tolist()
+                at.append(shape.part_points(got.get("face", ()),
+                                            got.get("edge", ()),
+                                            got.get("vertex", ())))
+        if not held:
+            return None
+        axes = None
+        only = list(parts.values())
+        if len(parts) == 1 and list(only[0]) == ["face"] \
+                and len(only[0]["face"]) == 1:
+            oid = next(iter(parts))
+            axes = self.vp.scene.get(oid).shape.face_axes(only[0]["face"][0])
+        return held, np.concatenate(at).mean(axis=0), axes
 
     def _cv_target(self):
         """({obj_id: [index]}, mean position) for the held control points.
@@ -901,6 +944,13 @@ class Gumball:
 
     def anchor_and_axes(self):
         if self.drag is None:
+            sd = self._subd_target()
+            if sd is not None:               # a Sub-D's held parts
+                if sd[2] is not None and self.align != "world":
+                    return sd[1], tuple(np.asarray(a) for a in sd[2])
+                cp = self._plane()
+                return sd[1], (np.asarray(cp.xdir), np.asarray(cp.ydir),
+                               np.asarray(cp.normal))
             cv = self._cv_target()
             if cv is not None:               # a held control point comes first
                 cp = self._plane()
@@ -1414,6 +1464,10 @@ class Gumball:
             return False
         anchor, axes = state
         vp = self.vp
+        sd = self._subd_target()
+        if sd is not None:
+            return self._begin_subd(handle, px, py, modifiers, anchor, axes,
+                                    sd)
         cv = self._cv_target()
         seg = None if cv is not None else self._segment_target()
         pp = None if (cv is not None or seg is not None) \
@@ -1574,6 +1628,82 @@ class Gumball:
             "typed": "", "armed": False, "moved": False,
         }
         vp.selection.rebuilding = self.rebuilding_id()
+        return True
+
+    def _begin_subd(self, handle, px, py, modifiers, anchor, axes, sd):
+        """A drag of held Sub-D parts. With Ctrl on an arrow, or on the
+        box on it, the held faces are extruded first and the drag moves
+        the extruded faces: walls grow behind them as they go, Rhino's
+        way of pulling a Sub-D's face out."""
+        vp = self.vp
+        faces = {}
+        for oid, kind, idx in vp.selection.subobjects:
+            if kind == "face":
+                faces.setdefault(oid, []).append(int(idx))
+        grow = bool(faces) and (handle[0] == "ext" or (
+            handle[0] == "move" and _ctrl_held(modifiers)))
+        if handle[0] == "ext" and not grow:
+            return False
+        originals = {oid: vp.scene.get(oid).shape for oid in sd[0]
+                     if vp.scene.get(oid) is not None}
+        if not originals:
+            return False
+        held = {k: list(v) for k, v in sd[0].items()}
+        before = None
+        vp.window_checkpoint("gumball extrude" if grow
+                             else "gumball " + handle[0])
+        if grow:
+            from ..core import subd_edit as se
+            before = dict(originals)
+            for oid, fs in faces.items():
+                grown = se.extrude_faces(originals[oid], fs,
+                                         offset=(0.0, 0.0, 0.0))
+                vp.scene.replace_shape(oid, grown)
+                originals[oid] = grown
+                held[oid] = grown.part_vertices(fs).tolist()
+            handle = ("move", handle[1])
+        return self._start(handle, px, py, anchor, axes, originals,
+                           subd=held, subd_before=before)
+
+    def _start(self, handle, px, py, anchor, axes, originals, **extra):
+        """The drag a part held outside the B-rep paths begins: the same
+        reference on the handle as any other, and nothing else to set."""
+        vp = self.vp
+        origin, direction = vp._eye().ray_through(px, py, vp.width(),
+                                                  vp.height())
+        kind, i = handle
+        if kind in ("move", "scale"):
+            ref = ray_line_parameter(origin, direction, anchor, axes[i])
+        elif kind == "pad":
+            ref = ray_plane_any(origin, direction, anchor, axes[i])
+        elif kind == "rot":
+            hit = ray_plane_any(origin, direction, anchor, axes[i])
+            if hit is None or np.linalg.norm(hit - anchor) < 1e-9:
+                ref = None
+            else:
+                ref = (hit - anchor) / np.linalg.norm(hit - anchor)
+        else:
+            ref = None
+        if ref is None:
+            before = extra.get("subd_before")
+            for oid, shape in (before or {}).items():
+                vp.scene.replace_shape(oid, shape)
+            vp.window_discard_checkpoint()
+            return False
+        self.drag = {
+            "handle": handle, "anchor": anchor, "axes": axes,
+            "originals": originals, "cvs": None, "segments": None,
+            "segment_mids": {}, "parts": None, "pp": None,
+            "pp_planar": True, "multiface": None, "fillet": None,
+            "chamfer": False, "edge_move": None, "edge_dir": None,
+            "face_grow": False, "face_normal": None,
+            "turned": 0.0, "reshaped": False, "tilt_axis": None,
+            "extrude": None, "made": {},
+            "ref": ref, "last_label": "", "offset": np.zeros(3),
+            "typed": "", "armed": False, "moved": False,
+        }
+        self.drag.update(extra)
+        vp.selection.rebuilding = None
         return True
 
     def drag_to(self, px, py, modifiers) -> str:
@@ -1861,7 +1991,9 @@ class Gumball:
         """Held control points and held curve segments take the transform
         as a point map `at`; whole objects take it as the shape transform
         `whole`, which is the 4x4 `matrix` when one is given."""
-        if self.drag.get("cvs"):
+        if self.drag.get("subd"):
+            self._apply_subd(at)
+        elif self.drag.get("cvs"):
             self._apply_cvs(at)
         elif self.drag.get("segments"):
             self._apply_segments(at)
@@ -2044,6 +2176,21 @@ class Gumball:
             except (g.GeometryError, IndexError):
                 pass
 
+    def _apply_subd(self, at):
+        """Each held cage vertex where `at` puts it, from the cage the drag
+        began with (see _apply_cvs). The cage keeps its topology, so the
+        new shape shares its subdivision with the old and only the points
+        are worked out again."""
+        d = self.drag
+        for obj_id, idxs in d["subd"].items():
+            original = d["originals"].get(obj_id)
+            if original is None or self.vp.scene.get(obj_id) is None:
+                continue
+            V = original.vertices.copy()
+            for i in idxs:
+                V[i] = at(np.asarray(V[i], float))
+            self.vp.scene.replace_shape(obj_id, original.with_vertices(V))
+
     def _apply_segments(self, at):
         """Put each held segment where `at` says, from the shape the drag
         began with every time (see _apply_cvs), and note where its middle
@@ -2147,6 +2294,13 @@ class Gumball:
             float(np.linalg.norm(d["offset"])) > 1e-9
             or abs(float(d.get("turned", 0.0))) > 1e-9
             or bool(d.get("reshaped")))
+        if d is not None and d.get("subd_before") and not changed:
+            # an extrude let go where it began grew walls of no height:
+            # put the cage back as it was, and the undo step with it
+            for oid, shape in d["subd_before"].items():
+                if self.vp.scene.get(oid) is not None:
+                    self.vp.scene.replace_shape(oid, shape)
+            self.vp.window_discard_checkpoint()
         if changed:
             if d.get("pp") and d.get("pp_planar", True):
                 self._resync_face(d)         # curved offsets keep their index

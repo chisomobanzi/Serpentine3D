@@ -107,6 +107,19 @@ DEFAULTS = {
     "aliases": {},                     # alias -> command name
     "shortcuts": DEFAULT_SHORTCUTS,    # key sequence -> command name
     "shortcut_defaults_version": SHORTCUT_DEFAULTS_VERSION,
+    # The floating control over the panes: which edge of them it keeps
+    # to (bottom | left | right | top), and, once set, how present it is
+    # (open | auto, shrinking while the view moves | minimised, a sliver
+    # that opens for a command | off). No default for that: the capsule
+    # picks open on a first launch and minimised for anyone coming from
+    # an earlier version, and keeps it (ui/capsule.py).
+    "capsule": {
+        "edge": "bottom",
+    },
+    # The Library's pinned tools, by command name, in the order pinned.
+    "library": {
+        "pinned": [],
+    },
     "display": {
         "grid_extent": 100,
         "grid_major": 10,
