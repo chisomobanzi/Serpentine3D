@@ -10,6 +10,13 @@
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
 
+### Fixed
+
+- **`serp3d --help` prints its options** instead of opening the app.
+  `serp3d-batch --help` shows its usage rather than looking for a script
+  called "--help", and `serp3d-mcp --help` explains how to connect a client
+  rather than starting the server and waiting on the terminal.
+
 ## 0.15.0 (2026-12-11)
 
 ### Added

@@ -18,6 +18,25 @@ import sys
 
 from . import version_line
 
+USAGE = """\
+usage: serp3d [FILE]
+       serp3d replay JOURNAL [options]
+
+Serpentine3D, an open-source NURBS modeller and drafting tool.
+
+  FILE            open a .serp, .3dm, .step or other supported file
+  -h, --help      show this help and exit
+  -V, --version   print the version and exit
+  --mcp           run the MCP server, as serp3d-mcp does
+  --selftest      check that this build works, without opening a window
+  replay JOURNAL  re-run a session journal (serp3d replay --help)
+
+Related commands:
+  serp3d-batch SCRIPT.py  run a script with no window (serp3d-batch --help)
+  serp3d-mcp              connect an MCP client to a running Serpentine3D
+
+Documentation: https://chisomobanzi.github.io/Serpentine3D/docs/"""
+
 
 def _apply_ui_scale() -> None:
     """Honour the saved interface scale (Settings → Display).
@@ -115,6 +134,14 @@ def main() -> int:
     # 150 MB of OpenCASCADE to tell you.
     if "--version" in sys.argv or "-V" in sys.argv:
         print(version_line())
+        return 0
+
+    # The same, for the first thing anyone types at a new command. Without
+    # it the flag was ignored like any other dash argument and the whole app
+    # opened. Replay has options of its own, so its help is its own.
+    args = sys.argv[1:]
+    if ("--help" in args or "-h" in args) and args[0] != "replay":
+        print(USAGE)
         return 0
 
     if "--mcp" in sys.argv:
