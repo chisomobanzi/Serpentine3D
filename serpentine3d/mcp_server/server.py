@@ -19,6 +19,18 @@ from mcp.server.mcpserver import Image, MCPServer
 
 PORT_FILE = os.path.expanduser("~/.serpentine3d/rpc.port")
 
+USAGE = """\
+usage: serp3d-mcp
+
+The Serpentine3D MCP server. It speaks MCP on stdin and stdout and passes
+tool calls to a running Serpentine3D, so start the app first (serp3d), then
+register this server with your MCP client, for example:
+
+    claude mcp add serpentine3d -- serp3d-mcp
+
+  -h, --help      show this help and exit
+  -V, --version   print the version and exit"""
+
 mcp = MCPServer(
     "serpentine3d",
     instructions=(
@@ -272,6 +284,11 @@ def main():
     if "--version" in sys.argv or "-V" in sys.argv:
         from .. import version_line
         print(version_line())
+        return 0
+    # Run by hand, the server would sit waiting on stdin for an assistant
+    # that is never coming, which reads as a hang.
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(USAGE)
         return 0
     mcp.run()
 
