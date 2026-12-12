@@ -11,6 +11,14 @@
   installs the app and its `serp3d-batch` and `serp3d-mcp` commands on any
   platform with Python 3.10 or newer.
 
+- **A SpaceMouse works on Windows** (#178). Until now Serpentine3D found a
+  3Dconnexion device only through spacenavd or `/dev/input`, both Linux, so
+  on Windows it did nothing. With 3Dconnexion's 3DxWare driver installed,
+  motion now comes from its SDK; without it, the device is read straight
+  from Windows' own HID stack, so it works with no vendor driver at all.
+  The `spacemouse` command says which way it is connected, and calibration
+  (*Settings → Mouse → Calibrate…*) works with both.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath
