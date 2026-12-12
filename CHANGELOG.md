@@ -4,6 +4,24 @@
 
 ### Added
 
+- **Smart guides.** While a command wants a point, rest on a snap for a
+  moment and it becomes a tracked point. The cursor then lines up with it
+  along the construction plane's X and Y, and with the last point you
+  picked, on a dashed guide in the axis's colour. Where two guides cross is
+  a snap, the corner nothing in the model marks, and so is where a guide
+  meets a curve. A tracked end carries the line on past itself, and resting
+  on an edge offers its direction from the last point to draw parallel or
+  square to it. A label by the cursor names what it is on, for every object
+  snap too. A tap of Ctrl tracks the spot under the cursor at once, and a
+  double tap clears them all (the Ctrl tap is felixhudson's, from #156).
+  Tab, Ortho and the
+  Ctrl+click elevator stop level with a tracked point, so a height can match
+  a corner. A number typed on a tracked point's guide is measured from that
+  point, so a line can start 20 past a corner. Hold Alt for a click free of
+  snaps and guides. Object snaps always win over a guide. *Toggle Smart
+  Guides* on the Drafting menu, or `smarttrack`, turns them off, and
+  Settings › Object Snaps sets the rest time, angle steps and which guides
+  are offered.
 - **More ways to install.** On Windows, `winget install
   ChisomoBanzi.Serpentine3D` installs the same build as the download (the
   winget package follows each release, sometimes a day or two behind). And

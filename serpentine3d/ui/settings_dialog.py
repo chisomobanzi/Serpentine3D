@@ -520,8 +520,84 @@ class SettingsDialog(QDialog):
             cb.toggled.connect(self._osnaps_changed)
             layout.addWidget(cb)
             self.os_boxes[t] = cb
+        self._smart_guides_section(layout)
         layout.addStretch(1)
         return w
+
+    def _smart_guides_section(self, layout):
+        """Smart guides: what tracks a point, and which lines it lends."""
+        sg = self.window.viewport.snaps.guides
+        layout.addSpacing(8)
+        layout.addWidget(_section(
+            "Smart guides",
+            "While a point is wanted, rest on a snap (or tap Ctrl) to track "
+            "it, and the cursor lines up with it. Two quick taps of Ctrl "
+            "clear them; hold Alt for a pick free of snaps and guides."))
+        self.sg_master = QCheckBox("Smart guides")
+        self.sg_master.setChecked(sg.enabled)
+        self.sg_master.toggled.connect(self._smart_guides_changed)
+        layout.addWidget(self.sg_master)
+        labels = {
+            "rest": "Rest on a snap to track it",
+            "from_last": "Line up along X and Y from the last point",
+            "extensions": "Carry a tracked end on past itself",
+            "parallels": "Parallel and perpendicular to an edge you rest on",
+        }
+        self.sg_boxes = {}
+        for key, text in labels.items():
+            cb = QCheckBox(text)
+            cb.setChecked(bool(getattr(sg, key)))
+            cb.toggled.connect(self._smart_guides_changed)
+            layout.addWidget(cb)
+            self.sg_boxes[key] = cb
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Rest for"))
+        self.sg_rest_ms = QSpinBox()
+        self.sg_rest_ms.setRange(150, 1500)
+        self.sg_rest_ms.setSingleStep(50)
+        self.sg_rest_ms.setSuffix(" ms")
+        self.sg_rest_ms.setValue(int(sg.rest_ms))
+        self.sg_rest_ms.valueChanged.connect(self._smart_guides_changed)
+        row.addWidget(self.sg_rest_ms)
+        row.addSpacing(16)
+        row.addWidget(QLabel("Keep"))
+        self.sg_points = QSpinBox()
+        self.sg_points.setRange(1, 12)
+        self.sg_points.setSuffix(" points")
+        self.sg_points.setValue(int(sg.max_points))
+        self.sg_points.valueChanged.connect(self._smart_guides_changed)
+        row.addWidget(self.sg_points)
+        row.addSpacing(16)
+        row.addWidget(QLabel("Angle steps"))
+        self.sg_angle = QComboBox()
+        for text, deg in (("Off", 0), ("15°", 15), ("30°", 30), ("45°", 45)):
+            self.sg_angle.addItem(text, deg)
+        self.sg_angle.setCurrentIndex(
+            max(0, self.sg_angle.findData(int(sg.angle_step))))
+        self.sg_angle.currentIndexChanged.connect(self._smart_guides_changed)
+        row.addWidget(self.sg_angle)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self._sg_dependents = [*self.sg_boxes.values(), self.sg_rest_ms,
+                               self.sg_points, self.sg_angle]
+        for widget in self._sg_dependents:
+            widget.setEnabled(sg.enabled)
+
+    def _smart_guides_changed(self, *_):
+        sg = self.window.viewport.snaps.guides
+        values = {key: cb.isChecked() for key, cb in self.sg_boxes.items()}
+        values.update(enabled=self.sg_master.isChecked(),
+                      rest_ms=int(self.sg_rest_ms.value()),
+                      max_points=int(self.sg_points.value()),
+                      angle_step=int(self.sg_angle.currentData() or 0))
+        for key, value in values.items():
+            setattr(sg, key, value)
+            self.cfg.set("smart_guides", key, value)
+        del sg.tracked[:-sg.max_points]
+        if not sg.enabled:
+            sg.clear()
+        for widget in self._sg_dependents:
+            widget.setEnabled(sg.enabled)
 
     def _osnaps_changed(self, *_):
         vp = self.window.viewport
@@ -1005,5 +1081,9 @@ class SettingsDialog(QDialog):
         for t in SNAP_TYPES:
             vp.snaps.types[t] = t in ("end", "mid", "center", "quad", "int")
         vp.grid_snap = False
+        from ..core.guides import SmartGuides
+        fresh = SmartGuides()
+        for key, value in fresh.settings().items():
+            setattr(vp.snaps.guides, key, value)
         self.window.osnap_bar.refresh()
         self.accept()

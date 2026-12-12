@@ -9,7 +9,7 @@ import sys
 
 import numpy as np
 from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QCursor, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDockWidget, QFileDialog, QInputDialog, QMainWindow,
     QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
@@ -28,6 +28,7 @@ from .core.scene import Scene
 from .core.selection import SelectionManager
 from .ui import theme
 from .ui.command_line import CommandLine
+from .ui.ctrl_tap import CtrlTap
 from .ui.dialogs import untether
 from .ui.layers_panel import LayersPanel
 from .ui.properties import PropertiesPanel, SubjectTitleBar
@@ -252,6 +253,12 @@ class MainWindow(QMainWindow):
         self._offered_form = None
         self.ctx.add_echo_listener(self.command_line.echo)
         self.processor.add_listener(self._sync_command_state)
+        # a tap of Ctrl tracks a point; heard on the whole application, since
+        # the keyboard belongs to the command line, but only while a point is
+        # wanted (see _listen_for_taps)
+        self._ctrl_tap = CtrlTap(self._tap_guide, self,
+                                 on_modifier=self._repick_under_cursor)
+        self._ctrl_tap_on = False
         self.processor.add_listener(self._resume_dropped_imports)
         self.processor.add_listener(self._after_hatch_patterns)
 
@@ -777,6 +784,7 @@ class MainWindow(QMainWindow):
         # between panes. The index caches world geometry; each query supplies
         # its own camera and pending picks, so every pane can share it.
         vp.snaps = self.viewport.snaps
+        vp.guidesChanged.connect(self._repaint_guides)
         vp.setAcceptDrops(True)
         vp.installEventFilter(self)
         vp.displayModeChanged.connect(self._update_status)
@@ -1211,6 +1219,9 @@ class MainWindow(QMainWindow):
                      lambda: self.run_command("ortho"), binding="ortho")
         self._action(m_draft, "Toggle Grid Snap", None,
                      lambda: self.run_command("gridsnap"), binding="gridsnap")
+        self._action(m_draft, "Toggle Smart Guides", None,
+                     lambda: self.run_command("smarttrack"),
+                     binding="smarttrack")
 
         m_tools = mb.addMenu("&Tools")
         # still bound as "commandpalette", so a shortcut someone changed
@@ -1267,7 +1278,8 @@ class MainWindow(QMainWindow):
         # and replace its repeat target with the toggle.
         control = resolve(name)
         if (self.processor.busy and control is not None
-                and control.name in ("ortho", "gridsnap", "gumball")):
+                and control.name in ("ortho", "gridsnap", "gumball",
+                                     "smarttrack")):
             for _ in control.fn(self.ctx):
                 pass
             self.osnap_bar.refresh()
@@ -1351,6 +1363,64 @@ class MainWindow(QMainWindow):
         """A keyword chip answers the prompt outright, as typing it would."""
         self.processor.provide_text(word)
         self.command_line.focus()
+
+    def _listen_for_taps(self, on: bool):
+        """Hear Ctrl taps only while a point is wanted.
+
+        A filter on the whole application sees every event it delivers, so it
+        goes on with a pick and comes off after; #156 left it on for good, one
+        more per window ever built.
+        """
+        if on == self._ctrl_tap_on:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            if on:
+                app.installEventFilter(self._ctrl_tap)
+            else:
+                app.removeEventFilter(self._ctrl_tap)
+        self._ctrl_tap_on = on
+
+    def _pane_under_cursor(self):
+        """The visible pane the mouse is over, and where in it, or None.
+
+        The cursor and not the active pane, which is only the last one
+        clicked: a tap with the mouse over a panel is nobody's.
+        """
+        at = QCursor.pos()
+        for vp in self.all_viewports():
+            here = vp.mapFromGlobal(at)
+            if vp.isVisible() and vp.rect().contains(here):
+                return vp, here
+        return None
+
+    def _tap_guide(self, double: bool = False):
+        """A tap of Ctrl tracks the spot under the cursor, or lets go of the
+        tracked point there; two quick taps clear them all."""
+        if QApplication.activeModalWidget() is not None:
+            return
+        if not isinstance(self.processor.request, PointReq):
+            return
+        if double:
+            self.viewport.snaps.guides.clear()
+            self._repaint_guides()
+            return
+        found = self._pane_under_cursor()
+        if found is not None:
+            vp, here = found
+            vp.tap_guide(here.x(), here.y())
+
+    def _repick_under_cursor(self):
+        """Shift or Alt went down or up: the pick under the still cursor
+        changes, so work it out again rather than wait for the mouse."""
+        found = self._pane_under_cursor()
+        if found is not None:
+            found[0].repick()
+
+    def _repaint_guides(self):
+        """A tracked point came or went: every pane shows the change."""
+        for vp in self.all_viewports():
+            vp.update()
 
     def _toggle_direction_lock(self):
         """Tab while a point is wanted: freeze the direction, type a length.
@@ -1477,6 +1547,9 @@ class MainWindow(QMainWindow):
             space = active.space if active is not None else "model"
             if self.ctx.paper_points:
                 space = "paper"
+            self._listen_for_taps(True)
+            if base is not None:
+                self.viewport.snaps.guides.forget(base)
             for vp in self.all_viewports():
                 vp.set_point_mode(True)
                 vp.snap_base = base
@@ -1494,6 +1567,10 @@ class MainWindow(QMainWindow):
                     self.command_line.input.text(), use_cursor=True)
         else:
             self._last_cursor_world = None
+            self._listen_for_taps(False)
+            if not busy:
+                # scaffolding for the drawing under way, gone when it is
+                self.viewport.snaps.guides.clear()
             for vp in self.all_viewports():
                 vp.set_point_mode(False)
                 vp.snap_base = None
@@ -2655,6 +2732,7 @@ class MainWindow(QMainWindow):
         # user chose with default-constructed geometry.
         if self.isVisible():
             self._remember_window()
+        self._listen_for_taps(False)
         # A raytraced pane renders on threads of its own, and every pane
         # meshes on workers: stop them with the window, not whenever the
         # interpreter gets round to it.

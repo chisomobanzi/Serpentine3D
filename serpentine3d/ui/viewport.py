@@ -15,14 +15,15 @@ from typing import NamedTuple
 import numpy as np
 import shiboken6
 from OpenGL import GL
-from PySide6.QtCore import QPoint, QTimer, Qt, Signal
-from PySide6.QtGui import QCursor, QOpenGLContext
+from PySide6.QtCore import QPoint, QRectF, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QCursor, QOpenGLContext, QPainter, QPen
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from ..core import clipping as _clipping
 from ..core import linetype as _lt
 from ..core import spatial
+from ..core.guides import TRACKABLE as _TRACKABLE
 from ..core.tessellate import box_segments as _bbox_segments
 from ..core.tessellate import merged
 from ..utils import config as _cfg
@@ -1411,6 +1412,89 @@ class _ThickBatch:
         GL.glDeleteBuffers(2, [self.vbo, self.ebo])
 
 
+class _RestRing(QWidget):
+    """The ring that closes round a snap the cursor is resting on.
+
+    It says a point is about to be tracked before it is, so a pause is
+    never a surprise. A widget of its own over the pane rather than part of
+    the GL drawing, because it animates: redrawing a heavy model sixty
+    times a second for a ring would slow the very pause it is timing.
+    """
+
+    SIZE = 30
+    RADIUS = 11.0
+    LEAD_S = 0.12       # a glance at a snap shows nothing at all
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.resize(self.SIZE, self.SIZE)
+        self.hide()
+        self._t0 = 0.0
+        self._span = 0.45
+        self._popped = None          # when it closed, for the pop after
+        self._tick = QTimer(self)
+        self._tick.setInterval(16)
+        self._tick.timeout.connect(self._step)
+
+    @property
+    def waiting(self) -> bool:
+        return self._tick.isActive() and self._popped is None
+
+    def start(self, x: float, y: float, seconds: float):
+        self.move(int(round(x)) - self.SIZE // 2,
+                  int(round(y)) - self.SIZE // 2)
+        self._t0 = time.monotonic()
+        self._span = max(seconds, 1e-3)
+        self._popped = None
+        self._tick.start()
+        self.update()
+
+    def pop(self):
+        """The rest ran out: a quick ring outward, then gone."""
+        self._popped = time.monotonic()
+        if not self._tick.isActive():
+            self._tick.start()
+        self.show()
+
+    def stop(self):
+        self._tick.stop()
+        self._popped = None
+        self.hide()
+
+    def _step(self):
+        now = time.monotonic()
+        if self._popped is not None and now - self._popped > 0.28:
+            self.stop()
+            return
+        lead = now - self._t0 > self.LEAD_S
+        if lead != self.isVisible():
+            self.setVisible(lead)
+        self.update()
+
+    def paintEvent(self, _ev):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        gold = QColor.fromRgbF(*theme.SELECTION_COLOR)
+        c = self.SIZE / 2.0
+        if self._popped is not None:
+            k = min(1.0, (time.monotonic() - self._popped) / 0.28)
+            gold.setAlphaF(1.0 - k)
+            painter.setPen(QPen(gold, 1.5))
+            r = 4.0 + 10.0 * k
+            painter.drawEllipse(QRectF(c - r, c - r, 2 * r, 2 * r))
+            return
+        k = ((time.monotonic() - self._t0 - self.LEAD_S)
+             / max(self._span - self.LEAD_S, 1e-3))
+        if k <= 0:
+            return
+        painter.setPen(QPen(gold, 1.5))
+        r = self.RADIUS
+        painter.drawArc(QRectF(c - r, c - r, 2 * r, 2 * r), 90 * 16,
+                        -int(min(k, 1.0) * 360 * 16))
+
+
 class Viewport(QOpenGLWidget):
     objectClicked = Signal(str, object)     # object id, modifiers
     emptyClicked = Signal(object)           # modifiers
@@ -1419,6 +1503,7 @@ class Viewport(QOpenGLWidget):
     mouseWorldMoved = Signal(object)        # (x, y, z) while in point-input mode
     cvEditBegan = Signal()                  # control-point drag started
     escapePressed = Signal()
+    guidesChanged = Signal()                # a point tracked, dropped, cleared
     tabPressed = Signal()                   # Tab while a point is wanted
     enterShortcut = Signal()                # right-click without dragging
     popupRequested = Signal()               # middle-click without dragging
@@ -1495,6 +1580,17 @@ class Viewport(QOpenGLWidget):
         self._draw_readout.setVisible(False)
         self._draw_readout.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        # What the cursor is on: the snap or the smart guide, by name. Its
+        # own label above the leg's, so the number keeps its place and its
+        # text, and a first point with no leg still says what it caught.
+        self._pick_label = QLabel(self)
+        self._pick_label.setStyleSheet(
+            "QLabel { background: rgba(20,21,24,225); color: #e6e7ea;"
+            " border: 1px solid #4a4b52; border-radius: 4px;"
+            " padding: 2px 7px; font-family: monospace; }")
+        self._pick_label.setVisible(False)
+        self._pick_label.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._draw_span = None              # (from, to) of the open leg
         self._draw_frame = None             # (sides, corner) when it is a box
         self._choice_hover = None           # row the object chooser is on
@@ -1512,6 +1608,16 @@ class Viewport(QOpenGLWidget):
         from ..core.snaps import SnapIndex
         self.snaps = SnapIndex(scene, config)
         self._active_snap = None            # (point, kind) under cursor
+        self._guide_hit = None              # the smart guide that put it there
+        self._point_guide_line = None       # the command guide the pick is on
+        self._meeting = None                # (base, revision, directions)
+        # a cursor resting on a snap tracks it once the rest runs out
+        self._rest = None                   # (key, pos, snap) being timed
+        self._rest_done = None              # the key last acted on
+        self._rest_timer = QTimer(self)
+        self._rest_timer.setSingleShot(True)
+        self._rest_timer.timeout.connect(self._rested)
+        self._rest_ring = _RestRing(self)
         self.snap_base = None               # reference point for perp snap
         self.point_axis = None              # (base, axis) while axis-locked
         self.point_guides = None            # lines the pick snaps onto, but
@@ -2349,6 +2455,7 @@ class Viewport(QOpenGLWidget):
         self._draw_readout.move(x, y)
         self._draw_readout.setVisible(True)
         self._draw_readout.raise_()
+        self._show_pick()
 
     def _paint_technical(self, w, h):
         """Model-space technical view: parallel-projection HLR linework."""
@@ -4121,8 +4228,9 @@ class Viewport(QOpenGLWidget):
                 if self.point_mode and self.space == "model" else None)
         guides = (self.point_guides
                   if self.point_mode and self.space == "model" else None)
+        tracked, live = self._guides_to_draw()
         if (len(pts) == 0 and not markers and snap is None and held is None
-                and not guides):
+                and not guides and not tracked and live is None):
             return
         segs = [pts] if len(pts) else []
         # screen-scaled cross markers at picked points
@@ -4143,6 +4251,8 @@ class Viewport(QOpenGLWidget):
                 self._frame_anchor))
             self._draw_lines(self._preview, mvp,
                              (*theme.SELECTION_COLOR, 0.35), 1.0)
+        if tracked or live is not None:
+            self._draw_smart_guides(mvp, tracked, live)
         on_line = snap is not None and snap[1] == "tan"
         for base, axis in guides or ():
             # a tangent line to move along: the colour of the control points
@@ -4183,6 +4293,62 @@ class Viewport(QOpenGLWidget):
             self._draw_lines(self._preview, mvp,
                              _snap_marker_color(self.space), 2.0)
         GL.glEnable(GL.GL_DEPTH_TEST)
+
+    def _guides_to_draw(self):
+        """(tracked points, the live hit) while a model pick is under way."""
+        sg = self.snaps.guides
+        if not (self.point_mode and self.space == "model" and sg.enabled):
+            return (), None
+        tracked = tuple(sg.tracked)
+        if sg.borrowed_edge is not None and sg.parallels:
+            tracked = tracked + (sg.borrowed_edge,)
+        return tracked, sg.live
+
+    def _draw_smart_guides(self, mvp, tracked, live):
+        """The guide the cursor is on, dashed, and the tracked points.
+
+        Only the live guide is drawn: a tracked point is a small cross until
+        the cursor comes near one of its lines, so a handful of them never
+        cross-hatch the view.
+        """
+        w, h = self.width(), self.height()
+        if live is not None:
+            at = np.asarray(live.point, float)
+            px = float(cv_marker_size(at, self.camera, w, h, 1.0)[0])
+            for top, foot in live.plumbs:
+                # where a guide comes down from a point above the plane
+                self._preview.update(rebased(
+                    _dashes(np.asarray(top, float), np.asarray(foot, float),
+                            2.0 * px, 4.0 * px, 0.0).reshape(-1, 3),
+                    self._frame_anchor))
+                self._draw_lines(self._preview, mvp,
+                                 (*theme.GUIDE_OTHER, 0.35), 1.0)
+            for start, end, kind, source in live.draw:
+                self._preview.update(rebased(
+                    _dashes(np.asarray(start, float), np.asarray(end, float),
+                            6.0 * px, 4.0 * px, 44.0 * px).reshape(-1, 3),
+                    self._frame_anchor))
+                # the last point's guides sit a shade back from the ones you
+                # chose to track
+                self._draw_lines(self._preview, mvp,
+                                 (*_GUIDE_COLOURS.get(kind, theme.GUIDE_OTHER)[:3],
+                                  0.7 if source == "last" else 0.95), 1.0)
+        edges = [t for t in tracked if not hasattr(t, "point")]
+        tracked = [t for t in tracked if hasattr(t, "point")]
+        if edges:
+            # the edge whose direction is on offer, lit in the guides' colour
+            self._preview.update(rebased(np.asarray(edges, float).reshape(
+                -1, 3), self._frame_anchor))
+            self._draw_lines(self._preview, mvp, (*theme.GUIDE_PARALLEL, 0.8),
+                             2.0)
+        if tracked:
+            right, up = self.camera.right_up()
+            pts = np.array([t.point for t in tracked], float)
+            sizes = cv_marker_size(pts, self.camera, w, h, 5.0)
+            segs = np.concatenate([_snap_marker("tracked", p, right, up, s)
+                                   for p, s in zip(pts, sizes)])
+            self._preview.update(rebased(segs, self._frame_anchor))
+            self._draw_lines(self._preview, mvp, theme.TRACKED_POINT, 1.5)
 
     def _draw_subd_cages(self, mvp):
         """A Sub-D with a face, edge or vertex held shows its cage, so what
@@ -4810,6 +4976,7 @@ class Viewport(QOpenGLWidget):
         if on != self._readout_wanted:
             self._readout_wanted = on
             self._update_draw_readout()
+            self._show_pick()
 
     def set_point_mode(self, on: bool):
         self.point_mode = on
@@ -4819,6 +4986,11 @@ class Viewport(QOpenGLWidget):
             self.set_preview(None)
             self.dir_lock = None
             self._lock_owner = None
+            self._guide_hit = None
+            self._pick_label.setVisible(False)
+            self._rest_timer.stop()
+            self._rest_ring.stop()
+            self._rest = self._rest_done = None
 
     @staticmethod
     def _same_point(a, b) -> bool:
@@ -4853,7 +5025,7 @@ class Viewport(QOpenGLWidget):
         return self._locked_axis()
 
     def aim_direction(self, px: float | None = None,
-                      py: float | None = None):
+                      py: float | None = None, guides: bool = True):
         """Where the rubber band is pointing, for a typed length to run along.
 
         Rhino's distance constraint. The base point and the cursor between
@@ -4866,14 +5038,18 @@ class Viewport(QOpenGLWidget):
         the direction on screen: an object snap, the grid, and ortho have
         all had their say by then.
         """
-        if self.snap_base is None:
-            return None
         if px is None:
             if self._last_mouse is None:
                 return None
             px, py = self._last_mouse.x(), self._last_mouse.y()
-        aim = self.world_point_at(px, py)
-        if aim is None:
+        aim = self.world_point_at(px, py, guides=guides)
+        hit = self._guide_hit
+        if aim is not None and hit is not None and hit.measure:
+            # on a tracked point's guide the number is measured from that
+            # point, along the guide: AutoCAD's tracking, and it needs no
+            # base point, so a first point can start 20 past a corner
+            return hit.along
+        if self.snap_base is None or aim is None:
             return None
         base = np.asarray(self.snap_base, float)
         d = np.asarray(aim, float) - base
@@ -5428,13 +5604,18 @@ class Viewport(QOpenGLWidget):
         self.set_preview(None)
         self.update()
 
-    def world_point_at(self, px: float, py: float):
+    def world_point_at(self, px: float, py: float, guides: bool = True):
         """Point for the pixel: object snap if near one, else CPlane (z=0).
 
         On a sheet this is paper millimetres (x, y, 0) — except inside an
         entered detail, where a command asking for a model point gets the
         model point that detail is showing. `point_space` is what says which
-        of the two the caller means."""
+        of the two the caller means.
+
+        In the model, smart guides come after the object snaps and before
+        the plane; `guides=False` leaves them out, for a number typed
+        through the API, which no cursor is aiming."""
+        self._guide_hit = None
         if self.space != "model":
             self._active_snap = None
             x, y = self.layout_view.screen_to_paper(px, py)
@@ -5487,6 +5668,13 @@ class Viewport(QOpenGLWidget):
                 else:
                     x = bx
             return (float(x), float(y), 0.0)
+        # Alt held is a free click: no snap and no guide, the way Rhino's Alt
+        # suspends its object snaps. A pull you cannot switch off leaves the
+        # spots beside what it pulls to out of reach.
+        free = self._snaps_held_off()
+        sg = self.snaps.guides
+        steer = guides and not free and sg.enabled
+        sg.live = None
         locked = self._locked_axis() or self.point_axis
         if locked is not None:
             base, axis = (np.asarray(v, float) for v in locked)
@@ -5495,11 +5683,12 @@ class Viewport(QOpenGLWidget):
             # left no way to run a line out to the height of something
             # already drawn. The snap cannot pull the point off the line,
             # but it can say where along it the thing it found sits.
-            snap = self.snaps.find(self.camera, px, py, self.width(),
-                                   self.height(), base_point=self.snap_base,
-                                   pending_points=self.pending_points,
-                                   picked_points=self.picked_points,
-                                   clip=self._clip_vectors(self.view_key))
+            snap = None if free else self.snaps.find(
+                self.camera, px, py, self.width(), self.height(),
+                base_point=self.snap_base,
+                pending_points=self.pending_points,
+                picked_points=self.picked_points,
+                clip=self._clip_vectors(self.view_key))
             if snap is not None:
                 self._active_snap = snap
                 t = float(np.dot(np.asarray(snap[0], float) - base, unit))
@@ -5510,23 +5699,56 @@ class Viewport(QOpenGLWidget):
             t = ray_line_parameter(origin, direction, base, axis)
             if t is None:
                 return None
+            if steer:
+                # the line holds the cursor; a tracked point can only say
+                # where along it to stop: the elevator at a corner's height
+                stop = sg.stop_on(self.camera, self.width(), self.height(),
+                                  px, py, base, unit, base + t * unit,
+                                  cplane=self.cplane)
+                if stop is not None:
+                    return self._take_guide(stop)
             if self.grid_snap:
                 t = round(t / self.grid_snap_step) * self.grid_snap_step
             return tuple(float(c) for c in base + t * unit)
-        snap = self.snaps.find(self.camera, px, py, self.width(),
-                               self.height(), base_point=self.snap_base,
-                               pending_points=self.pending_points,
-                               picked_points=self.picked_points,
-                               clip=self._clip_vectors(self.view_key))
+        snap = None if free else self.snaps.find(
+            self.camera, px, py, self.width(), self.height(),
+            base_point=self.snap_base, pending_points=self.pending_points,
+            picked_points=self.picked_points,
+            clip=self._clip_vectors(self.view_key))
         if snap is not None:
             self._active_snap = snap
             return snap[0]
         self._active_snap = None
-        on = self._on_point_guide(px, py)
+        # ortho constrains to the dominant CPlane axis from the base point;
+        # Shift is the momentary override (toggles the persistent setting)
+        shift = bool(QApplication.queryKeyboardModifiers()
+                     & Qt.KeyboardModifier.ShiftModifier)
+        ortho = self.snap_base is not None and (self.ortho != shift)
+        # A command's own guide (Move's tangent line) is its offer for this
+        # pick, so it takes the cursor before smart guides do, and like a
+        # held line it stops level with the points you tracked.
+        on = None if free else self._on_point_guide(px, py)
         if on is not None:
+            if steer and self._point_guide_line is not None:
+                line_base, line_unit = self._point_guide_line
+                stop = sg.stop_on(self.camera, self.width(), self.height(),
+                                  px, py, line_base, line_unit,
+                                  np.asarray(on, float), cplane=self.cplane)
+                if stop is not None:
+                    return self._take_guide(stop)
             # marked like any other snap, so you can see it has caught
             self._active_snap = (on, "tan")
             return on
+        if steer and not ortho:
+            hit = sg.resolve(
+                self.camera, self.width(), self.height(), px, py,
+                self.cplane, self.snap_base, meeting=self._edges_at_base(),
+                edges_near=lambda r: self.snaps.edges_near(
+                    self.camera, px, py, self.width(), self.height(), r,
+                    clip=self._clip_vectors(self.view_key)),
+                grid_step=self.grid_snap_step if self.grid_snap else 0.0)
+            if hit is not None:
+                return self._take_guide(hit)
         origin, direction = self.camera.ray_through(px, py, self.width(),
                                                     self.height())
         hit = ray_plane(origin, direction, self.cplane.origin,
@@ -5536,11 +5758,7 @@ class Viewport(QOpenGLWidget):
         if self.grid_snap:
             hit = np.asarray(
                 self.cplane.snap_to_grid(hit, self.grid_snap_step))
-        # ortho constrains to the dominant CPlane axis from the base point;
-        # Shift is the momentary override (toggles the persistent setting)
-        shift = bool(QApplication.queryKeyboardModifiers()
-                     & Qt.KeyboardModifier.ShiftModifier)
-        if self.snap_base is not None and (self.ortho != shift):
+        if ortho:
             bu, bv, bw = self.cplane.from_world(self.snap_base)
             u, v, _w = self.cplane.from_world(hit)
             # the constrained point lies on an axis THROUGH the base, so
@@ -5557,7 +5775,208 @@ class Viewport(QOpenGLWidget):
                 hit = np.asarray(self.cplane.to_world(u, bv, bw))
             else:
                 hit = np.asarray(self.cplane.to_world(bu, v, bw))
+            if steer and not self.point_frame:
+                # ortho is a held direction chosen afresh each move, so it
+                # takes its stops from tracked points as Tab's does
+                way = hit - np.asarray(self.snap_base, float)
+                if np.linalg.norm(way) > 1e-12:
+                    stop = sg.stop_on(self.camera, self.width(),
+                                      self.height(), px, py,
+                                      self.snap_base, way, hit,
+                                      cplane=self.cplane)
+                    if stop is not None:
+                        return self._take_guide(stop)
         return tuple(round(float(c), 9) for c in hit)
+
+    def _note_rest(self, pos):
+        """Start timing a rest, or keep timing one, or let one go.
+
+        On a snap that can be tracked, resting tracks it; anywhere else,
+        resting over an edge lends that edge's direction. A cursor that
+        drifts a few pixels is still resting; one that moves on is not.
+        """
+        sg = self.snaps.guides
+        if (not (sg.enabled and sg.rest and self.point_mode
+                 and self.space == "model") or self._snaps_held_off()):
+            self._forget_rest()
+            return
+        snap = self._active_snap
+        if snap is not None and snap[1] in _TRACKABLE:
+            key = ("snap", tuple(round(float(c), 9) for c in snap[0]))
+        elif snap is None and sg.parallels:
+            key = ("edge", round(pos.x() / 6.0), round(pos.y() / 6.0))
+        else:
+            self._forget_rest()
+            return
+        if key == self._rest_done:
+            return
+        if self._rest is not None and self._rest[0] == key:
+            return
+        self._rest = (key, (float(pos.x()), float(pos.y())), snap)
+        self._rest_timer.start(int(sg.rest_ms))
+        if key[0] == "snap" and not self._already_guides(snap[0]):
+            at = self._readout_anchor(snap[0])
+            if at is not None:
+                self._rest_ring.start(at[0], at[1], sg.rest_ms / 1000.0)
+        else:
+            self._rest_ring.stop()
+
+    def _forget_rest(self):
+        self._rest_timer.stop()
+        self._rest_ring.stop()
+        self._rest = self._rest_done = None
+
+    def _already_guides(self, point) -> bool:
+        """The point is the last one picked or tracked already."""
+        sg = self.snaps.guides
+        if self.snap_base is not None and np.allclose(
+                point, self.snap_base, atol=1e-9):
+            return True
+        return any(np.allclose(point, t.point, atol=1e-9) for t in sg.tracked)
+
+    def _rested(self):
+        """The rest ran out: track the snap, or borrow the edge."""
+        rest, self._rest = self._rest, None
+        if rest is None:
+            return
+        key, (px, py), snap = rest
+        self._rest_done = key
+        sg = self.snaps.guides
+        if key[0] == "snap":
+            if self._already_guides(snap[0]):
+                self._rest_ring.stop()
+                return
+            self._track(snap[0], snap[1])
+            self._rest_ring.pop()
+            return
+        edge = self.snaps.edge_at(self.camera, px, py, self.width(),
+                                  self.height(), EDGE_PICK_PX)
+        if edge is None:
+            return
+        d = np.asarray(edge[1], float) - np.asarray(edge[0], float)
+        if np.linalg.norm(d) < 1e-12:
+            return
+        sg.borrow(tuple(d / np.linalg.norm(d)), edge)
+        self.guidesChanged.emit()
+        self.update()
+
+    def _track(self, point, kind):
+        """Track a point, carrying on along any edge that ends there."""
+        exts = None
+        if kind == "end":
+            exts = self.snaps.edges_meeting(
+                point, self.camera, self.width(), self.height(),
+                clip=self._clip_vectors(self.view_key)) or None
+        added = self.snaps.guides.track(point, kind, ext=exts)
+        self.guidesChanged.emit()
+        self.update()
+        return added
+
+    def tap_guide(self, px: float, py: float) -> bool:
+        """Track the spot a click here would land on, or let go of the
+        tracked point already there (a tap of Ctrl). Returns whether
+        anything changed."""
+        sg = self.snaps.guides
+        if not (self.point_mode and self.space == "model" and sg.enabled):
+            return False
+        near = sg.tracked_near(self.camera, self.width(), self.height(),
+                               px, py)
+        if near is not None:
+            del sg.tracked[near]
+            sg.live = None
+            self.guidesChanged.emit()
+            self.update()
+            return True
+        pt = self.world_point_at(px, py)
+        if pt is None:
+            return False
+        snap = self._active_snap
+        kind = snap[1] if snap is not None and snap[1] in _TRACKABLE \
+            else "point"
+        self._track(pt, kind)
+        self.world_point_at(px, py)     # its cross, without a mouse move
+        return True
+
+    def repick(self):
+        """Work the pick out again where the cursor stands, for a key that
+        changes it (Shift, Alt) while the mouse keeps still."""
+        if not self.point_mode or self._last_mouse is None:
+            return
+        pos = self._last_mouse
+        pt = self.world_point_at(pos.x(), pos.y())
+        if pt is not None:
+            self.mouseWorldMoved.emit(pt)
+        self._show_pick(pt)
+        self.update()
+
+    def _snaps_held_off(self) -> bool:
+        """Alt is held: this pick is free of snaps and guides."""
+        return bool(QApplication.queryKeyboardModifiers()
+                    & Qt.KeyboardModifier.AltModifier)
+
+    def _take_guide(self, hit):
+        """Land the pick where a smart guide put it, and say so to every
+        pane: they draw the guide the cursor is on, wherever it is."""
+        self._guide_hit = hit
+        self._active_snap = (hit.point, hit.kind)
+        self.snaps.guides.live = hit
+        return tuple(hit.point)
+
+    def _edges_at_base(self) -> tuple:
+        """Directions of the edges that end at the last point, which offer
+        themselves to draw parallel or square to. Worked out once per point."""
+        base = self.snap_base
+        if base is None or not self.snaps.guides.parallels:
+            return ()
+        key = (tuple(base), self.scene.revision)
+        if self._meeting is None or self._meeting[0] != key:
+            self._meeting = (key, tuple(self.snaps.edges_meeting(
+                base, self.camera, self.width(), self.height(),
+                clip=self._clip_vectors(self.view_key))))
+        return self._meeting[1]
+
+    def pick_name(self) -> str:
+        """What the cursor is on, said the way the label says it."""
+        snap = self._active_snap
+        if snap is None or self.space != "model":
+            return ""
+        if self._guide_hit is not None and snap[1] == self._guide_hit.kind:
+            return self._guide_hit.label
+        return _SNAP_NAMES.get(snap[1], "")
+
+    def _show_pick(self, _pt=None):
+        """Put the name of what the cursor is on beside it, above the leg's
+        length when there is one. Only in the pane the cursor is in."""
+        label = self._pick_label
+        name = (self.pick_name() if self.point_mode and self._readout_wanted
+                else "")
+        if not name:
+            if not label.isHidden():
+                label.setVisible(False)
+            return
+        hit = self._guide_hit
+        if hit is not None and hit.measure and hit.along is not None:
+            # on a tracked point's guide a typed number runs from that point,
+            # so the distance from it is the one worth reading
+            far = float(np.linalg.norm(np.asarray(hit.point, float)
+                                       - np.asarray(hit.along[0], float)))
+            name = f"{name} · {self._readout_length(far)}"
+        label.setText(name)
+        label.adjustSize()
+        w, h = label.width(), label.height()
+        leg = self._draw_readout
+        if not leg.isHidden():
+            x, y = leg.x(), leg.y() - h - 3
+        else:
+            anchor = self._readout_anchor(self._active_snap[0])
+            if anchor is None:
+                label.setVisible(False)
+                return
+            x, y = int(anchor[0]) + 18, int(anchor[1]) - 14 - h
+        label.move(max(2, min(x, self.width() - w - 2)),
+                   max(2, min(y, self.height() - h - 2)))
+        label.setVisible(True)
+        label.raise_()
 
     def _on_point_guide(self, px, py, radius_px: float = 12.0):
         """The point of a guide line the command offered (a tangent line,
@@ -5565,6 +5984,7 @@ class Viewport(QOpenGLWidget):
         nearest first. A pull, not a lock: away from the line the cursor
         goes where it would have gone. With grid snap on it steps along the
         line from its base, as it does along a held direction."""
+        self._point_guide_line = None
         if not self.point_guides:
             return None
         origin, direction = self.camera.ray_through(px, py, self.width(),
@@ -5585,6 +6005,7 @@ class Viewport(QOpenGLWidget):
         if best is None:
             return None
         _, base, unit, t = best
+        self._point_guide_line = (base, unit)
         if self.grid_snap and self.grid_snap_step > 0:
             t = round(t / self.grid_snap_step) * self.grid_snap_step
         return tuple(float(c) for c in base + t * unit)
@@ -6363,6 +6784,8 @@ class Viewport(QOpenGLWidget):
             if pt is not None:
                 self.mouseWorldMoved.emit(pt)
                 self._show_lock_readout(pt)
+            self._show_pick(pt)
+            self._note_rest(pos)
         self._last_mouse = pos
 
     def _show_lock_readout(self, pt):
@@ -7361,10 +7784,51 @@ def _snap_marker(kind: str, c: np.ndarray, right: np.ndarray,
     elif kind == "perp":                  # perpendicular glyph
         segs = [np.stack([c - r - u, c + r - u]),
                 np.stack([c - u, c + u])]
+    elif kind in ("cross", "curve"):      # two lines meeting: an X
+        segs = [np.stack([c - r - u, c + r + u]),
+                np.stack([c - r + u, c + r - u])]
+    elif kind in ("tracked", "stop"):     # a tracked point: a plain cross
+        segs = [np.stack([c - r, c + r]), np.stack([c - u, c + u])]
+    elif kind == "guide":                 # on a guide: a small ring
+        pts = [c + (r * np.cos(k * np.pi / 4) + u * np.sin(k * np.pi / 4))
+               * 0.45 for k in range(8)]
+        segs = loop(pts)
     else:                                 # near: slash
         segs = [np.stack([c - r - u, c + r + u]),
                 np.stack([c - r, c + r])]
     return np.concatenate(segs)
+
+
+# What the label beside the cursor calls each snap.
+_SNAP_NAMES = {"end": "End", "point": "Point", "mid": "Mid",
+               "center": "Center", "quad": "Quad", "int": "Int",
+               "appint": "Apparent int", "perp": "Perp", "near": "Near",
+               "tan": "Tangent"}
+
+# A guide's colour says which way it runs: the grid's axis colours for X
+# and Y, lavender for a direction borrowed from an edge, grey for the rest.
+_GUIDE_COLOURS = {"x": theme.GRID_AXIS_X, "y": theme.GRID_AXIS_Y,
+                  "par": theme.GUIDE_PARALLEL, "perp": theme.GUIDE_PARALLEL}
+
+
+def _dashes(start, end, on: float, off: float, tail: float) -> np.ndarray:
+    """A dashed line from `start` through `end` and `tail` on past it, as
+    (K, 2, 3) segments. Dash lengths are world units, worked out from the
+    pixel size where the line is looked at, so they read the same at any
+    zoom."""
+    a = np.asarray(start, float)
+    b = np.asarray(end, float)
+    d = b - a
+    length = float(np.linalg.norm(d))
+    if length < 1e-12 or on <= 0:
+        return np.zeros((0, 2, 3))
+    unit = d / length
+    total = length + max(tail, 0.0)
+    period = on + max(off, 0.0)
+    starts = np.arange(0.0, total, period)
+    stops = np.minimum(starts + on, total)
+    return np.stack([a + starts[:, None] * unit, a + stops[:, None] * unit],
+                    axis=1)
 
 
 def _snap_marker_color(space: str) -> tuple[float, float, float, float]:

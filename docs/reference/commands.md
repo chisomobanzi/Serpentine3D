@@ -107,6 +107,7 @@ Commands that need a file open a filtered chooser by default. Append
 | `right` | Right |
 | `selclippingplane` | Select every clipping plane object. |
 | `shaded` (`sh`) | Shaded |
+| `smarttrack` (`guides`) | Turn smart guides on or off. |
 | `snap` | Snap |
 | `spacemouse` (`3dmouse`) | SpaceMouse status, on/off toggle, a live axis readout for checking |
 | `stereo` (`anaglyph`) | Red/cyan anaglyph stereo in this pane, for 3D glasses (#132). |

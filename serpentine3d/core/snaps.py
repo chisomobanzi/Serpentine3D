@@ -10,11 +10,17 @@ from __future__ import annotations
 import numpy as np
 
 from . import geometry, occ
+from .guides import SmartGuides
 from .pointcloud import PointCloudShape
 from .spatial import build_index
 
 SNAP_TYPES = ("end", "point", "mid", "center", "quad", "int", "appint", "perp",
               "near")
+
+# which corners of a box take the high value on each axis, for building all
+# eight from (min, max) pairs in one go
+_CORNERS = np.array([[x, y, z] for x in (0, 1) for y in (0, 1)
+                     for z in (0, 1)], bool)
 
 # priority when several candidates fall inside the pick radius
 _PRIORITY = {"end": 0, "point": 0, "int": 1, "appint": 2, "quad": 3, "mid": 4,
@@ -395,6 +401,13 @@ class SnapIndex:
             for t in SNAP_TYPES:
                 if t in osnaps:
                     self.types[t] = bool(osnaps[t])
+        # The points tracked while picking and the lines they lend. Here
+        # because this index is the one thing every pane shares, and a point
+        # tracked in Top is wanted in Front.
+        self.guides = SmartGuides(config)
+        self._edges = None          # (key, (lows, highs, segments)); see below
+        self._seen = None           # (revision, objects) the last find saw
+        self._boxes = None          # (key, screen boxes) for one camera pose
 
     # -- caches --
 
@@ -527,9 +540,13 @@ class SnapIndex:
 
         `clip` holds the clip equations of the planes cutting the view:
         what they take away is out of sight, so nothing on it snaps."""
+        self._seen = None
         if not self.enabled:
             return None
         objects = self.scene.visible_objects()
+        # the guides ask after the same objects within the same move, and
+        # listing them is a good part of what a move costs
+        self._seen = (self.scene.revision, objects)
         visible_ids = {obj.id for obj in objects}
         self._cloud_cache = {key: value for key, value in self._cloud_cache.items()
                              if key in visible_ids}
@@ -597,6 +614,157 @@ class SnapIndex:
             if near is not None:
                 best = (near, "near")
         return best
+
+    def _edge_table(self, objects):
+        """Every visible edge, gathered once per drawing state: the bounds
+        of each object as two (N, 3) arrays and its segments beside them.
+
+        A guide asks for the edges near the cursor on every move it holds
+        the cursor, and asking each object in turn costs a projection apiece:
+        80 ms a move across three thousand lines. Gathered here, the
+        question is two array operations, whatever the count.
+        """
+        key = (self.scene.revision, tuple(o.id for o in objects))
+        if self._edges is not None and self._edges[0] == key:
+            return self._edges[1]
+        lows, highs, segs = [], [], []
+        for obj in objects:
+            mesh = getattr(obj, "mesh", None)
+            edges = getattr(mesh, "edge_segments", None)
+            if edges is None or not len(edges):
+                continue
+            e = np.asarray(edges, float).reshape(-1, 2, 3)
+            bounds = mesh.bounds() if hasattr(mesh, "bounds") else None
+            if bounds is None:
+                flat = e.reshape(-1, 3)
+                bounds = (flat.min(axis=0), flat.max(axis=0))
+            lows.append(np.asarray(bounds[0], float))
+            highs.append(np.asarray(bounds[1], float))
+            segs.append(e)
+        table = (np.array(lows, float).reshape(-1, 3),
+                 np.array(highs, float).reshape(-1, 3), segs)
+        self._edges = (key, table)
+        return table
+
+    def _segments_near(self, camera, px, py, width, height, radius_px,
+                       clip=()):
+        """Edge segments passing within the radius of the pixel, as arrays
+        (start, end, start pixel, end pixel). Objects whose screen bounds
+        miss the cursor are passed over in one test, before any segment is
+        projected."""
+        empty = (np.zeros((0, 3)),) * 4
+        seen = self._seen
+        objects = (seen[1] if seen is not None
+                   and seen[0] == self.scene.revision
+                   else self.scene.visible_objects())
+        table = self._edge_table(objects)
+        lows, highs, segs = table
+        if not segs:
+            return empty
+        x0, x1, y0, y1, behind = self._screen_boxes(table, camera, width,
+                                                    height)
+        r = float(radius_px)
+        # a box reaching behind the eye projects nonsense, so it stays in
+        near = behind | ~((x0 > px + r) | (x1 < px - r)
+                          | (y0 > py + r) | (y1 < py - r))
+        pick = np.nonzero(near)[0]
+        if not len(pick):
+            return empty
+        e = np.concatenate([segs[i] for i in pick])
+        a3, b3 = e[:, 0, :], e[:, 1, :]
+        if clip:
+            a3, b3, cut = _clipped_segments(a3, b3, clip)
+            a3, b3 = a3[cut], b3[cut]
+        sa = camera.project(a3, width, height)
+        sb = camera.project(b3, width, height)
+        cursor = np.array([float(px), float(py)])
+        ab = sb[:, :2] - sa[:, :2]
+        ap = cursor[None, :] - sa[:, :2]
+        den = np.einsum("ij,ij->i", ab, ab)
+        t = np.clip(np.einsum("ij,ij->i", ap, ab)
+                    / np.where(den < 1e-12, 1e-12, den), 0.0, 1.0)
+        d = cursor[None, :] - (sa[:, :2] + ab * t[:, None])
+        keep = ((sa[:, 2] > 0) & (sb[:, 2] > 0)
+                & (np.einsum("ij,ij->i", d, d) <= r * r))
+        return a3[keep], b3[keep], sa[keep], sb[keep]
+
+    def _screen_boxes(self, table, camera, width, height):
+        """Each object's bounds on screen, for one camera pose.
+
+        The camera keeps still while the cursor moves along a guide, so the
+        boxes are worked out once per pose and every move after is a
+        comparison. A camera that can't say its pose is asked each time.
+        """
+        lows, highs, segs = table
+        pose = getattr(camera, "_view_proj", None)
+        key = None
+        if pose is not None:
+            key = (id(table), pose(width, height)[0].tobytes(), width, height)
+            if self._boxes is not None and self._boxes[0] == key:
+                return self._boxes[1]
+        n = len(segs)
+        corners = np.where(_CORNERS[None, :, :], highs[:, None, :],
+                           lows[:, None, :]).reshape(-1, 3)
+        scr = camera.project(corners, width, height).reshape(n, 8, 3)
+        xs, ys = scr[:, :, 0], scr[:, :, 1]
+        boxes = (xs.min(axis=1), xs.max(axis=1), ys.min(axis=1),
+                 ys.max(axis=1), (scr[:, :, 2] <= 0).any(axis=1))
+        if key is not None:
+            self._boxes = (key, boxes)
+        return boxes
+
+    def edges_near(self, camera, px: float, py: float, width: int,
+                   height: int, radius_px: float, clip=()) -> list:
+        """Edges passing within the radius of the pixel, as (start, end)
+        pixels: what a guide can be seen to cross."""
+        _a, _b, sa, sb = self._segments_near(camera, px, py, width, height,
+                                             radius_px, clip)
+        return list(zip(sa, sb))
+
+    def edge_at(self, camera, px: float, py: float, width: int, height: int,
+                radius_px: float):
+        """The edge segment nearest the pixel within the radius, as world
+        (start, end), or None: what resting on a line lends its direction
+        from. Nearest on screen, which on a curve is the chord under the
+        cursor, so its direction is the curve's there."""
+        cursor = np.array([float(px), float(py)])
+        best = None
+        for a3, b3, sa, sb in zip(*self._segments_near(
+                camera, px, py, width, height, radius_px)):
+            ab = sb[:2] - sa[:2]
+            den = float(ab @ ab)
+            t = 0.0 if den < 1e-12 else min(1.0, max(
+                0.0, float((cursor - sa[:2]) @ ab) / den))
+            gap = float(np.linalg.norm(cursor - (sa[:2] + t * ab)))
+            if best is None or gap < best[0]:
+                best = (gap, a3, b3)
+        if best is None:
+            return None
+        return (tuple(float(c) for c in best[1]),
+                tuple(float(c) for c in best[2]))
+
+    def edges_meeting(self, point, camera, width: int, height: int,
+                      clip=()) -> list:
+        """Unit directions out of `point` along each edge ending there.
+
+        What an end carries on along, and what the edges meeting at the last
+        point offer to draw parallel to. Asked of the segments drawn on
+        screen at that spot, so it costs a handful of them, not the model.
+        """
+        p = np.asarray(point, float)
+        scr = camera.project(p[None], width, height)[0]
+        if scr[2] <= 0:
+            return []
+        out = []
+        for a3, b3 in zip(*self._segments_near(
+                camera, scr[0], scr[1], width, height, 2.0, clip)[:2]):
+            for end, other in ((a3, b3), (b3, a3)):
+                if np.allclose(end, p, atol=1e-6):
+                    d = np.asarray(end, float) - np.asarray(other, float)
+                    n = float(np.linalg.norm(d))
+                    if n > 1e-12:
+                        out.append(tuple(float(c) for c in d / n))
+        return out
 
     def _perp_feet(self, objects, base_point) -> list:
         """Feet of perpendiculars from base_point onto visible curves."""

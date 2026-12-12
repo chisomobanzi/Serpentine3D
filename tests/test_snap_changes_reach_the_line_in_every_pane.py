@@ -28,6 +28,9 @@ def prepare(vp):
     vp.camera.target = np.zeros(3)
     vp.camera.distance = 100.
     vp.grid_snap = vp.ortho = False
+    # the object snaps alone: a line drawn on from the end of another lines
+    # up with it by a smart guide, which has tests of its own
+    vp.snaps.guides.enabled = False
 
 
 def pixel(vp, point):

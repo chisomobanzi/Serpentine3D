@@ -1225,6 +1225,26 @@ def cmd_ortho(ctx):
     yield from ()
 
 
+@command("smarttrack", aliases=("guides",), label="Smart guides",
+         mutates=False)
+def cmd_smarttrack(ctx):
+    """Turn smart guides on or off.
+
+    While a point is wanted, rest on a snap (or tap Ctrl) to track it; the
+    cursor then lines up with it along the construction plane's axes, and
+    with the last point picked. Hold Alt for a pick free of them."""
+    vp = _vp(ctx)
+    sg = vp.snaps.guides
+    sg.enabled = not sg.enabled
+    if not sg.enabled:
+        sg.clear()
+    cfg = getattr(vp, "config", None)
+    if cfg:
+        cfg.set("smart_guides", "enabled", sg.enabled)
+    ctx.echo(f"Smart guides {'on' if sg.enabled else 'off'}.")
+    yield from ()
+
+
 @command("angle", mutates=False)
 def cmd_angle(ctx):
     """Measure the angle at a vertex point between two directions."""

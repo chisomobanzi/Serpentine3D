@@ -555,9 +555,16 @@ class CommandContext:
         """
         if self.replay_aim is not None:
             return self.replay_aim
+        # A number typed through the API or a script is aimed by no cursor:
+        # the live mouse, wherever it was left, must not bend it onto a
+        # smart guide.
+        processor = getattr(self.window, "processor", None)
+        headless = bool(getattr(processor, "headless", False))
         for vp in self._aiming_panes():
             fn = getattr(vp, "aim_direction", None)
-            aim = fn() if fn is not None else None
+            if fn is None:
+                continue
+            aim = fn(guides=False) if headless else fn()
             if aim is not None:
                 return aim
         return None
