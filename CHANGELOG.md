@@ -12,9 +12,9 @@
   meets a curve. A tracked end carries the line on past itself, and resting
   on an edge offers its direction from the last point to draw parallel or
   square to it. A label by the cursor names what it is on, for every object
-  snap too. A tap of Ctrl tracks the spot under the cursor at once, and a
-  double tap clears them all (the Ctrl tap is felixhudson's, from #156).
-  Tab, Ortho and the
+  snap too. A tap of Ctrl (⌘ on a Mac) tracks the spot under the cursor at
+  once, and a double tap clears them all (the Ctrl tap is felixhudson's,
+  from #156). Tab, Ortho and the
   Ctrl+click elevator stop level with a tracked point, so a height can match
   a corner. A number typed on a tracked point's guide is measured from that
   point, so a line can start 20 past a corner. Hold Alt for a click free of

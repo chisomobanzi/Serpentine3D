@@ -97,6 +97,36 @@ def test_settings_move_the_button(window):
         dialog.deleteLater()
 
 
+def test_on_a_mac_the_tip_names_the_keys_a_mac_has(monkeypatch):
+    """Qt's Ctrl is ⌘ on macOS and its Alt is ⌥: told to tap Ctrl, a Mac
+    user taps Control, which Qt calls Meta, and nothing happens."""
+    from serpentine3d.ui import ctrl_tap
+    monkeypatch.setattr(ctrl_tap.sys, "platform", "darwin")
+    assert ctrl_tap.key_names() == ("⌘", "⌥")
+    monkeypatch.setattr(ctrl_tap.sys, "platform", "win32")
+    assert ctrl_tap.key_names() == ("Ctrl", "Alt")
+
+
+def test_the_tip_and_the_settings_page_use_those_names(window, monkeypatch):
+    from serpentine3d.ui import ctrl_tap
+    from serpentine3d.ui.osnap_bar import OsnapBar
+    from serpentine3d.ui.settings_dialog import SettingsDialog
+    monkeypatch.setattr(ctrl_tap.sys, "platform", "darwin")
+    bar = OsnapBar(window.viewport, None)
+    dialog = SettingsDialog(window)
+    try:
+        tip = bar._guides.toolTip()
+        assert "tap ⌘" in tip and "hold ⌥" in tip and "Ctrl" not in tip
+        from PySide6.QtWidgets import QLabel
+        said = [lab.text() for lab in dialog.findChildren(QLabel)
+                if "smart" in lab.text().lower() or "track" in lab.text()]
+        assert any("tap ⌘" in s and "hold ⌥" in s for s in said), said
+        assert not any("Ctrl" in s for s in said), said
+    finally:
+        bar.deleteLater()
+        dialog.deleteLater()
+
+
 def test_the_button_moves_the_settings_page_next_time(window):
     from serpentine3d.ui.settings_dialog import SettingsDialog
     window.osnap_bar._guides.setChecked(False)

@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
 from ..core.snaps import SNAP_TYPES
+from .ctrl_tap import key_names
 
 _LABELS = {
     "end": "End", "point": "Point", "mid": "Mid", "center": "Cen", "quad": "Quad",
@@ -62,10 +63,11 @@ class OsnapBar(QWidget):
         self._ortho.toggled.connect(self._ortho_toggled)
         layout.addWidget(self._ortho)
         # beside Gumball, where Rhino keeps SmartTrack
+        ctrl, alt = key_names()
         self._guides = self._button(
             "Guides",
-            "Smart guides: rest on a snap, or tap Ctrl, to line up with it"
-            " (hold Alt for a pick free of them)")
+            f"Smart guides: rest on a snap, or tap {ctrl}, to line up with it"
+            f" (hold {alt} for a pick free of them)")
         self._guides.setChecked(viewport.snaps.guides.enabled)
         self._guides.toggled.connect(self._guides_toggled)
         layout.addWidget(self._guides)

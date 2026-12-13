@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 
 from PySide6.QtCore import QEvent, QObject, Qt
@@ -24,6 +25,15 @@ _OTHER_MODIFIERS = (Qt.KeyboardModifier.ShiftModifier
 # held to change a pick without moving the mouse: Shift flips ortho, Alt
 # frees the pick of snaps and guides
 _PICK_MODIFIERS = (Qt.Key.Key_Shift, Qt.Key.Key_Alt)
+
+
+def key_names() -> tuple[str, str]:
+    """What to call Ctrl and Alt in text a user reads.
+
+    On macOS Qt's Ctrl is the ⌘ key and its Alt is ⌥; told to tap Ctrl,
+    a Mac user would tap Control, which Qt calls Meta.
+    """
+    return ("⌘", "⌥") if sys.platform == "darwin" else ("Ctrl", "Alt")
 
 
 class CtrlTap(QObject):

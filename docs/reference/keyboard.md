@@ -173,7 +173,7 @@ or enter a signed distance such as `-25mm`. Add `! _Move _Vertical` or
 | ++tab++ | While a command wants a point: lock the direction you're aiming in, then type the distance. ++tab++ again releases it |
 | ++ctrl++ + click | While a command wants a point: stand a vertical up from the point you clicked, then type the height (Rhino's elevator mode) |
 | Rest on a snap | While a command wants a point: track it, so the cursor lines up with it (smart guides) |
-| Tap ++ctrl++ | While a command wants a point: track the spot a click would land on, or let go of the tracked point there. Two quick taps clear them all |
+| Tap ++ctrl++ | While a command wants a point: track the spot a click would land on, or let go of the tracked point there. Two quick taps clear them all. On a Mac it is a tap of ++cmd++, and ++alt++ is ++option++ |
 | Hold ++alt++ | While a command wants a point: no object snaps and no guides, for a free click |
 | Type a number on a guide | Along a tracked point's guide the distance runs from that point (start a line 20 past a corner); along the last point's, it is the leg's length as usual |
 | ++ctrl+m++ | Give the viewport you're in the whole window; again puts the layout back. Double-clicking a viewport's title does the same |

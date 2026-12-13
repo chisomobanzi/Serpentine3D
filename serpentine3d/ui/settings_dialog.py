@@ -26,6 +26,7 @@ from ..utils.config import (
 )
 from .. import launcher
 from . import theme
+from .ctrl_tap import key_names
 from .dialogs import untether
 
 # the slider's range, which launcher._apply_ui_scale also holds to
@@ -527,12 +528,13 @@ class SettingsDialog(QDialog):
     def _smart_guides_section(self, layout):
         """Smart guides: what tracks a point, and which lines it lends."""
         sg = self.window.viewport.snaps.guides
+        ctrl, alt = key_names()
         layout.addSpacing(8)
         layout.addWidget(_section(
             "Smart guides",
-            "While a point is wanted, rest on a snap (or tap Ctrl) to track "
-            "it, and the cursor lines up with it. Two quick taps of Ctrl "
-            "clear them; hold Alt for a pick free of snaps and guides."))
+            f"While a point is wanted, rest on a snap (or tap {ctrl}) to track "
+            f"it, and the cursor lines up with it. Two quick taps of {ctrl} "
+            f"clear them; hold {alt} for a pick free of snaps and guides."))
         self.sg_master = QCheckBox("Smart guides")
         self.sg_master.setChecked(sg.enabled)
         self.sg_master.toggled.connect(self._smart_guides_changed)
