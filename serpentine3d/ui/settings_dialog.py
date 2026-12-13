@@ -598,6 +598,7 @@ class SettingsDialog(QDialog):
             sg.clear()
         for widget in self._sg_dependents:
             widget.setEnabled(sg.enabled)
+        self.window.osnap_bar.refresh()
 
     def _osnaps_changed(self, *_):
         vp = self.window.viewport

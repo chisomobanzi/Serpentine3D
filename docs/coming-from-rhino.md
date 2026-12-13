@@ -34,7 +34,9 @@ page maps your habits over and is honest about the gaps.
 - **SmartTrack, as smart guides.** Rest on an osnap to track it, or tap
   ++ctrl++; double-tap ++ctrl++ clears them. Guides run along the CPlane
   axes through tracked points and the last point, and their crossings
-  snap. Hold ++alt++ to pick free of snaps and guides. Typed: `smarttrack`.
+  snap. Hold ++alt++ to pick free of snaps and guides. The **Guides**
+  button sits beside Gumball on the osnap bar, as SmartTrack does in
+  Rhino's status bar. Typed: `smarttrack`.
   A held direction (++tab++, Ortho, the ++ctrl++-click elevator) stops
   level with a tracked point, so the elevator can match a corner's height.
 - **Maximised viewports.** ++ctrl+m++, or a double-click on a viewport's

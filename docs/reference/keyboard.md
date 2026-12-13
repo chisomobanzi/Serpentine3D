@@ -152,8 +152,9 @@ or enter a signed distance such as `-25mm`. Add `! _Move _Vertical` or
   is on. Object snaps always win over a guide. On a sheet they run along
   the page in millimetres, and inside a detail along the plane the detail
   looks at. Tracked points last until
-  the command ends, five at most, the oldest going first. *Toggle Smart
-  Guides* on the Drafting menu, or `smarttrack`, turns them off;
+  the command ends, five at most, the oldest going first. The **Guides**
+  button on the osnap bar, beside Gumball, turns them off and on, as do
+  *Toggle Smart Guides* on the Drafting menu and `smarttrack`;
   **Settings › Object Snaps** holds the rest (the rest time, angle steps
   every 15°, 30° or 45°, and which guides are offered).
 

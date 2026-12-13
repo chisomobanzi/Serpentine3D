@@ -1,5 +1,5 @@
 """Where smart guides are switched: the Drafting menu, a typed command, and
-Settings › Object Snaps. No button: the toolbar rule stands.
+Settings › Object Snaps. The bar's Guides button has a file of its own.
 """
 
 import json

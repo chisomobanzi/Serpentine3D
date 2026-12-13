@@ -21,10 +21,10 @@
   snaps and guides. Object snaps always win over a guide. They work on
   sheets too: in paper millimetres on the page, to line a note or a
   dimension up with a detail's corner, and in the model inside a detail.
-  *Toggle Smart
-  Guides* on the Drafting menu, or `smarttrack`, turns them off, and
-  Settings › Object Snaps sets the rest time, angle steps and which guides
-  are offered.
+  The Guides button beside Gumball on the bar under the command line
+  turns them off and on, as do *Toggle Smart Guides* on the Drafting menu
+  and `smarttrack`, and Settings › Object Snaps sets the rest time, angle
+  steps and which guides are offered.
 - **More ways to install.** On Windows, `winget install
   ChisomoBanzi.Serpentine3D` installs the same build as the download (the
   winget package follows each release, sometimes a day or two behind). And
