@@ -95,6 +95,18 @@ DEFAULTS = {
         "perp": False,
         "near": False,
     },
+    # Points tracked while picking and the lines they lend (core/guides.py,
+    # where each of these is described)
+    "smart_guides": {
+        "enabled": True,
+        "rest": True,
+        "rest_ms": 450,
+        "from_last": True,
+        "extensions": True,
+        "parallels": True,
+        "angle_step": 0,
+        "max_points": 5,
+    },
     "media": {
         "endcard": False,   # sign turntable/replay clips with the end card
     },

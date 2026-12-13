@@ -141,6 +141,22 @@ or enter a signed distance such as `-25mm`. Add `! _Move _Vertical` or
   nothing there, and **AppInt** gives you the point anyway, on whichever
   curve is nearer the camera. It belongs to the view you are looking
   through, so it moves when you orbit. Off until you switch it on.
+- **Smart guides** line the cursor up with points you have already drawn.
+  Rest on a snap for a moment (a gold ring closes round it) and it becomes
+  a **tracked point**, a small cross; the cursor then catches on dashed
+  guides along the construction plane's X and Y through it, and through
+  the last point you picked. Where two guides cross is a snap of its own,
+  and so is where a guide meets a curve. A tracked end carries on past
+  itself, and resting on an edge offers its direction from the last point
+  as *Parallel* and *Perpendicular*. A label by the cursor names what it
+  is on. Object snaps always win over a guide. On a sheet they run along
+  the page in millimetres, and inside a detail along the plane the detail
+  looks at. Tracked points last until
+  the command ends, five at most, the oldest going first. The **Guides**
+  button on the osnap bar, beside Gumball, turns them off and on, as do
+  *Toggle Smart Guides* on the Drafting menu and `smarttrack`;
+  **Settings › Object Snaps** holds the rest (the rest time, angle steps
+  every 15°, 30° or 45°, and which guides are offered).
 
 ## Control points & sub-objects
 
@@ -156,6 +172,10 @@ or enter a signed distance such as `-25mm`. Add `! _Move _Vertical` or
 | ++ctrl+shift++ + click | Pick a **face** (push/pull) or **edge** (fillet) of a solid |
 | ++tab++ | While a command wants a point: lock the direction you're aiming in, then type the distance. ++tab++ again releases it |
 | ++ctrl++ + click | While a command wants a point: stand a vertical up from the point you clicked, then type the height (Rhino's elevator mode) |
+| Rest on a snap | While a command wants a point: track it, so the cursor lines up with it (smart guides) |
+| Tap ++ctrl++ | While a command wants a point: track the spot a click would land on, or let go of the tracked point there. Two quick taps clear them all. On a Mac it is a tap of ++cmd++, and ++alt++ is ++option++ |
+| Hold ++alt++ | While a command wants a point: no object snaps and no guides, for a free click |
+| Type a number on a guide | Along a tracked point's guide the distance runs from that point (start a line 20 past a corner); along the last point's, it is the leg's length as usual |
 | ++ctrl+m++ | Give the viewport you're in the whole window; again puts the layout back. Double-clicking a viewport's title does the same |
 | Arrow keys | Nudge the selection along the construction plane (++shift++ ×10, ++ctrl++ ×0.1) |
 

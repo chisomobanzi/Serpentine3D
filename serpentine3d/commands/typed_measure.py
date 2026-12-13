@@ -32,6 +32,17 @@ def _base_point(req: PointReq, ctx) -> Point | None:
     return None
 
 
+def _measured_from_a_guide(ctx, base) -> bool:
+    """The number runs from a tracked point along its smart guide, not from
+    the base: turned to face the cursor from the base it would leave the
+    guide it was typed along."""
+    aim = ctx.aim_direction() if hasattr(ctx, "aim_direction") else None
+    if not aim or callable(aim):
+        return False
+    origin = aim[0]
+    return any(abs(float(o) - float(b)) > 1e-9 for o, b in zip(origin, base))
+
+
 def _is_keyword_or_option(req: PointReq, text: str) -> bool:
     low = text.lower()
     if any(opt.lower().startswith(low) for opt in req.extra_options):
@@ -156,7 +167,8 @@ def resolve_typed_constraint(req, text: str, ctx,
         if req.number_from is not None and not req.number_any_way:
             return TypedConstraint(val, val, val)
         base = _base_point(req, ctx)
-        if base is not None and cursor is not None:
+        if base is not None and cursor is not None \
+                and not _measured_from_a_guide(ctx, base):
             dist = math.dist(base, val)
             cplane = ctx.cplane if req.number_from is not None else None
             d = _aim_direction(base, cursor, cplane=cplane)

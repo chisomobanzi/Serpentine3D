@@ -143,6 +143,34 @@ def detail_plane(detail):
     return CPlane(origin=detail.target, normal=d, xdir=right, name="Detail")
 
 
+class PaperEye:
+    """The page seen as a camera: paper millimetres on the plane z = 0,
+    looked at straight down. What smart guides need to work on bare paper,
+    where the sheet's snap index can project but has no line of sight."""
+
+    projection = "parallel"
+
+    def __init__(self, layout_view):
+        self.lv = layout_view
+
+    def project(self, points, width: int, height: int,
+                clipped: bool = True) -> np.ndarray:
+        arr = np.asarray(points, float).reshape(-1, 3)
+        ppm = self.lv.px_per_mm
+        out = np.ones((len(arr), 3))
+        out[:, 0] = width / 2 + (arr[:, 0] - self.lv.pan[0]) * ppm
+        out[:, 1] = height / 2 - (arr[:, 1] - self.lv.pan[1]) * ppm
+        return out
+
+    def ray_through(self, px: float, py: float, width: int,
+                    height: int) -> tuple[np.ndarray, np.ndarray]:
+        x, y = self.lv.screen_to_paper(px, py)
+        return np.array([x, y, 10.0]), np.array([0.0, 0.0, -1.0])
+
+    def right_up(self) -> tuple[np.ndarray, np.ndarray]:
+        return np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
+
+
 class DetailEye:
     """A detail seen as a camera, so the model can be reached through it.
 
