@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.16.0 (2026-12-13)
+
 ### Added
 
 - **Smart guides.** While a command wants a point, rest on a snap for a
@@ -14,9 +24,8 @@
   square to it. A label by the cursor names what it is on, for every object
   snap too. A tap of Ctrl (⌘ on a Mac) tracks the spot under the cursor at
   once, and a double tap clears them all (the Ctrl tap is felixhudson's,
-  from #156). Tab, Ortho and the
-  Ctrl+click elevator stop level with a tracked point, so a height can match
-  a corner. A number typed on a tracked point's guide is measured from that
+  from #156). Tab, Ortho and the Ctrl+click elevator stop level with a
+  tracked point, so a height can match a corner. A number typed on a tracked point's guide is measured from that
   point, so a line can start 20 past a corner. Hold Alt for a click free of
   snaps and guides. Object snaps always win over a guide. They work on
   sheets too: in paper millimetres on the page, to line a note or a
@@ -25,13 +34,6 @@
   turns them off and on, as do *Toggle Smart Guides* on the Drafting menu
   and `smarttrack`, and Settings › Object Snaps sets the rest time, angle
   steps and which guides are offered.
-- **More ways to install.** On Windows, `winget install
-  ChisomoBanzi.Serpentine3D` installs the same build as the download (the
-  winget package follows each release, sometimes a day or two behind). And
-  each release is now published to PyPI too, so `pipx install serpentine3d`
-  installs the app and its `serp3d-batch` and `serp3d-mcp` commands on any
-  platform with Python 3.10 or newer.
-
 - **A SpaceMouse works on Windows** (#178). Until now Serpentine3D found a
   3Dconnexion device only through spacenavd or `/dev/input`, both Linux, so
   on Windows it did nothing. With 3Dconnexion's 3DxWare driver installed,
@@ -39,14 +41,12 @@
   from Windows' own HID stack, so it works with no vendor driver at all.
   The `spacemouse` command says which way it is connected, and calibration
   (*Settings → Mouse → Calibrate…*) works with both.
-
-### Changed
-
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
+- **More ways to install.** On Windows, `winget install
+  ChisomoBanzi.Serpentine3D` installs the same build as the download (the
+  winget package follows each release, sometimes a day or two behind). And
+  each release is now published to PyPI too, so `pipx install serpentine3d`
+  installs the app and its `serp3d-batch` and `serp3d-mcp` commands on any
+  platform with Python 3.10 or newer.
 
 ### Fixed
 
