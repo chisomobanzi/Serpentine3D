@@ -1,6 +1,6 @@
 """Serpentine3D — an open-source NURBS modeller for Linux."""
 
-__version__ = "0.16.0"
+__version__ = "0.16.1"
 
 
 def version_line() -> str:
