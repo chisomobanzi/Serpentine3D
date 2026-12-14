@@ -144,8 +144,8 @@ def _shape_to_r3_curve(shape) -> r3.NurbsCurve | None:
 def _r3_surface_to_face(srf: r3.Surface):
     ns = srf if isinstance(srf, r3.NurbsSurface) else srf.ToNurbsSurface()
     from OCP.Geom import Geom_BSplineSurface
-    from OCP.TColgp import TColgp_Array2OfPnt
-    from OCP.TColStd import TColStd_Array2OfReal
+    from ..core.occ import TColgp_Array2OfPnt
+    from ..core.occ import TColStd_Array2OfReal
 
     cu, cv = ns.Points.CountU, ns.Points.CountV
     du, dv = ns.Degree(0), ns.Degree(1)
@@ -542,8 +542,8 @@ def _fit_trim(it, sas, surf, closed, tol, rounds=4):
     swings quickly in (u, v), and too few samples overshoot across it."""
     from OCP.Geom2dAPI import Geom2dAPI_Interpolate
     from OCP.gp import gp_Pnt2d
-    from OCP.TColgp import TColgp_HArray1OfPnt2d
-    from OCP.TColStd import TColStd_HArray1OfReal
+    from ..core.occ import TColgp_HArray1OfPnt2d
+    from ..core.occ import TColStd_HArray1OfReal
     ad, ts, uv = it["curve"], list(it["ts"]), list(it["uv"])
     curve = None
     for _ in range(rounds + 1):

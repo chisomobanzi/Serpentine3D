@@ -16,7 +16,6 @@ from OCP.TopoDS import (
 )
 from OCP.TopAbs import TopAbs_ShapeEnum, TopAbs_Orientation
 from OCP.TopExp import TopExp_Explorer, TopExp
-from OCP.TopTools import TopTools_IndexedMapOfShape
 from OCP.BRep import BRep_Tool, BRep_Builder
 from OCP.BRepLib import BRepLib, BRepLib_FindSurface
 from OCP.BRepBuilderAPI import (
@@ -34,7 +33,6 @@ from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Fuse, BRepAlgoAPI_Cut, BRepAlgoAPI_Common,
     BRepAlgoAPI_Splitter,
 )
-from OCP.TopTools import TopTools_ListOfShape, TopTools_HSequenceOfShape
 from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
 from OCP.GeomConvert import GeomConvert
 from OCP.BRepOffsetAPI import (
@@ -45,7 +43,12 @@ from OCP.ChFi2d import ChFi2d_FilletAPI
 from OCP.GeomAbs import GeomAbs_JoinType, GeomAbs_CurveType
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
-from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+try:
+    from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+except ImportError:
+    # OCP 8 leaves this class out of its bindings. IntTools_FClass2d is
+    # OpenCASCADE's copy of it, with the same constructor and Perform.
+    from OCP.IntTools import IntTools_FClass2d as BRepTopAdaptor_FClass2d
 from OCP.TopAbs import TopAbs_State
 from OCP.gp import gp_Pnt2d
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -65,8 +68,42 @@ from OCP.Geom import (
 )
 from OCP.GeomAbs import GeomAbs_Shape, GeomAbs_C2, GeomAbs_SurfaceType
 from OCP.GCPnts import GCPnts_TangentialDeflection, GCPnts_UniformDeflection
-from OCP.TColgp import TColgp_Array1OfPnt, TColgp_HArray1OfPnt
-from OCP.TColStd import TColStd_Array1OfReal, TColStd_Array1OfInteger
+# The collections OCP 8 renamed. OCP 7.9 has them under OpenCASCADE's
+# typedefs (TColStd_Array1OfReal); OCP 8 drops the typedefs and names the
+# templates themselves, in OCP.collections (Array1_double). The app keeps
+# the 7.9 names, whichever OCP is installed.
+try:
+    from OCP.collections import (
+        Array1_double as TColStd_Array1OfReal,
+        Array1_int as TColStd_Array1OfInteger,
+        Array2_double as TColStd_Array2OfReal,
+        HArray1_double as TColStd_HArray1OfReal,
+        Sequence_TCollection_AsciiString as TColStd_SequenceOfAsciiString,
+        Array1_gp_Pnt as TColgp_Array1OfPnt,
+        Array1_gp_Pnt2d as TColgp_Array1OfPnt2d,
+        Array2_gp_Pnt as TColgp_Array2OfPnt,
+        HArray1_gp_Pnt as TColgp_HArray1OfPnt,
+        HArray1_gp_Pnt2d as TColgp_HArray1OfPnt2d,
+        List_TopoDS_Shape as TopTools_ListOfShape,
+        HSequence_TopoDS_Shape as TopTools_HSequenceOfShape,
+        IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher
+        as TopTools_IndexedMapOfShape,
+        IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher
+        as TopTools_IndexedDataMapOfShapeListOfShape,
+    )
+except ImportError:                                 # OCP 7.9
+    from OCP.TColStd import (
+        TColStd_Array1OfReal, TColStd_Array1OfInteger, TColStd_Array2OfReal,
+        TColStd_HArray1OfReal, TColStd_SequenceOfAsciiString,
+    )
+    from OCP.TColgp import (
+        TColgp_Array1OfPnt, TColgp_Array1OfPnt2d, TColgp_Array2OfPnt,
+        TColgp_HArray1OfPnt, TColgp_HArray1OfPnt2d,
+    )
+    from OCP.TopTools import (
+        TopTools_ListOfShape, TopTools_HSequenceOfShape,
+        TopTools_IndexedMapOfShape, TopTools_IndexedDataMapOfShapeListOfShape,
+    )
 from OCP.TopLoc import TopLoc_Location
 from OCP.Poly import Poly_Triangulation
 from OCP.BinTools import BinTools

@@ -64,7 +64,7 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
 
 def _file_unit(reader) -> str | None:
     """The unit the file's lengths are in, as one of ours where it is one."""
-    from OCP.TColStd import TColStd_SequenceOfAsciiString
+    from ..core.occ import TColStd_SequenceOfAsciiString
     lengths = TColStd_SequenceOfAsciiString()
     reader.FileUnits(lengths, TColStd_SequenceOfAsciiString(),
                      TColStd_SequenceOfAsciiString())
