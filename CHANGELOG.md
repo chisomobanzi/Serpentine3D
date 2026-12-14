@@ -10,6 +10,19 @@
   [code signing policy](docs/code-signing-policy.md) says what is signed and
   by whom.
 
+### Fixed
+
+- **Rhino files open again in the Windows and macOS installers** (#256).
+  Those of 0.15.0 and 0.16.0 were built against rhino3dm 9.2.0, which came
+  out the day before 0.15.0 and is a rewrite of the API the .3dm reader is
+  written against, so every .3dm failed with "'ObjectAttributes' object has
+  no attribute 'ActiveSpace'" and none could be saved. rhino3dm is now held below 9, both
+  installers are built from the versions uv.lock pins (as the AppImages
+  already were), and the selftest each build runs on its bundle now writes a
+  .3dm and reads it back, so a reader that cannot open one stops the build.
+  An install from PyPI had the same problem; `pip install "rhino3dm<9"` puts
+  it right until the next release.
+
 ## 0.16.0 (2026-12-13)
 
 ### Added

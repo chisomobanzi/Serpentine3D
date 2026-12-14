@@ -33,14 +33,17 @@ dependencies = [
     "PyOpenGL>=3.1",
     "mcp>=2",               # the server is written against mcp.server.mcpserver
     "httpx>=0.27,<1",       # the AI client speaks it directly; mcp 2 moved to httpx2
-    "rhino3dm>=8.0",
+    # rhino3dm 9 is a rewrite, not an update: InstanceReference, Text,
+    # Layer.Visible and ObjectAttributes.ActiveSpace are gone, and a .3dm
+    # neither opens nor saves with it (#256).
+    "rhino3dm>=8.0,<9",
     "ezdxf>=1.1",
     "svgelements>=1.9",
     # SketchUp files (#42): read from the reverse-engineered format, no SDK.
     # The importer reads a private table from its parse results
-    # (layer_id_to_name), which any minor release may change, and the
-    # Windows and Mac builds install from this range rather than uv.lock:
-    # held to 1.8 until tags can be named without it.
+    # (layer_id_to_name), which any minor release may change, and an
+    # install from PyPI takes this range rather than uv.lock: held to 1.8
+    # until tags can be named without it.
     "openskp>=1.8,<1.9",
 ]
 
