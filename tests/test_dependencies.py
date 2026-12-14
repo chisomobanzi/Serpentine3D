@@ -155,6 +155,13 @@ def test_rhino3dm_is_pinned_to_the_api_the_reader_is_written_against():
         assert "<9" in spec.replace(" ", ""), (
             f"rhino3dm is declared as {spec!r}, but serpentine3d/fileio/"
             "rhino.py is written against 8's API, which 9 does not have")
+    elif "attrs.Space" in source:
+        assert "<9" not in spec.replace(" ", ""), (
+            f"rhino3dm is declared as {spec!r}, but serpentine3d/fileio/"
+            "rhino.py is written against 9's API, which 8 does not have")
+    else:
+        raise AssertionError("the .3dm reader asks an object's attributes "
+                             "for neither ActiveSpace (8) nor Space (9)")
 
 
 def test_the_source_walk_says_what_encoding_it_is_reading():
