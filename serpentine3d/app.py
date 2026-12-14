@@ -3534,6 +3534,15 @@ def _selftest() -> int:
             step = os.path.join(tmp, "selftest.step")
             fileio.export_file(scene, step)
             lines.append(f"step: {os.path.getsize(step)} bytes")
+            # a Rhino file both ways: a bundle built against a rhino3dm
+            # whose API has moved on opens no .3dm at all (#256)
+            import rhino3dm
+            model = os.path.join(tmp, "selftest.3dm")
+            fileio.export_file(scene, model)
+            read = fileio.import_file(Scene(), model)
+            if read != 1:
+                raise RuntimeError(f"the .3dm came back with {read} objects")
+            lines.append(f"3dm: rhino3dm {rhino3dm.__version__}")
         vol = g.volume(scene.all()[0].shape)
         lines.append(f"volume: {vol:.1f}")
         # SketchUp's reader, which a bundle can leave behind without

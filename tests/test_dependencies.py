@@ -114,6 +114,49 @@ def test_ci_installs_the_versions_the_lock_file_pins():
         "other than what the lock pins:\n  " + "\n  ".join(unpinned))
 
 
+def test_the_installers_are_built_from_the_versions_the_lock_file_pins():
+    """The Windows and Mac installers are what most people run, and they
+    were the two builds still resolving afresh.
+
+    0.16.0's were built on 2026-12-13, four days after rhino3dm 9.2.0 came
+    out; `pip install .` took it, and neither installer could open a .3dm
+    (#256) while CI, on the lock's 8.32, was green. The AppImage already
+    installs against the lock (packaging/appimage/build-appimage.sh); these
+    have to as well. pip cannot read uv.lock itself, so the workflow exports
+    it and hands it to pip as constraints.
+    """
+    for name in ("build-windows.yml", "build-macos.yml"):
+        text = _read(os.path.join(ROOT, ".github", "workflows", name))
+        assert "uv export --frozen" in text, (
+            f"{name} never exports uv.lock, so pip has no pins to install")
+        installs = [ln.strip() for ln in text.splitlines()
+                    if "pip install" in ln and " . " in f"{ln} "]
+        assert installs, f"{name} no longer installs the package with pip"
+        unpinned = [ln for ln in installs
+                    if " -c " not in ln and "--constraint" not in ln]
+        assert not unpinned, (
+            f"{name} installs the package without the lock as constraints, "
+            "so it takes whatever PyPI has newest that day:\n  "
+            + "\n  ".join(unpinned))
+
+
+def test_rhino3dm_is_pinned_to_the_api_the_reader_is_written_against():
+    """rhino3dm 9 renamed or dropped much of what the .3dm reader and
+    writer use (ObjectAttributes.ActiveSpace became Space, Layer.Visible,
+    InstanceReference and Text went), so a range open past 8 hands a fresh
+    install a version that opens no Rhino file (#256)."""
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
+        deps = tomllib.load(fh)["project"]["dependencies"]
+    spec = next(d for d in deps
+                if d.split(">")[0].split("<")[0].strip() == "rhino3dm")
+    source = _read(os.path.join(PKG, "fileio", "rhino.py"))
+
+    if "attrs.ActiveSpace" in source:
+        assert "<9" in spec.replace(" ", ""), (
+            f"rhino3dm is declared as {spec!r}, but serpentine3d/fileio/"
+            "rhino.py is written against 8's API, which 9 does not have")
+
+
 def test_the_source_walk_says_what_encoding_it_is_reading():
     """A bare open() reads in whatever the locale says, and this file walks
     every module in the package.

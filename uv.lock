@@ -2596,7 +2596,7 @@ requires-dist = [
     { name = "pyside6", specifier = ">=6.6" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.5" },
-    { name = "rhino3dm", specifier = ">=8.0" },
+    { name = "rhino3dm", specifier = ">=8.0,<9" },
     { name = "shiboken6", specifier = ">=6.6" },
     { name = "svgelements", specifier = ">=1.9" },
 ]

@@ -31,10 +31,18 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: astral-sh/setup-uv@v5
+
+      # The versions uv.lock pins, the ones CI tested. Unpinned, pip takes
+      # whatever PyPI has newest that day: 0.16.0's installer got rhino3dm
+      # 9, which opens no .3dm (#256). pip cannot read the lock, so it goes
+      # in as constraints.
       - name: Install package + build tools
         run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project --no-annotate --no-header -o "$env:RUNNER_TEMP\locked.txt"
+          if ($LASTEXITCODE -ne 0) { throw "Could not export uv.lock" }
           python -m pip install --upgrade pip
-          python -m pip install .
+          python -m pip install . -c "$env:RUNNER_TEMP\locked.txt"
           python -m pip install pyinstaller pytest
 
       - name: Check startup backend selection and release metadata
