@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Added
+
+- **File managers on Linux show a .serp by its picture** (#257). Making
+  Serpentine3D the default app for .serp files now also registers a
+  thumbnailer, which Dolphin (KDE Frameworks 6.6 or later), Nautilus and
+  Thunar use to show the model's thumbnail in place of the app's icon. If
+  you already made it the default, the next launch adds the thumbnailer;
+  `packaging/install-desktop.sh` installs it too. In Dolphin, check that
+  "Serpentine3D 3D model" is ticked under Configure Dolphin → Interface →
+  Previews.
+
+### Fixed
+
+- **Saving from the File menu puts a thumbnail in the .serp.** Only the
+  typed `save` command used to; File → Save, Save As, the save offered on
+  closing and Export to .serp left it out, so most files had none. Files
+  saved before this show the app's icon until they are saved again.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath

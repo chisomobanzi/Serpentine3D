@@ -11,6 +11,9 @@ Each platform allows a different amount of help:
 - macOS keeps the choice in Finder (Get Info -> Change All), so all that
   can be offered is the instruction.
 
+On Linux the registration also brings a thumbnailer, so file managers show
+a .serp by the picture saved inside it rather than by the app's icon.
+
 The launch-time dialog lives in app.py; everything below is headless.
 """
 
@@ -63,6 +66,30 @@ def mime_xml() -> str:
         '    <icon name="serpentine3d"/>\n'
         "  </mime-type>\n"
         "</mime-info>\n"
+    )
+
+
+THUMBNAILER_ID = "serpentine3d.thumbnailer"
+
+# What a file manager runs to show a .serp: the thumbnail.png inside it,
+# copied out by the system Python (#257). Dolphin, Nautilus and Thunar all
+# read this one entry. The code is inline, not a script installed beside it,
+# because GNOME built with bubblewrap runs thumbnailers where only /usr is
+# visible, so nothing in the home folder (a script, the AppImage) would be
+# found. Reading before opening the output means a file without a picture
+# fails and leaves nothing, and the file manager falls back to the icon.
+# It rides in one quoted argument, so it avoids quotes, $, `, \ and %.
+_EXTRACT_THUMBNAIL = ("import sys,zipfile;"
+                      "d=zipfile.ZipFile(sys.argv[1]).read('thumbnail.png');"
+                      "open(sys.argv[2],'wb').write(d)")
+
+
+def thumbnailer_entry() -> str:
+    return (
+        "[Thumbnailer Entry]\n"
+        "TryExec=/usr/bin/python3\n"
+        f'Exec=/usr/bin/python3 -I -c "{_EXTRACT_THUMBNAIL}" %i %o\n'
+        f"MimeType={MIME};\n"
     )
 
 
@@ -138,6 +165,7 @@ def _make_default_linux() -> tuple[bool, str]:
     if not os.path.exists(mime_path):
         with open(mime_path, "w", encoding="utf-8") as f:
             f.write(mime_xml())
+    _install_thumbnailer(share)
 
     def _run(cmd) -> bool:
         try:
@@ -153,3 +181,34 @@ def _make_default_linux() -> tuple[bool, str]:
         return False, ("Could not run xdg-mime — set the default from "
                        "your file manager's 'Open With' menu instead.")
     return True, "Serpentine3D is now the default app for .serp files."
+
+
+def _install_thumbnailer(share: str):
+    """Write the thumbnailer entry unless it is already the current one."""
+    path = os.path.join(share, "thumbnailers", THUMBNAILER_ID)
+    text = thumbnailer_entry()
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def refresh_thumbnailer():
+    """At launch: give a .serp type registered before #257 its thumbnailer,
+    and bring an older entry up to date. Whoever made Serpentine3D the
+    default then is never asked again, so this is the only way it reaches
+    them. Nothing is written where the type is not ours. Never raises."""
+    if not sys.platform.startswith("linux"):
+        return
+    share = _data_home()
+    try:
+        if os.path.exists(os.path.join(share, "mime", "packages",
+                                       "serpentine3d.xml")):
+            _install_thumbnailer(share)
+    except OSError:
+        pass
