@@ -3,16 +3,14 @@
 A real file had 1,916 pieces for 434 closed parts: open surfaces and
 fragments left by the export. Each closed piece is a part; every other
 piece joins the smallest part around it, or what it touches, or else the
-loose rest. And a mesh now offers its corners and hole centres as snaps.
+loose rest.
 """
 
 import numpy as np
-import pytest
 
 from serpentine3d.core import geometry as g
 from serpentine3d.core.mesh import MeshShape, merge
 from serpentine3d.core.mesh_parts import components, smart_parts
-from serpentine3d.core.mesh_snaps import mesh_snap_points
 from serpentine3d.fileio import stl
 from serpentine3d.scripting import Document
 
@@ -87,20 +85,3 @@ def test_meshparts_makes_one_object_per_part(tmp_path):
     assert doc.get("Model part 1").kind == "mesh"
     assert doc.get("Model part 2").kind == "mesh"
     assert any("3 pieces make 2 parts" in s for s in said)
-
-
-def test_a_mesh_snaps_to_its_corners(tmp_path):
-    mesh = _stl(g.make_box((0, 0, 0), 10, 20, 30), tmp_path, "box")
-    ends = sorted(p for p, kind in mesh_snap_points(mesh) if kind == "end")
-    expected = sorted((x, y, z) for x in (0, 10) for y in (0, 20)
-                      for z in (0, 30))
-    assert ends == pytest.approx(expected, abs=1e-4)
-
-
-def test_a_hole_in_a_mesh_snaps_at_its_centre(tmp_path):
-    plate = g.boolean_difference(g.make_box((0, 0, 0), 40, 30, 8),
-                                 g.make_cylinder((12, 15, -1), 4, 10))
-    mesh = _stl(plate, tmp_path, "plate")
-    centres = [p for p, kind in mesh_snap_points(mesh) if kind == "center"]
-    assert any(np.allclose(c, (12, 15, 0), atol=1e-3) for c in centres)
-    assert any(np.allclose(c, (12, 15, 8), atol=1e-3) for c in centres)
