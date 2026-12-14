@@ -9,9 +9,10 @@
   thumbnailer, which Dolphin (KDE Frameworks 6.6 or later), Nautilus and
   Thunar use to show the model's thumbnail in place of the app's icon. If
   you already made it the default, the next launch adds the thumbnailer;
-  `packaging/install-desktop.sh` installs it too. In Dolphin, check that
-  "Serpentine3D 3D model" is ticked under Configure Dolphin → Interface →
-  Previews.
+  `packaging/install-desktop.sh` installs it too. Dolphin looks for
+  thumbnailers when it starts, so restart it once after that; and check
+  that "Serpentine3D 3D model" is ticked under Configure Dolphin →
+  Interface → Previews.
 
 ### Fixed
 
