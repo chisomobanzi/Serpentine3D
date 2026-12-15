@@ -482,7 +482,8 @@ def _export_shapes(scene, path, ext, objs, only_ids, thumbnail, stl_quality,
         from . import rhino
         notes: list = []
         rhino.export_3dm(scene, path, only_ids=only_ids,
-                         version=rhino_version, notes=notes)
+                         version=rhino_version, notes=notes,
+                         thumbnail=thumbnail)
         far = _precision_note(objs, ext)
         return " ".join(notes + ([far] if far else [])) or None
     if ext == ".dxf":

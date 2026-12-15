@@ -1,4 +1,5 @@
-"""A .serp saved from the window carries a picture of the model (#257).
+"""A .serp or .3dm saved from the window carries a picture of the model
+(#257).
 
 The container has had room for a thumbnail.png since version 2, but only
 the typed `save` command put one there. File → Save, Save As and the save
@@ -14,7 +15,7 @@ import pytest
 from PySide6.QtGui import QColor, QImage
 
 from serpentine3d.core import geometry as g
-from serpentine3d.fileio import native
+from serpentine3d.fileio import native, rhino_preview
 
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -54,12 +55,25 @@ def test_save_puts_a_picture_of_the_model_in_the_file(window, grabs,
     assert thumb.startswith(PNG)
 
 
-def test_a_rhino_file_is_saved_without_grabbing_the_viewport(
-        window, grabs, tmp_path):
-    """Only a .serp keeps the picture, so only a .serp pays for reading
-    the framebuffer back."""
-    window.ctx.current_path = str(tmp_path / "doc.3dm")
+def test_a_rhino_file_carries_the_picture_as_its_preview(window, grabs,
+                                                        tmp_path):
+    """A .3dm keeps one too, where Rhino keeps the preview it shows in
+    its Open dialog."""
+    path = tmp_path / "doc.3dm"
+    window.ctx.current_path = str(path)
     window._file_save()
+    assert grabs
+    pic = rhino_preview.read(path.read_bytes())
+    assert (pic.width, pic.height) == (256, 192)   # the grab, scaled
+
+
+def test_a_file_with_no_place_for_a_picture_is_saved_without_one(
+        window, grabs, tmp_path, monkeypatch):
+    """Only a .serp and a .3dm keep the picture, so only they pay for
+    reading the framebuffer back."""
+    path = str(tmp_path / "out.obj")
+    monkeypatch.setattr(window, "_pick_file", lambda **kw: path)
+    window._file_export()
     assert grabs == []
 
 

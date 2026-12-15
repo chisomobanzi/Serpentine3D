@@ -13,6 +13,9 @@
   thumbnailers when it starts, so restart it once after that; and check
   that "Serpentine3D 3D model" is ticked under Configure Dolphin →
   Interface → Previews.
+- **A .3dm saved here carries a preview picture** (#257), as one saved in
+  Rhino does: Rhino shows it in its Open dialog, and where Rhino is
+  installed, Windows Explorer and Finder show it as the file's thumbnail.
 
 ### Fixed
 

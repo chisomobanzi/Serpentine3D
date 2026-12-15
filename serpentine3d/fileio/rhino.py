@@ -2157,7 +2157,8 @@ def _parents_first(layers) -> list:
 
 
 def export_3dm(scene, path: str, only_ids: list | None = None,
-               version: int = 8, notes: list | None = None):
+               version: int = 8, notes: list | None = None,
+               thumbnail: bytes | None = None):
     model = r3.File3dm()
     # A new file says millimetres whatever it holds.
     model.Settings.ModelUnitSystem = _RHINO_UNITS[scene.units]
@@ -2242,3 +2243,12 @@ def export_3dm(scene, path: str, only_ids: list | None = None,
 
     if not model.Write(path, int(version)):
         raise IOError(f"Could not write 3dm file: {path}")
+    if thumbnail:
+        from . import rhino_preview
+        # The model is saved by now: whatever goes wrong here costs it
+        # only its picture.
+        try:
+            rhino_preview.add(path, thumbnail)
+        except Exception as e:                                # noqa: BLE001
+            if notes is not None:
+                notes.append(f"The file was saved without its preview ({e}).")
