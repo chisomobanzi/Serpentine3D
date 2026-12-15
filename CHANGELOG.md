@@ -16,6 +16,10 @@
 - **A .3dm saved here carries a preview picture** (#257), as one saved in
   Rhino does: Rhino shows it in its Open dialog, and where Rhino is
   installed, Windows Explorer and Finder show it as the file's thumbnail.
+  On Linux the same registration as for .serp files lets Dolphin, Nautilus
+  and Thunar show it, and the preview in any .3dm Rhino saved. It gives
+  .3dm a file type only where nothing else has one, so Rhino run under
+  Wine keeps opening its files.
 
 ### Fixed
 
