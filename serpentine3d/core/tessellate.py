@@ -651,16 +651,13 @@ def _iso_lifts(face, mesh: tuple, runs: list) -> list[np.ndarray]:
         rows, lo, hi = _crossed(uv[:, held], uv[:, 1 - held], tris, at,
                                 span[held] * 1e-9)
         if len(rows):
-            # the triangle each point falls in: of those the line is inside
-            # at that point, the last it entered. Not simply the last it
-            # entered before the point: that one may already be behind it
-            # while an earlier one still holds it, as OCCT 8 meshes some
-            # surfaces, and the point would be left with no lift.
+            # the triangle each point falls in: the last one the line
+            # enters before it, if it has not left it yet
+            order = np.argsort(lo)
+            k = order[np.maximum(np.searchsorted(lo[order], along,
+                                                 side="right") - 1, 0)]
             slack = span[1 - held] * 1e-9
-            inside = ((along[:, None] >= lo[None, :] - slack)
-                      & (along[:, None] <= hi[None, :] + slack))
-            got = inside.any(axis=1)
-            k = np.where(inside, lo[None, :], -np.inf).argmax(axis=1)
+            got = (along >= lo[k] - slack) & (along <= hi[k] + slack)
             t = rows[k[got]]
             nk = normals[t]
             lift[got] = -np.einsum("ij,ij->i", pts[got] - a[t], nk)[:, None] * nk
