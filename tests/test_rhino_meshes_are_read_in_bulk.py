@@ -96,7 +96,7 @@ def test_a_file_that_changed_since_it_was_scanned_is_scanned_again(strips):
 
 def test_the_converted_mesh_is_the_same_either_way(strips):
     model = r3.File3dm.Read(strips)
-    mesh = model.Objects[3].Geometry
+    mesh = list(model.Objects)[3].Geometry
     fast = rhino._r3_mesh_to_shape(mesh,
                                    arrays=records.mesh_arrays_at(strips, 3))
     slow = rhino._r3_mesh_to_shape(mesh)
@@ -106,7 +106,7 @@ def test_the_converted_mesh_is_the_same_either_way(strips):
 
 def test_arrays_for_some_other_mesh_are_not_used(strips):
     model = r3.File3dm.Read(strips)
-    mesh = model.Objects[3].Geometry
+    mesh = list(model.Objects)[3].Geometry
     wrong = records.mesh_arrays_at(strips, 2)
     shape = rhino._r3_mesh_to_shape(mesh, arrays=wrong)
     assert len(shape.vertices) == 70000
@@ -119,14 +119,15 @@ def test_a_mesh_put_off_by_the_import_is_read_from_the_file(tmp_path,
     model = r3.File3dm()
     layer = r3.Layer()
     layer.Name = "Scans"
-    layer.Visible = False
-    index = model.Layers.Add(layer)
+    layer.IsVisible = False
+    model.Layers.Add(layer)
+    index = len(model.Layers) - 1
     attrs = r3.ObjectAttributes()
     attrs.LayerIndex = index
     model.Objects.AddMesh(_strip(3000), attrs)
     path = str(tmp_path / "hidden.3dm")
     assert model.Write(path, 8)
-    want = _one_at_a_time(r3.File3dm.Read(path).Objects[0].Geometry)
+    want = _one_at_a_time(next(iter(r3.File3dm.Read(path).Objects)).Geometry)
 
     (item,) = rhino.import_3dm(path)
     shape = item[1]
@@ -148,15 +149,16 @@ def test_hidden_meshes_read_in_parallel_do_not_reopen_the_file(
     model = r3.File3dm()
     layer = r3.Layer()
     layer.Name = "Scans"
-    layer.Visible = False
+    layer.IsVisible = False
     attrs = r3.ObjectAttributes()
-    attrs.LayerIndex = model.Layers.Add(layer)
+    model.Layers.Add(layer)
+    attrs.LayerIndex = len(model.Layers) - 1
     for count in (3000, 40):
         model.Objects.AddMesh(_strip(count), attrs)
     model.Objects.AddLine(r3.Point3d(0, 0, 0), r3.Point3d(1, 0, 0))
     path = str(tmp_path / "hidden.3dm")
     assert model.Write(path, 8)
-    want = _one_at_a_time(r3.File3dm.Read(path).Objects[0].Geometry)
+    want = _one_at_a_time(next(iter(r3.File3dm.Read(path).Objects)).Geometry)
 
     items = rp.import_3dm_parallel(path, workers=2)
     deferred = [shape for _name, shape, _meta in items

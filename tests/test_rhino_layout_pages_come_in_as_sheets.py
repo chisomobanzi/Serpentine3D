@@ -147,7 +147,7 @@ def test_paper_is_the_page_s_own_size_whatever_lies_off_it(tmp_path):
     model = r3.File3dm.Read(PAGED)
     page = next(v for v in model.Views if v.Name == "Page 1")
     attrs = r3.ObjectAttributes()
-    attrs.ActiveSpace = r3.ActiveSpace.PageSpace
+    attrs.Space = r3.ActiveSpace.PageSpace
     attrs.ViewportId = page.Viewport.Id
     model.Objects.AddLine(r3.Point3d(-300, -400, 0), r3.Point3d(900, 50, 0),
                           attrs)

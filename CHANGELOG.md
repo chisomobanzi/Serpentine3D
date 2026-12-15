@@ -26,6 +26,12 @@
 
 ### Changed
 
+- **Rhino files are read and written with rhino3dm 9** (#261), which has
+  one build for every Python from 3.12 on, where 8 needs a new one for each.
+  9 renamed much of what the reader used, and changed a few things without
+  renaming them (a trim's direction, a leader's points, a detail's frame),
+  so the reader and writer were ported and checked against real Rhino 5, 7
+  and 8 files. Nothing should look different.
 - **The Windows installer is signed**, with a certificate from SignPath
   Foundation, so Windows shows a verified publisher instead of an unknown one.
   Every signature is approved by hand; the

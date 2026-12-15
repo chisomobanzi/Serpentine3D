@@ -104,7 +104,7 @@ def _r3_curve_to_shape(curve: r3.Curve):
     rational = nc.IsRational
     for i in range(n):
         cp = nc.Points[i]     # rhino stores homogeneous (premultiplied) coords
-        w = cp.W if rational and cp.W > 1e-12 else 1.0
+        w = cp.Weight if rational and cp.Weight > 1e-12 else 1.0
         poles.SetValue(i + 1, gp_Pnt(cp.X / w, cp.Y / w, cp.Z / w))
         weights.SetValue(i + 1, w)
     k_arr = TColStd_Array1OfReal(1, len(distinct))
@@ -128,7 +128,7 @@ def _shape_to_r3_curve(shape) -> r3.NurbsCurve | None:
     for i in range(n):
         p = bs.Pole(i + 1)
         w = bs.Weight(i + 1)
-        nc.Points[i] = r3.Point4d(p.X() * w, p.Y() * w, p.Z() * w, w)
+        nc.Points[i] = r3.ControlPoint(p.X() * w, p.Y() * w, p.Z() * w, w)
     distinct = [bs.Knot(i + 1) for i in range(bs.NbKnots())]
     mults = [bs.Multiplicity(i + 1) for i in range(bs.NbKnots())]
     rhino_knots = _occ_knots_to_rhino(distinct, mults)
@@ -161,7 +161,7 @@ def _r3_surface_to_face(srf: r3.Surface):
     for i in range(cu):
         for j in range(cv):
             cp = ns.Points.GetControlPoint(i, j)   # homogeneous coords
-            w = cp.W if cp.W > 1e-12 else 1.0
+            w = cp.Weight if cp.Weight > 1e-12 else 1.0
             poles.SetValue(i + 1, j + 1,
                            gp_Pnt(cp.X / w, cp.Y / w, cp.Z / w))
             weights.SetValue(i + 1, j + 1, w)
@@ -303,6 +303,13 @@ def _face_from_loops(rface, surf, table: dict, vertices=None):
     return _face_from_edge_loops(rface, surf, table)
 
 
+def _edge_index(trim) -> int:
+    """The index of the edge a trim runs along, or -1 for a pole's trim,
+    which has none."""
+    edge = trim.Edge
+    return -1 if edge is None else edge.EdgeIndex
+
+
 def _loops_need_trims(rface) -> bool:
     """Does a loop run to a pole or walk a seam?
 
@@ -312,8 +319,8 @@ def _loops_need_trims(rface) -> bool:
     for li in range(len(rface.Loops)):
         loop = rface.Loops[li]
         seen = set()
-        for ti in range(loop.TrimCount):
-            ei = loop.Trims[ti].EdgeIndex
+        for trim in loop.Trims:
+            ei = _edge_index(trim)
             if ei == -1 or ei in seen:
                 return True
             seen.add(ei)
@@ -610,18 +617,21 @@ def _build_from_trims(rface, surf, table, vertices, tol):
     bb.MakeFace(face, surf, loc, tol)
     for li in range(len(rface.Loops)):
         loop = rface.Loops[li]
-        trims = [loop.Trims[ti] for ti in range(loop.TrimCount)]
+        trims = list(loop.Trims)
+        edge_of = [_edge_index(t) for t in trims]
+        start_of = [t.StartVertex.VertexIndex for t in trims]
+        end_of = [t.EndVertex.VertexIndex for t in trims]
         # the file names its poles: every trim along one starts and ends there
-        poles = {t.StartVertexIndex for t in trims if t.EdgeIndex == -1}
+        poles = {start_of[k] for k, e in enumerate(edge_of) if e == -1}
         walked = {}
-        for t in trims:
-            walked[t.EdgeIndex] = walked.get(t.EdgeIndex, 0) + 1
+        for e in edge_of:
+            walked[e] = walked.get(e, 0) + 1
         items = []
-        for t in trims:
-            if t.EdgeIndex == -1:
-                items.append({"pole": t.StartVertexIndex})
+        for k, t in enumerate(trims):
+            if edge_of[k] == -1:
+                items.append({"pole": start_of[k]})
                 continue
-            src = table.get(t.EdgeIndex)
+            src = table.get(edge_of[k])
             if src is None:
                 return None
             ad = BRepAdaptor_Curve(TopoDS.Edge_s(src))
@@ -629,15 +639,16 @@ def _build_from_trims(rface, surf, table, vertices, tol):
             ts = np.linspace(a, b, _TRIM_SAMPLES)
             pts = [ad.Value(x) for x in ts]
             # the edge's own start and end, whichever way the loop walks it
-            first, last = ((t.EndVertexIndex, t.StartVertexIndex) if t.IsReversed
-                           else (t.StartVertexIndex, t.EndVertexIndex))
+            rev = t.IsReversed()
+            first, last = ((end_of[k], start_of[k]) if rev
+                           else (start_of[k], end_of[k]))
             items.append({
-                "edge": t.EdgeIndex, "rev": t.IsReversed, "src": src,
+                "edge": edge_of[k], "rev": rev, "src": src,
                 "curve": ad, "range": (a, b), "ts": ts,
                 "first": first, "last": last,
                 "places": _trim_placements(
                     sas, surf, pts, closed, (first in poles, last in poles),
-                    walked[t.EdgeIndex] > 1, tol)})
+                    walked[edge_of[k]] > 1, tol)})
         _settle_sides(items)
         _loop_turns_rightly(items, "Outer" in str(loop.LoopType))
 
@@ -726,13 +737,12 @@ def _face_from_edge_loops(rface, surf, table: dict):
     for li in range(len(loops)):
         loop = loops[li]
         mk = BRepBuilderAPI_MakeWire()
-        for ti in range(loop.TrimCount):
-            trim = loop.Trims[ti]
-            edge = table.get(trim.EdgeIndex)
+        for trim in loop.Trims:
+            edge = table.get(_edge_index(trim))
             if edge is None:
                 return None                 # a trim we cannot follow
             occ_edge = geometry.occ.to_edge(edge)
-            mk.Add(TopoDS.Edge_s(occ_edge.Reversed()) if trim.IsReversed
+            mk.Add(TopoDS.Edge_s(occ_edge.Reversed()) if trim.IsReversed()
                    else occ_edge)
         if not mk.IsDone():
             return None
@@ -1485,7 +1495,7 @@ def flatten_instance(geo, blocks: dict, depth: int = 0) -> list:
     definition = blocks.get(str(geo.ParentIdefId)) or {}
     out = []
     for member_geo, member_attrs in definition.get("members", ()):
-        if isinstance(member_geo, r3.InstanceReference):
+        if isinstance(member_geo, r3.InstanceReferenceGeometry):
             nested = user_text_of(member_attrs)
             for inner_geo, inner_attrs, inner, text in flatten_instance(
                     member_geo, blocks, depth + 1):
@@ -1627,19 +1637,6 @@ def object_to_shapes(geo, report=None, patterns=None) -> list:
     return shapes
 
 
-def _walk(items):
-    """Each item of a rhino3dm SubD list, in order. Counted rather than
-    walked to the end: asking past the last one crashes the process."""
-    n = items.Count
-    if not n:
-        return
-    item = items.First()
-    for k in range(n):
-        yield item
-        if k + 1 < n:
-            item = items.Next()
-
-
 def r3_subd_to_shape(geo):
     """A Rhino SubD as a SubDShape: its control net, its creased edges
     (hard, or Rhino 8's semi-sharp ones by their mean sharpness) and its
@@ -1647,7 +1644,7 @@ def r3_subd_to_shape(geo):
     word (#75)."""
     from ..core.subd import INF, SubDShape
     index, pts, corners = {}, [], {}
-    for v in _walk(geo.Vertices):
+    for v in geo.Vertices:
         k = len(pts)
         index[v.Id] = k
         p = v.ControlNetPoint
@@ -1660,16 +1657,17 @@ def r3_subd_to_shape(geo):
     if not pts:
         return None
     faces = []
-    for f in _walk(geo.Faces):
-        faces.append([index[f.Vertex(i).Id] for i in range(f.VertexCount)])
+    for f in geo.Faces:
+        faces.append([index[f.VertexAt(i).Id] for i in range(f.VertexCount)])
     creases = {}
-    for e in _walk(geo.Edges):
-        a, b = index[e.VertexId(0)], index[e.VertexId(1)]
+    for e in geo.Edges:
+        a, b = index[e.VertexFrom.Id], index[e.VertexTo.Id]
         if str(e.Tag).endswith(".Crease"):
             s = INF
         else:
             try:
-                s = (float(e.EndSharpness(0)) + float(e.EndSharpness(1))) / 2
+                s = (float(e.EndSharpness(0, False))
+                     + float(e.EndSharpness(1, False))) / 2
             except Exception:                                   # noqa: BLE001
                 s = 0.0
         if s > 0:
@@ -1855,7 +1853,7 @@ def on_a_page(attrs) -> bool:
     in the model: a title block, a note, a detail viewport, in paper
     millimetres. Those come in as sheets (`read_pages`), never into the
     model, where they would sit at paper coordinates."""
-    return attrs.ActiveSpace == r3.ActiveSpace.PageSpace
+    return attrs.Space == r3.ActiveSpace.PageSpace
 
 
 def worth_deferring(geo, meta: dict) -> bool:
@@ -1870,7 +1868,7 @@ def worth_deferring(geo, meta: dict) -> bool:
     turns into an unknown number of objects is a harder thing to own than
     the saving is worth.
     """
-    if isinstance(geo, r3.InstanceReference):
+    if isinstance(geo, r3.InstanceReferenceGeometry):
         return False
     return not meta.get("layer_visible", True) or not meta.get("visible", True)
 
@@ -1948,6 +1946,7 @@ class PendingFile:
         self.objects = objects
         self._owed = owed
         self._model = None
+        self._objects: list = []
         self._lock = threading.Lock()
 
     def settled(self):
@@ -1955,7 +1954,7 @@ class PendingFile:
         with self._lock:
             self._owed -= 1
             if self._owed <= 0:
-                self._model = None
+                self._model, self._objects = None, []
 
     def geometry(self, index: int):
         """The object at `index`, reading the file if this is the first ask.
@@ -1969,10 +1968,12 @@ class PendingFile:
                 self._model = r3.File3dm.Read(self.path)
                 if self._model is None:
                     return None
-            geo = self._model.Objects[index].Geometry
+                # The object table has no index of its own to ask by.
+                self._objects = list(self._model.Objects)
+            geo = self._objects[index].Geometry
             self._owed -= 1
             if self._owed <= 0:
-                self._model = None      # the last one; let the file go
+                self._model, self._objects = None, []   # the last one
         return geo
 
 
@@ -2018,7 +2019,7 @@ def in_units(items: list, file_units: str | None, units: str,
     if file_units in (None, "None", "Unset", "CustomUnits"):
         return items
     system = getattr(r3.UnitSystem, file_units)
-    factor = (r3.UnitSystem.UnitScale(system, r3.UnitSystem.Millimeters)
+    factor = (r3.RhinoMath.UnitScale(system, r3.UnitSystem.Millimeters)
               / TO_MM[units])
     if not np.isfinite(factor) or factor <= 0 or np.isclose(factor, 1.0,
                                                            rtol=1e-12):
@@ -2087,7 +2088,7 @@ def import_3dm(path: str, progress=None, units: str = "mm",
         if on_a_page(attrs):
             continue
         meta = object_appearance(attrs, layers, materials)
-        if isinstance(obj.Geometry, r3.InstanceReference):
+        if isinstance(obj.Geometry, r3.InstanceReferenceGeometry):
             name = placed_block_name(attrs, obj.Geometry, blocks, index)
             for part in instance_to_objects(obj.Geometry, name, meta, blocks,
                                             layers, materials, step):
@@ -2135,7 +2136,9 @@ def _write_material(model, seen: dict, material: dict) -> int:
     mat.Transparency = 1.0 - _clamp(key[1])
     mat.Shine = (1.0 - _clamp(key[2])) * MAX_SHINE
     mat.Reflectivity = _clamp(key[3])
-    seen[key] = model.Materials.Add(mat)
+    # Add hands back nothing; the material is the one at the end.
+    seen[key] = len(model.Materials)
+    model.Materials.Add(mat)
     return seen[key]
 
 
@@ -2170,17 +2173,18 @@ def export_3dm(scene, path: str, only_ids: list | None = None,
         rl.Color = (int(layer.color[0] * 255), int(layer.color[1] * 255),
                     int(layer.color[2] * 255), 255)
         # The layer's own switch, and the one it is showing with its
-        # parents counted. Rhino reads Visible as the second and keeps the
-        # first on the side, which is how switching a parent back on knows
-        # what to leave off.
-        rl.Visible = bool(scene.layers.is_visible(layer.id))
+        # parents counted. Rhino reads IsVisible as the second and keeps
+        # the first on the side, which is how switching a parent back on
+        # knows what to leave off.
+        rl.IsVisible = bool(scene.layers.is_visible(layer.id))
         rl.SetPersistentVisibility(bool(layer.visible))
-        rl.Locked = bool(scene.layers.is_locked(layer.id))
+        rl.IsLocked = bool(scene.layers.is_locked(layer.id))
         rl.SetPersistentLocking(bool(layer.locked))
         rl.PlotWeight = float(layer.print_width)   # mm; 0 = device default
         if layer.parent in layer_guid:
             rl.ParentLayerId = layer_guid[layer.parent]
-        idx = model.Layers.Add(rl)
+        idx = len(model.Layers)
+        model.Layers.Add(rl)
         layer_index[layer.id] = idx
         # Add is what gives a layer its guid, and a child needs its
         # parent's, which is why the parents go in first.

@@ -7,8 +7,8 @@ here as a `Layout` instead: its curves as paper linework, its text as
 notes, its leaders, hatches and linear dimensions as their sheet kinds,
 and its details as detail views looking where Rhino's do.
 
-rhino3dm 8 does not wrap a detail viewport (it reads as a bare
-GeometryBase), nor say which detail a page dimension measures through.
+rhino3dm hands over a detail viewport (a DetailView) without its camera,
+and does not say which detail a page dimension measures through.
 Both are in the object's own encoding, and both are read from there: a
 detail's camera is the viewport chunk inside it, handed back to rhino3dm
 to decode, and a page dimension carries the detail's id and then its scale.
@@ -243,7 +243,7 @@ def read_pages(model, units: str = "mm", path: str | None = None) -> list:
         sheet = Layout(name=view.Name or "Layout")
         reader.page = sheet.name
         for obj in objs:
-            if type(obj.Geometry).__name__ == "GeometryBase":
+            if isinstance(obj.Geometry, r3.DetailView):
                 meta = rhino.object_appearance(obj.Attributes, layers,
                                                materials)
                 if _shown(meta):
@@ -253,12 +253,14 @@ def read_pages(model, units: str = "mm", path: str | None = None) -> list:
         reader.page = sheet.name
         for obj in objs:
             geo = obj.Geometry
-            if type(geo).__name__ == "GeometryBase":
+            # a detail, read above, or a kind rhino3dm has no class for
+            if isinstance(geo, r3.DetailView) or \
+                    type(geo).__name__ == "GeometryBase":
                 continue
             meta = rhino.object_appearance(obj.Attributes, layers, materials)
             if not _shown(meta):
                 continue
-            if isinstance(geo, r3.InstanceReference):
+            if isinstance(geo, r3.InstanceReferenceGeometry):
                 for member, attrs, matrix, _text in rhino.flatten_instance(
                         geo, blocks):
                     inner = rhino.object_appearance(attrs, layers, materials,
@@ -312,13 +314,17 @@ class _PageReader:
         vp = detail_viewport(geo, self.template)
         if vp is None:
             return
-        box = geo.GetBoundingBox()
+        box = geo.GetBoundingBox(False)      # the quick box, as 8 gave
         x, y = box.Min.X * self.mm, box.Min.Y * self.mm
         w = (box.Max.X - box.Min.X) * self.mm
         h = (box.Max.Y - box.Min.Y) * self.mm
         if w <= 0 or h <= 0:
             return
-        f = vp.GetFrustum()
+        ok, *planes = vp.GetFrustum()
+        if not ok:
+            return
+        f = dict(zip(("left", "right", "bottom", "top", "near", "far"),
+                     planes))
         ux, uy = _vec(vp.CameraX), _vec(vp.CameraY)
         d = _unit(_vec(vp.CameraDirection))
         target = _vec(vp.TargetPoint) + ux * (f["left"] + f["right"]) / 2 \
@@ -333,12 +339,12 @@ class _PageReader:
             perspective=bool(vp.IsPerspectiveProjection),
             scale_denom=width * self.model_to_scene / w)
         sheet.details.append(det)
-        self.details[str(obj.Attributes.Id)] = det.id
+        self.details[str(obj.Attributes.ObjectId)] = det.id
 
     # -- everything else --------------------------------------------------
 
     def content(self, sheet, geo, meta):
-        if isinstance(geo, r3.Text):
+        if isinstance(geo, r3.TextEntity):
             self.text(sheet, geo)
         elif isinstance(geo, r3.Leader):
             self.leader(sheet, geo)
@@ -379,7 +385,7 @@ class _PageReader:
             font_family=self._font(geo)))
 
     def leader(self, sheet, geo):
-        points = [[p.X * self.mm, p.Y * self.mm] for p in geo.Points]
+        points = [[p.X * self.mm, p.Y * self.mm] for p in geo.Points3D]
         if len(points) < 2:
             return
         sheet.leaders.append(Leader(points=points, text=self._said(geo),
@@ -515,15 +521,14 @@ def _loop_rings(brep, face, scale: float) -> list:
     for li in order:
         loop = loops[li]
         pts = []
-        for ti in range(loop.TrimCount):
-            trim = loop.Trims[ti]
-            if trim.EdgeIndex < 0:
+        for trim in loop.Trims:
+            if trim.Edge is None:
                 continue
-            curve = brep.Edges[trim.EdgeIndex]
+            curve = brep.Edges[trim.Edge.EdgeIndex]
             lo, hi = curve.Domain.T0, curve.Domain.T1
             n = 2 if curve.IsLinear() else 17
             ts = [lo + (hi - lo) * i / (n - 1) for i in range(n)]
-            if trim.IsReversed:
+            if trim.IsReversed():
                 ts.reverse()
             for u in ts[:-1]:
                 p = curve.PointAt(u)

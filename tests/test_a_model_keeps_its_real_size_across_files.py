@@ -102,10 +102,11 @@ def _rhino_file(tmp_path, unit, name="cube.3dm"):
     shown.Name = "Shown"
     off = rhino3dm.Layer()
     off.Name = "Off"
-    off.Visible = False
+    off.IsVisible = False
     for i, layer in enumerate((shown, off)):
         attrs = rhino3dm.ObjectAttributes()
-        attrs.LayerIndex = model.Layers.Add(layer)
+        model.Layers.Add(layer)
+        attrs.LayerIndex = len(model.Layers) - 1
         attrs.Name = layer.Name
         box = rhino3dm.Box(rhino3dm.BoundingBox(3 * i, 0, 0, 3 * i + 1, 1, 1))
         model.Objects.AddBrep(rhino3dm.Brep.CreateFromBox(box), attrs)

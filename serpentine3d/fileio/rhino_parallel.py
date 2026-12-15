@@ -59,6 +59,7 @@ from .progress import Progress
 # platforms without fork each fills it in for itself. The layer and material
 # tables come with it: a worker resolves an object's colour itself.
 _MODEL = None
+_OBJECTS: list = []          # its object table, which has no index to ask by
 _LAYERS: dict = {}
 _MATERIALS: dict = {}
 _BLOCKS: dict = {}
@@ -259,11 +260,12 @@ def _decode(payload):
 
 def _init_worker(path: str):
     """Fill in the model only where fork did not hand one over."""
-    global _MODEL, _LAYERS, _MATERIALS, _BLOCKS
+    global _MODEL, _OBJECTS, _LAYERS, _MATERIALS, _BLOCKS
     from . import rhino
 
     if _MODEL is None:
         _MODEL = r3.File3dm.Read(path)
+        _OBJECTS = list(_MODEL.Objects)
     # Once per worker rather than once per batch: a drawing has thousands of
     # objects and a few dozen layers.
     _LAYERS = rhino.read_layers(_MODEL)
@@ -297,7 +299,7 @@ def _convert(indices: list[int]):
     flimit = split_faces()
     out = []
     for i in indices:
-        obj = _MODEL.Objects[i]
+        obj = _OBJECTS[i]
         geo = obj.Geometry
         attrs = obj.Attributes
         if attrs.IsInstanceDefinitionObject or rhino.on_a_page(attrs):
@@ -324,7 +326,7 @@ def _convert(indices: list[int]):
             out.append((i, [(attrs.Name or "", meta, [])],
                         ("brep", len(geo.Faces))))
             continue
-        if isinstance(geo, r3.InstanceReference):
+        if isinstance(geo, r3.InstanceReferenceGeometry):
             # Expanded whole, however big its members are: sharing one out
             # would mean reading a mesh in ranges and then placing the ranges
             # separately, and a definition holding a survey mesh is not a
@@ -358,7 +360,7 @@ def _read_piece(job):
     points and costs twice as much as building one.
     """
     index, part, vlo, vhi, flo, fhi = job
-    mesh = _MODEL.Objects[index].Geometry
+    mesh = _OBJECTS[index].Geometry
     vl = mesh.Vertices
     rows = []
     for i in range(vlo, vhi):
@@ -391,7 +393,7 @@ def _brep_piece(job):
     """
     index, part, flo, fhi = job
     from . import rhino
-    brep = _MODEL.Objects[index].Geometry
+    brep = _OBJECTS[index].Geometry
     cached = _BREP_CACHE.get(index)
     if cached is None:
         cached = rhino._brep_edge_context(brep)
@@ -419,12 +421,13 @@ def _convert_in_pool(path: str, workers: int, cancel=None,
     ("batch", done, total, results). Runs in the spawned reader process, but is
     a plain generator so it can also be driven in-process.
     """
-    global _MODEL
+    global _MODEL, _OBJECTS
 
     yield ("status", 0.0, f"Reading {os.path.basename(path)}…")
     _MODEL = r3.File3dm.Read(path)
     if _MODEL is None:
         raise IOError(f"Could not read 3dm file: {path}")
+    _OBJECTS = list(_MODEL.Objects)
 
     total = len(_MODEL.Objects)
     yield ("total", total)

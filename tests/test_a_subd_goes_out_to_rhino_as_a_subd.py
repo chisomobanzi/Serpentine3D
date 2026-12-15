@@ -104,7 +104,7 @@ def _meaning(shape):
 
 def _surface_points(subd):
     return np.array([[p.X, p.Y, p.Z] for p in
-                     (v.SurfacePoint for v in rhino._walk(subd.Vertices))])
+                     (v.SurfacePoint() for v in subd.Vertices)])
 
 
 def _fixture():
@@ -115,9 +115,9 @@ def _fixture():
 
 def _edges_of(subd):
     """A Rhino Sub-D's edges in its order, each from its first vertex."""
-    index = {v.Id: k for k, v in enumerate(rhino._walk(subd.Vertices))}
-    return [(index[e.VertexId(0)], index[e.VertexId(1)])
-            for e in rhino._walk(subd.Edges)]
+    index = {v.Id: k for k, v in enumerate(subd.Vertices)}
+    return [(index[e.VertexFrom.Id], index[e.VertexTo.Id])
+            for e in subd.Edges]
 
 
 # -- the bytes are openNURBS's ---------------------------------------------
@@ -136,7 +136,7 @@ def test_the_version_8_layout_matches_a_version_8_file(tmp_path):
     File3dm saves at version 8, found in the file by the class id."""
     _, subd = _fixture()
     model = rhino3dm.File3dm()
-    model.Objects.Add(subd)
+    model.Objects.Add(subd, None)
     path = tmp_path / "v8.3dm"
     assert model.Write(str(path), 8)
     data = path.read_bytes()
@@ -202,7 +202,7 @@ def test_it_comes_back_as_the_same_cage(make):
 def test_the_crease_and_corner_are_tagged_as_rhino_tags_them():
     shape = _creased()
     subd = archive.subd_to_r3(shape)
-    tags = [str(v.Tag).split(".")[-1] for v in rhino._walk(subd.Vertices)]
+    tags = [str(v.Tag).split(".")[-1] for v in subd.Vertices]
     # the sheet's corners, the crease's two ends and the corner asked for
     assert [k for k, t in enumerate(tags) if t == "Corner"] == \
         [0, 4, 10, 12, 14, 20, 24]
@@ -211,8 +211,8 @@ def test_the_crease_and_corner_are_tagged_as_rhino_tags_them():
     c = shape.topology.cage
     want = {tuple(e) for e, n in zip(c.edges.tolist(), c.edge_nfaces)
             if n == 1} | set(shape.creases)
-    hard = {tuple(sorted((e.VertexId(0) - 1, e.VertexId(1) - 1)))
-            for e in rhino._walk(subd.Edges)
+    hard = {tuple(sorted((e.VertexFrom.Id - 1, e.VertexTo.Id - 1)))
+            for e in subd.Edges
             if str(e.Tag).endswith(".Crease")}
     assert hard == want
 
@@ -236,13 +236,13 @@ def test_the_example_subd_lands_where_rhino_put_it():
 def test_it_survives_a_3dm_file(tmp_path):
     shape = _creased()
     model = rhino3dm.File3dm()
-    model.Objects.Add(archive.subd_to_r3(shape))
+    model.Objects.Add(archive.subd_to_r3(shape), None)
     path = str(tmp_path / "out.3dm")
     assert model.Write(path, 8)
     (obj,) = list(rhino3dm.File3dm.Read(path).Objects)
     geo = obj.Geometry
     assert isinstance(geo, rhino3dm.SubD)
-    assert (geo.Vertices.Count, geo.Edges.Count, geo.Faces.Count) == \
+    assert (len(geo.Vertices), len(geo.Edges), len(geo.Faces)) == \
         (len(shape.vertices), shape.n_edges, shape.n_faces)
     (_name, back, _attrs), = rhino.import_3dm(path)
     assert isinstance(back, SubDShape)
@@ -258,12 +258,12 @@ def test_a_semi_sharp_edge_keeps_its_sharpness():
                       {keys[0]: 1.5, keys[1]: 2.0, keys[5]: 6.0})
     subd = archive.subd_to_r3(shape)
     got = {}
-    for e in rhino._walk(subd.Edges):
+    for e in subd.Edges:
         assert str(e.Tag).endswith(".Smooth")
-        a, b = sorted((e.VertexId(0) - 1, e.VertexId(1) - 1))
-        if e.EndSharpness(0) > 0:
-            assert e.EndSharpness(1) == pytest.approx(e.EndSharpness(0))
-            got[(a, b)] = e.EndSharpness(0)
+        a, b = sorted((e.VertexFrom.Id - 1, e.VertexTo.Id - 1))
+        if e.EndSharpness(0, False) > 0:
+            assert e.EndSharpness(1, False) == pytest.approx(e.EndSharpness(0, False))
+            got[(a, b)] = e.EndSharpness(0, False)
     assert got == pytest.approx({keys[0]: 1.5, keys[1]: 2.0, keys[5]: 4.0})
 
 
@@ -271,7 +271,7 @@ def test_a_vertex_on_no_face_is_left_out():
     c = _cube()
     v = np.vstack([c.vertices, [[5.0, 5.0, 5.0]]])
     subd = archive.subd_to_r3(SubDShape(v, c.faces()))
-    assert subd.Vertices.Count == 8
+    assert len(subd.Vertices) == 8
 
 
 # -- what Rhino cannot hold is refused ------------------------------------

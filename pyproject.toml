@@ -33,10 +33,10 @@ dependencies = [
     "PyOpenGL>=3.1",
     "mcp>=2",               # the server is written against mcp.server.mcpserver
     "httpx>=0.27,<1",       # the AI client speaks it directly; mcp 2 moved to httpx2
-    # rhino3dm 9 is a rewrite, not an update: InstanceReference, Text,
-    # Layer.Visible and ObjectAttributes.ActiveSpace are gone, and a .3dm
-    # neither opens nor saves with it (#256).
-    "rhino3dm>=8.0,<9",
+    # The .3dm reader and writer are written against rhino3dm 9's API
+    # (#261), which renamed much of 8's: 8 opens no Rhino file with them,
+    # and a 10 may rename it again (#256).
+    "rhino3dm>=9.2,<10",
     "ezdxf>=1.1",
     "svgelements>=1.9",
     # SketchUp files (#42): read from the reverse-engineered format, no SDK.

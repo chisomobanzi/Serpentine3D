@@ -25,7 +25,8 @@ def _layer(model, name, color):
     layer = r3.Layer()
     layer.Name = name
     layer.Color = color
-    return model.Layers.Add(layer)
+    model.Layers.Add(layer)
+    return len(model.Layers) - 1
 
 
 def _attrs(name="", layer=0, color=None, source=None):
@@ -58,7 +59,7 @@ def build(path):
     widget_id = model.InstanceDefinitions[widget].Id
 
     # "assembly": a widget lifted 10 up, plus a rail of its own
-    inner = r3.InstanceReference(widget_id, r3.Transform.Translation(0, 0, 10))
+    inner = r3.InstanceReferenceGeometry(widget_id, r3.Transform.Translation(0, 0, 10))
     rail = r3.LineCurve(r3.Point3d(0, 0, 0), r3.Point3d(8, 0, 0))
     assembly = model.InstanceDefinitions.Add(
         "assembly", "a widget on a rail", "", "", r3.Point3d(0, 0, 0),
@@ -66,7 +67,7 @@ def build(path):
     assembly_id = model.InstanceDefinitions[assembly].Id
 
     def place(idef_id, xform, name, **kw):
-        model.Objects.AddInstanceObject(r3.InstanceReference(idef_id, xform),
+        model.Objects.AddInstanceObject(r3.InstanceReferenceGeometry(idef_id, xform),
                                         _attrs(name, blocks, **kw))
 
     place(widget_id, r3.Transform.Translation(10, 0, 0), "widget 1")
@@ -75,7 +76,7 @@ def build(path):
           color=(30, 200, 60, 255),
           source=r3.ObjectColorSource.ColorFromObject)
     # taller than it is wide — not a similarity, so not a plain gp_Trsf
-    place(widget_id, r3.Transform.Scale(r3.Plane.WorldXY(), 1.0, 1.0, 3.0),
+    place(widget_id, r3.Transform.Scale(r3.Plane.WorldXY, 1.0, 1.0, 3.0),
           "squashed widget")
     place(assembly_id, r3.Transform.Translation(0, 30, 0), "assembly 1")
 
