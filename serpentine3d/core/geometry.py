@@ -5839,7 +5839,7 @@ def bbox(shape) -> tuple[Point, Point]:
     occ.bbox_add(shape, box)
     if box.IsVoid():
         return ((0, 0, 0), (0, 0, 0))
-    xmin, ymin, zmin, xmax, ymax, zmax = box.Get()
+    xmin, ymin, zmin, xmax, ymax, zmax = occ.box_limits(box)
     return ((xmin, ymin, zmin), (xmax, ymax, zmax))
 
 
@@ -5877,7 +5877,7 @@ def extent_along(shape, direction: Point) -> tuple[float, float]:
     occ.bbox_add(shape.Moved(TopLoc_Location(trsf)), box)
     if box.IsVoid():
         return 0.0, 0.0
-    _x0, _y0, z0, _x1, _y1, z1 = box.Get()
+    _x0, _y0, z0, _x1, _y1, z1 = occ.box_limits(box)
     return float(z0), float(z1)
 
 

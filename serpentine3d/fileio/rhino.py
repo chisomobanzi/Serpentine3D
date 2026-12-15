@@ -846,7 +846,7 @@ def _shape_box(shape, tol: float = 0.0):
         geometry.occ.bbox_add(shape, box)
         if box.IsVoid():
             return None
-        xn, yn, zn, xx, yx, zx = box.Get()
+        xn, yn, zn, xx, yx, zx = occ.box_limits(box)
     except Exception:
         return None
     return (np.array([xn - tol, yn - tol, zn - tol]),

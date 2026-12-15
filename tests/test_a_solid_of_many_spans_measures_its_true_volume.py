@@ -36,8 +36,8 @@ from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_NurbsConvert)
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.Geom import Geom_BSplineCurve
-from OCP.TColgp import TColgp_Array1OfPnt
-from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+from serpentine3d.core.occ import TColgp_Array1OfPnt
+from serpentine3d.core.occ import TColStd_Array1OfInteger, TColStd_Array1OfReal
 from OCP.gp import gp_Pnt, gp_Vec
 
 from serpentine3d.core import geometry as g
@@ -256,7 +256,7 @@ def test_a_wavy_strip_measures_its_true_area():
     its tolerance alone, never refining there, and the 6 it takes at 1e-6
     left this 4e-4 out; main's one rule across both spans, 7e-5."""
     from OCP.Geom import Geom_BSplineSurface
-    from OCP.TColgp import TColgp_Array2OfPnt
+    from serpentine3d.core.occ import TColgp_Array2OfPnt
     profile = [(-25.0, 0.0), (-25.0, 3.0), (-22.0, 0.0), (-19.0, 3.0), (-19.0, 0.0)]
     length = 20.0
     poles = TColgp_Array2OfPnt(1, len(profile), 1, 2)

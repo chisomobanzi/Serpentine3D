@@ -24,8 +24,8 @@ from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_NurbsConvert)
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCP.Geom import Geom_BSplineCurve
-from OCP.TColgp import TColgp_Array1OfPnt
-from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+from serpentine3d.core.occ import TColgp_Array1OfPnt
+from serpentine3d.core.occ import TColStd_Array1OfInteger, TColStd_Array1OfReal
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt
 
 from serpentine3d.core import geometry as g

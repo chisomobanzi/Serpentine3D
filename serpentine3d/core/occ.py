@@ -160,6 +160,14 @@ def edge_adaptor(edge) -> BRepAdaptor_Curve:
 def point_of_vertex(vertex) -> gp_Pnt:
     return BRep_Tool.Pnt_s(vertex)
 
+def box_limits(box) -> tuple:
+    """A Bnd_Box's (xmin, ymin, zmin, xmax, ymax, zmax), gap included, as
+    Bnd_Box.Get() gives them. OCP 8 binds Get() returning a struct it never
+    registered, so it raises; the corners give the same numbers in both."""
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z()
+
+
 def bbox_add(shape, box: Bnd_Box):
     # Triangulation carries its meshing deflection as an isotropic gap, so a
     # shape's reported bounds used to grow after it had first been drawn.
