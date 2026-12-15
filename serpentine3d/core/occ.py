@@ -15,6 +15,14 @@ from OCP.TopoDS import (
     TopoDS_Builder, TopoDS_Iterator,
 )
 from OCP.TopAbs import TopAbs_ShapeEnum, TopAbs_Orientation
+# OCCT 8 turned TopoDS's casts (TopoDS::Face and the rest) from static
+# methods into functions, so OCP 8 binds them as TopoDS.Face where 7.9 had
+# TopoDS.Face_s. The app calls the 7.9 names.
+for _kind in ("Vertex", "Edge", "Wire", "Face", "Shell", "Solid",
+              "CompSolid", "Compound"):
+    if not hasattr(TopoDS, f"{_kind}_s") and hasattr(TopoDS, _kind):
+        setattr(TopoDS, f"{_kind}_s", getattr(TopoDS, _kind))
+del _kind
 from OCP.TopExp import TopExp_Explorer, TopExp
 from OCP.BRep import BRep_Tool, BRep_Builder
 from OCP.BRepLib import BRepLib, BRepLib_FindSurface
