@@ -148,15 +148,15 @@ _MAKE_BLOCKS = textwrap.dedent("""
     door_id = model.InstanceDefinitions[door].Id
     wall = model.InstanceDefinitions.Add(
         "wall", "", "", "", r3.Point3d(0, 0, 0),
-        (r3.InstanceReference(door_id, r3.Transform.Translation(0, 0, 5)),
+        (r3.InstanceReferenceGeometry(door_id, r3.Transform.Translation(0, 0, 5)),
          box(10)),
         (attrs("doorway", Room="102"), attrs("stud")))
     wall_id = model.InstanceDefinitions[wall].Id
     model.Objects.AddInstanceObject(
-        r3.InstanceReference(door_id, r3.Transform.Translation(0, 0, 0)),
+        r3.InstanceReferenceGeometry(door_id, r3.Transform.Translation(0, 0, 0)),
         attrs("front door", Room="101", Finish="Walnut"))
     model.Objects.AddInstanceObject(
-        r3.InstanceReference(wall_id, r3.Transform.Translation(0, 20, 0)),
+        r3.InstanceReferenceGeometry(wall_id, r3.Transform.Translation(0, 20, 0)),
         attrs("wall 1", Wall="W1"))
     if not model.Write(sys.argv[1], 8):
         raise SystemExit("could not write the blocks")

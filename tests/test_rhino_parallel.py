@@ -31,7 +31,8 @@ def _boxes_3dm(path, n, layer="Walls"):
     rl = r3.Layer()
     rl.Name = layer
     rl.Color = (200, 100, 50, 255)
-    index = model.Layers.Add(rl)
+    model.Layers.Add(rl)
+    index = len(model.Layers) - 1
     for i in range(n):
         box = r3.Box(r3.BoundingBox(r3.Point3d(i * 10, 0, 0),
                                     r3.Point3d(i * 10 + 5, 5, 5)))

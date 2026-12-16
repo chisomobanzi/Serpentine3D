@@ -24,8 +24,8 @@ def _file_with_hidden_things(path: str):
     hidden = r3.Layer()
     hidden.Name = "Reference"
     hidden.Color = (50, 100, 200, 255)
-    hidden.Visible = False
-    hidden.Locked = True
+    hidden.IsVisible = False
+    hidden.IsLocked = True
     model.Layers.Add(hidden)
 
     def sphere(x, name, layer, visible=True):
@@ -78,9 +78,9 @@ def test_export_writes_visibility_back(tmp_path):
     model = r3.File3dm.Read(out)
     layers = {model.Layers[i].Name: model.Layers[i]
               for i in range(len(model.Layers))}
-    assert layers["Walls"].Visible
-    assert not layers["Reference"].Visible
-    assert layers["Reference"].Locked
+    assert layers["Walls"].IsVisible
+    assert not layers["Reference"].IsVisible
+    assert layers["Reference"].IsLocked
     objects = {o.Attributes.Name: o.Attributes for o in model.Objects}
     assert objects["shown sphere"].Visible
     assert not objects["hidden sphere"].Visible

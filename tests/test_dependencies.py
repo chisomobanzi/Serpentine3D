@@ -143,8 +143,9 @@ def test_the_installers_are_built_from_the_versions_the_lock_file_pins():
 def test_rhino3dm_is_pinned_to_the_api_the_reader_is_written_against():
     """rhino3dm 9 renamed or dropped much of what the .3dm reader and
     writer use (ObjectAttributes.ActiveSpace became Space, Layer.Visible,
-    InstanceReference and Text went), so a range open past 8 hands a fresh
-    install a version that opens no Rhino file (#256)."""
+    InstanceReference and Text went), so a range that takes in the other
+    major version hands a fresh install one that opens no Rhino file
+    (#256, #261)."""
     with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
         deps = tomllib.load(fh)["project"]["dependencies"]
     spec = next(d for d in deps
@@ -156,9 +157,11 @@ def test_rhino3dm_is_pinned_to_the_api_the_reader_is_written_against():
             f"rhino3dm is declared as {spec!r}, but serpentine3d/fileio/"
             "rhino.py is written against 8's API, which 9 does not have")
     elif "attrs.Space" in source:
-        assert "<9" not in spec.replace(" ", ""), (
+        assert ">=9" in spec.replace(" ", "") and \
+            "<10" in spec.replace(" ", ""), (
             f"rhino3dm is declared as {spec!r}, but serpentine3d/fileio/"
-            "rhino.py is written against 9's API, which 8 does not have")
+            "rhino.py is written against 9's API, which 8 does not have "
+            "and a 10 need not keep")
     else:
         raise AssertionError("the .3dm reader asks an object's attributes "
                              "for neither ActiveSpace (8) nor Space (9)")

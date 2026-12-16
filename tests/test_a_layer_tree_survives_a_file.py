@@ -28,6 +28,12 @@ from serpentine3d.fileio import import_file, native            # noqa: E402
 from serpentine3d.fileio import rhino                          # noqa: E402
 
 
+def _add_layer(model, layer) -> int:
+    """rhino3dm's Add hands back nothing; the layer is the one at the end."""
+    model.Layers.Add(layer)
+    return len(model.Layers) - 1
+
+
 def _round_trip_native(scene, tmp_path):
     path = str(tmp_path / "doc.serp3d")
     native.save_scene(scene, path)
@@ -120,12 +126,12 @@ def _rhino_file(tmp_path, name="tree.3dm"):
                            ("Roof", (0, 0, 200, 255))):
         top = r3.Layer()
         top.Name = branch
-        top_i = model.Layers.Add(top)
+        top_i = _add_layer(model, top)
         leaf = r3.Layer()
         leaf.Name = "Interior"
         leaf.Color = colour
         leaf.ParentLayerId = model.Layers[top_i].Id
-        made[branch] = model.Layers.Add(leaf)
+        made[branch] = _add_layer(model, leaf)
     for n, (branch, leaf_i) in enumerate(made.items()):
         lo = r3.Point3d(n * 20.0, 0.0, 0.0)
         hi = r3.Point3d(n * 20.0 + 10, 10.0, 10.0)
@@ -143,11 +149,11 @@ def test_read_layers_carries_the_full_path():
     model = r3.File3dm()
     top = r3.Layer()
     top.Name = "Walls"
-    top_i = model.Layers.Add(top)
+    top_i = _add_layer(model, top)
     leaf = r3.Layer()
     leaf.Name = "Interior"
     leaf.ParentLayerId = model.Layers[top_i].Id
-    leaf_i = model.Layers.Add(leaf)
+    leaf_i = _add_layer(model, leaf)
     read = rhino.read_layers(model)
     assert read[model.Layers[leaf_i].Index]["path"] == "Walls::Interior"
     assert read[model.Layers[top_i].Index]["path"] == "Walls"
@@ -194,14 +200,14 @@ def test_a_parent_switched_off_in_the_file_arrives_switched_off(tmp_path):
     model = r3.File3dm()
     top = r3.Layer()
     top.Name = "Reference"
-    top.Visible = False
-    top_i = model.Layers.Add(top)
+    top.IsVisible = False
+    top_i = _add_layer(model, top)
     leaf = r3.Layer()
     leaf.Name = "Survey"
-    leaf.Visible = False            # Rhino cascades the switch
+    leaf.IsVisible = False          # Rhino cascades the switch
     leaf.SetPersistentVisibility(True)   # the layer's own switch is on
     leaf.ParentLayerId = model.Layers[top_i].Id
-    leaf_i = model.Layers.Add(leaf)
+    leaf_i = _add_layer(model, leaf)
     attrs = r3.ObjectAttributes()
     attrs.LayerIndex = leaf_i
     attrs.Name = "survey-box"

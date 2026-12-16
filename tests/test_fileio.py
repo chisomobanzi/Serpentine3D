@@ -137,7 +137,7 @@ def test_3dm_trimmed_planar_face(tmp_path):
     import rhino3dm as r3
     model = r3.File3dm()
     circle = r3.Circle(r3.Point3d(0, 0, 0), 5.0)
-    plane = r3.Plane.WorldXY()
+    plane = r3.Plane.WorldXY
     brep = r3.Brep.CreateTrimmedPlane(plane, circle.ToNurbsCurve())
     assert brep is not None
     model.Objects.AddBrep(brep, None)

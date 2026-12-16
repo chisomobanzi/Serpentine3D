@@ -14,7 +14,6 @@ rhino3dm = pytest.importorskip("rhino3dm")
 
 from serpentine3d.core import subd_build as sb                 # noqa: E402
 from serpentine3d.core.subd import INF, SubDShape               # noqa: E402
-from serpentine3d.fileio.rhino import _walk                      # noqa: E402
 from serpentine3d.fileio.rhino_subd_archive import subd_to_r3    # noqa: E402
 
 
@@ -24,8 +23,8 @@ def _rhino_level(shape, level):
     if level:
         subd.Subdivide(level)
     net, lim = [], []
-    for v in _walk(subd.Vertices):
-        p, q = v.ControlNetPoint, v.SurfacePoint
+    for v in subd.Vertices:
+        p, q = v.ControlNetPoint, v.SurfacePoint()
         net.append((p.X, p.Y, p.Z))
         lim.append((q.X, q.Y, q.Z))
     return np.asarray(net), np.asarray(lim)

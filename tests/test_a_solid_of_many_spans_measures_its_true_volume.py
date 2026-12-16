@@ -134,7 +134,14 @@ def test_a_solid_from_a_rhino_file_measures_its_true_volume(tmp_path):
         t = 2 * math.pi * i / 32
         r = 10 + 2.5 * math.sin(11 * t)
         pts.append(r3.Point3d(r * math.cos(t), r * math.sin(t), 0.0))
-    profile = r3.Curve.CreateControlPointCurve(pts + [pts[0]], 3)
+    # Clamped, with uniform knots, as rhino3dm 8's CreateControlPointCurve
+    # made it; 9's makes a closed curve periodic, which is a different file.
+    cps = pts + [pts[0]]
+    profile = r3.NurbsCurve(3, False, 4, len(cps))
+    for i, p in enumerate(cps):
+        profile.Points[i] = r3.ControlPoint(p.X, p.Y, p.Z, 1.0)
+    for i, k in enumerate([0] * 3 + list(range(1, 30)) + [30] * 3):
+        profile.Knots[i] = float(k)
     brep = r3.Extrusion.Create(profile, HEIGHT, True).ToBrep(False)
     model = r3.File3dm()
     model.Settings.ModelUnitSystem = r3.UnitSystem.Millimeters

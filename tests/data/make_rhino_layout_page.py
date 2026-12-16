@@ -27,7 +27,7 @@ page = next(v for v in model.Views if v.Name == "Page 1")
 def on_page(layer=0):
     a = r3.ObjectAttributes()
     a.LayerIndex = layer
-    a.ActiveSpace = r3.ActiveSpace.PageSpace
+    a.Space = r3.ActiveSpace.PageSpace
     a.ViewportId = page.Viewport.Id
     return a
 
@@ -37,10 +37,10 @@ def moved(geo, x, y):
     text, whose box rhino3dm cannot measure without its font, by its
     plane's origin."""
     copy = geo.Duplicate()
-    if isinstance(copy, r3.Text):
+    if isinstance(copy, r3.TextEntity):
         at = copy.Plane.Origin
     else:
-        at = copy.GetBoundingBox().Min
+        at = copy.GetBoundingBox(False).Min
     copy.Translate(r3.Vector3d(x - at.X, y - at.Y, -at.Z))
     return copy
 
@@ -53,7 +53,7 @@ box = r3.Polyline(5)
 for x, y in ((150, 15), (200, 15), (200, 35), (150, 35), (150, 15)):
     box.Add(x, y, 0)
 model.Objects.AddPolyline(box, on_page())
-text = next(o for o in model.Objects if isinstance(o.Geometry, r3.Text))
+text = next(o for o in model.Objects if isinstance(o.Geometry, r3.TextEntity))
 model.Objects.Add(moved(text.Geometry, 155, 25),
                   on_page(text.Attributes.LayerIndex))
 hatches = r3.File3dm.Read(str(HERE / "rhino_hatches.3dm"))
@@ -66,6 +66,6 @@ path = HERE / "rhino_layout_page.3dm"
 assert model.Write(str(path), 7)
 back = r3.File3dm.Read(str(path))
 on = [o for o in back.Objects
-      if str(o.Attributes.ActiveSpace).endswith("PageSpace")]
+      if str(o.Attributes.Space).endswith("PageSpace")]
 print(path.name, len(back.Objects), "objects,", len(on), "on pages:",
       sorted(type(o.Geometry).__name__ for o in on))
