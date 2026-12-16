@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install Serpentine3D into the user's desktop (Ubuntu/GNOME, no sudo):
-# app in ~/Applications, launcher entry + icon in ~/.local/share, and a
-# MIME type so .serp files open with it from the file manager.
+# app in ~/Applications, launcher entry + icon in ~/.local/share, a MIME
+# type so .serp files open with it from the file manager, and a
+# thumbnailer so the file manager shows each one by its picture.
 #
 #   ./packaging/install-desktop.sh            # install the AppImage
 #   ./packaging/install-desktop.sh --venv     # launch the dev checkout instead
@@ -16,6 +17,7 @@ DESKTOP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 MIME_DIR="$HOME/.local/share/mime"
 DESKTOP_FILE="$DESKTOP_DIR/serpentine3d.desktop"
+THUMBNAILER_FILE="$HOME/.local/share/thumbnailers/serpentine3d.thumbnailer"
 
 refresh() {
     update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
@@ -34,7 +36,7 @@ remove_legacy() {
 if [ "${1:-}" = "--uninstall" ]; then
     remove_legacy
     rm -f "$DESKTOP_FILE" "$ICON_DIR/serpentine3d.png" \
-          "$MIME_DIR/packages/serpentine3d.xml" \
+          "$MIME_DIR/packages/serpentine3d.xml" "$THUMBNAILER_FILE" \
           "$APPS_DIR/Serpentine3D.AppImage"
     refresh
     echo "Serpentine3D removed from the desktop."
@@ -57,7 +59,8 @@ else
 fi
 
 remove_legacy
-mkdir -p "$DESKTOP_DIR" "$ICON_DIR" "$MIME_DIR/packages"
+mkdir -p "$DESKTOP_DIR" "$ICON_DIR" "$MIME_DIR/packages" \
+         "$(dirname "$THUMBNAILER_FILE")"
 install -m 644 "$HERE/appimage/serpentine3d.png" "$ICON_DIR/serpentine3d.png"
 
 cat > "$DESKTOP_FILE" << EOF
@@ -84,6 +87,15 @@ cat > "$MIME_DIR/packages/serpentine3d.xml" << 'EOF'
     <icon name="serpentine3d"/>
   </mime-type>
 </mime-info>
+EOF
+
+# The same entry as thumbnailer_entry() in serpentine3d/utils/file_assoc.py,
+# which says why it looks like this; a test keeps the two identical.
+cat > "$THUMBNAILER_FILE" << 'EOF'
+[Thumbnailer Entry]
+TryExec=/usr/bin/python3
+Exec=/usr/bin/python3 -I -c "import sys,zipfile;d=zipfile.ZipFile(sys.argv[1]).read('thumbnail.png');open(sys.argv[2],'wb').write(d)" %i %o
+MimeType=application/x-serpentine3d;
 EOF
 
 refresh

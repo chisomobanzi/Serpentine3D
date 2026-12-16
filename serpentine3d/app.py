@@ -2388,6 +2388,14 @@ class MainWindow(QMainWindow):
         self.cfg.set("recent_files", [])
         self._rebuild_recent_menu()
 
+    def _serp_thumbnail(self, path: str) -> bytes | None:
+        """The viewport's picture for a .serp, which keeps one (#257); no
+        other format has a place for it, so none pays for the readback."""
+        if not path.lower().endswith(".serp"):
+            return None
+        from .commands.file import viewport_thumbnail
+        return viewport_thumbnail(self.viewport)
+
     def _file_save(self, force_dialog: bool = False):
         path = self.ctx.current_path
         if force_dialog or not path:
@@ -2404,6 +2412,7 @@ class MainWindow(QMainWindow):
                 getattr(self, "_picked_filter", ""))
         try:
             fileio.export_file(self.scene, path,
+                               thumbnail=self._serp_thumbnail(path),
                                rhino_version=getattr(
                                    self, "_save_rhino_version", 8))
             self.ctx.current_path = path
@@ -2609,6 +2618,7 @@ class MainWindow(QMainWindow):
             ids = self.selection.ids or None
             note = fileio.export_file(
                 self.scene, path, only_ids=ids, stl_quality=stl_quality,
+                thumbnail=self._serp_thumbnail(path),
                 rhino_version=fileio.rhino_version_from_filter(
                     getattr(self, "_picked_filter", "")))
             scope = "selection" if ids else "scene"
@@ -3703,6 +3713,7 @@ def run_app(app, splash=None):
     if _welcome(window):
         WelcomeScreen(window).exec()
     from .utils import file_assoc
+    file_assoc.refresh_thumbnailer()
     if file_assoc.should_offer(window.cfg):
         _offer_default_app(window)
     window.start_update_check()

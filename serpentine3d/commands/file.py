@@ -15,8 +15,12 @@ def _expand(path: str) -> str:
 
 
 def _thumbnail(ctx) -> bytes | None:
-    """A small viewport grab embedded in the .serp container."""
-    vp = ctx.viewport
+    return viewport_thumbnail(ctx.viewport)
+
+
+def viewport_thumbnail(vp) -> bytes | None:
+    """A small viewport grab embedded in the .serp container, and what a
+    file manager shows for the file (#257)."""
     if vp is None or not vp.isVisible():
         return None
     try:
