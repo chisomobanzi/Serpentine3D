@@ -10,7 +10,7 @@ to install.
 | **Linux** | [`Serpentine3D-x86_64.AppImage`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-x86_64.AppImage) — `chmod +x` and run |
 | **Linux on ARM** (64-bit, Ubuntu 24.04, Debian 13, Fedora 40 or newer) | [`Serpentine3D-aarch64.AppImage`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-aarch64.AppImage) — `chmod +x` and run |
 | **Windows** | [`Serpentine3D-Setup-x86_64.exe`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe) — installer ([Code signing policy](../code-signing-policy.md)) |
-| **macOS** (Apple Silicon, macOS 14 or newer) | [`Serpentine3D-arm64.dmg`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.16.1-arm64.dmg) — drag to Applications |
+| **macOS** (Apple Silicon, macOS 14 or newer) | [`Serpentine3D-arm64.dmg`](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.17.0-arm64.dmg) — drag to Applications |
 
 On Windows you can also install from a terminal with
 `winget install ChisomoBanzi.Serpentine3D`. The winget package follows each
