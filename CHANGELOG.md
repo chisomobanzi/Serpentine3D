@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.17.1 (2026-12-17)
+
 ### Fixed
 
 - **Rhino files open and save again when the Windows installer updates an
@@ -14,14 +24,6 @@
   waiting for it, whatever it said. And before an installer can ship, the
   build installs the last release, puts the new one over it and self-tests
   the result.
-
-### Changed
-
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
 
 ## 0.17.0 (2026-12-17)
 

@@ -1,6 +1,6 @@
 [project]
 name = "serpentine3d"
-version = "0.17.0"
+version = "0.17.1"
 description = "Open-source NURBS modeller and drafting tool for Linux, Windows and macOS, with an AI assistant and an MCP server"
 readme = "README.md"
 license = "MIT"
