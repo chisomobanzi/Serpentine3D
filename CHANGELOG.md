@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.17.0 (2026-12-17)
+
 ### Added
 
 - **File managers on Linux show a .serp by its picture** (#257). Making
@@ -36,11 +46,6 @@
   renaming them (a trim's direction, a leader's points, a detail's frame),
   so the reader and writer were ported and checked against real Rhino 5, 7
   and 8 files. Nothing should look different.
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
 
 ## 0.16.1 (2026-12-14)
 
