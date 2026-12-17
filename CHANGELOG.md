@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Rhino files open and save again when the Windows installer updates an
+  earlier version** (#261). The installer only added and replaced files, so
+  0.17.0 installed over 0.16.1 kept 0.16.1's rhino3dm 8 next to its own
+  rhino3dm 9; Python loads 8's file first, and every .3dm failed with
+  "'Layer' object has no attribute 'IsVisible'". A new install was fine.
+  The installer now clears the last version's files before it installs.
+  The Windows build also checks its self-test now: it used to go on without
+  waiting for it, whatever it said. And before an installer can ship, the
+  build installs the last release, puts the new one over it and self-tests
+  the result.
+
 ### Changed
 
 - **The Windows installer is signed**, with a certificate from SignPath

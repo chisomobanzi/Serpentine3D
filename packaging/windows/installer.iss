@@ -58,6 +58,15 @@ Name: "desktopicon"; Description: "Create a &desktop icon"; \
 Name: "updatecheck"; Description: "Check GitHub for &updates on startup"; \
   GroupDescription: "Options:"
 
+; Every install starts from an empty bundle. Inno only adds and overwrites,
+; so an upgrade kept the last version's files, and a module whose file name
+; changed was there twice: 0.17.0 over 0.16.1 kept rhino3dm 8's
+; _rhino3dm.cp312-win_amd64.pyd beside 9's _rhino3dm.pyd, Python loads the
+; tagged one first, and no .3dm opened or saved (#261). Nothing of the
+; user's lives in {app}: settings are in %USERPROFILE%\.config.
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "dist\serp3d\*"; DestDir: "{app}"; \
   Flags: ignoreversion recursesubdirs createallsubdirs
