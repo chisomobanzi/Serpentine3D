@@ -3,7 +3,7 @@ site_description: >-
   Documentation for Serpentine3D — an open-source NURBS surface modeller for
   Linux, Windows and macOS, with a Rhino-style workflow and native AI (MCP)
   integration.
-site_url: https://chisomobanzi.github.io/Serpentine3D/docs/
+site_url: https://serpentine3d.com/docs/
 repo_url: https://github.com/chisomobanzi/Serpentine3D
 repo_name: chisomobanzi/Serpentine3D
 edit_uri: edit/main/docs/
@@ -83,4 +83,4 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/chisomobanzi/Serpentine3D
     - icon: material/web
-      link: https://chisomobanzi.github.io/Serpentine3D/
+      link: https://serpentine3d.com/

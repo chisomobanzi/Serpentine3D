@@ -67,8 +67,8 @@
     <keyword>MCP</keyword>
   </keywords>
 
-  <url type="homepage">https://chisomobanzi.github.io/Serpentine3D/</url>
-  <url type="help">https://chisomobanzi.github.io/Serpentine3D/docs/</url>
+  <url type="homepage">https://serpentine3d.com/</url>
+  <url type="help">https://serpentine3d.com/docs/</url>
   <url type="bugtracker">https://github.com/chisomobanzi/Serpentine3D/issues</url>
   <url type="vcs-browser">https://github.com/chisomobanzi/Serpentine3D</url>
   <url type="contribute">https://github.com/chisomobanzi/Serpentine3D/blob/main/CONTRIBUTING.md</url>
@@ -77,15 +77,15 @@
   <screenshots>
     <screenshot type="default">
       <caption>Editing a lofted vase by its control points</caption>
-      <image>https://chisomobanzi.github.io/Serpentine3D/img/ui-history.jpg</image>
+      <image>https://serpentine3d.com/img/ui-history.jpg</image>
     </screenshot>
     <screenshot>
       <caption>An archway on a sheet, with live detail views and a title block</caption>
-      <image>https://chisomobanzi.github.io/Serpentine3D/img/ui-sheet.jpg</image>
+      <image>https://serpentine3d.com/img/ui-sheet.jpg</image>
     </screenshot>
     <screenshot>
       <caption>The assistant modelling a spiral stair</caption>
-      <image>https://chisomobanzi.github.io/Serpentine3D/img/ui-ai.jpg</image>
+      <image>https://serpentine3d.com/img/ui-ai.jpg</image>
     </screenshot>
   </screenshots>
 

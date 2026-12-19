@@ -1,12 +1,14 @@
-name: Deploy site
+name: Deploy legacy website redirects
 
-# Publishes the landing page (website/) at / and the mkdocs docs at /docs/.
+# Keep old bookmarks and direct asset links working after the move to serpentine3d.com.
 on:
   push:
     branches: [main]
     paths:
       - "website/**"
       - "docs/**"
+      - "overrides/**"
+      - "packaging/website/redirect_pages.py"
       - "mkdocs.yml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -39,6 +41,8 @@ jobs:
           mkdir -p _site
           cp -r website/* _site/
           mkdocs build --strict --site-dir _site/docs
+      - name: Replace GitHub Pages HTML with permanent redirects
+        run: python packaging/website/redirect_pages.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
