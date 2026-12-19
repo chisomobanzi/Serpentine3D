@@ -585,7 +585,7 @@ def cmd_surfaceedges(ctx):
 
 @command("rendered", mutates=False)
 def cmd_rendered(ctx):
-    """Environment-lit display with materials and a ground shadow."""
+    """Preview materials under studio lighting with ambient occlusion and soft shadows."""
     _vp(ctx).set_display_mode("rendered")
     ctx.echo("Rendered display. Assign looks with 'material'.")
     yield from ()
