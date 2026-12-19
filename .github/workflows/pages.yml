@@ -35,7 +35,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install docs dependencies
-        run: pip install "mkdocs>=1.6" "mkdocs-material>=9.5"
+        run: pip install -r packaging/website/requirements.txt
       - id: pages
         uses: actions/configure-pages@v5
       - name: Build marketing site and documentation

@@ -23,3 +23,9 @@ packaging/macos/*.iconset/
 
 # Graft local code graph (regenerable cache, like node_modules)
 graft/
+
+# Local Vercel project, environment and documentation build dependencies
+.vercel/
+.env.local
+.env.*.local
+.site-libs/

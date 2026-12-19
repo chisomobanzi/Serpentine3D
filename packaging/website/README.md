@@ -23,10 +23,30 @@ Use a static server with HTTP byte range support so video chapters can seek.
 Run the link checks with `rtk pytest tests/test_website.py tests/test_release.py`.
 For a domain rehearsal, pass `--base-url https://preview.example` to the build.
 
-## Publish
+## Vercel
 
-The Pages workflow builds the static pages and manual together. It uses the
-base URL supplied by GitHub Pages to set canonical links, social images and
-sitemaps. Navigation and asset paths are relative. After connecting a custom
-domain in GitHub Pages and configuring DNS, rerun the workflow and check the
-home page, docs, sample links and video playback at the new address.
+The Vercel project is `chisomobanzis-projects/serpentine3d-website`. The site
+uses `https://serpentine3d.com/` as its canonical address. The project domain
+settings redirect `www.serpentine3d.com` to the apex. Keep the registrar DNS
+records in sync with the values from `rtk vercel domains verify serpentine3d.com`
+and `rtk vercel domains verify www.serpentine3d.com`.
+
+`vercel.json` builds the marketing pages and manual together, using only
+`packaging/website/requirements.txt`. Only `build/website` is served. Keep
+`trailingSlash` enabled for relative links inside directory pages. The
+`.vercelignore` allowlist keeps unrelated desktop files and local QA out of
+CLI uploads.
+
+The Vercel GitHub App needs access to `chisomobanzi/Serpentine3D` for
+push-based deployment. Check the connected repository and production
+branch in the project's Git and Environments settings. For a manual preview
+from a linked checkout, run `rtk vercel deploy`. Use `rtk vercel deploy --prod`
+to release a reviewed checkout. Check the homepage, `/business/`, a gallery
+download, `/live/` video playback and `/docs/` after a release.
+
+## GitHub Pages
+
+The separate Pages workflow builds on relevant changes to `main`. It uses
+the base URL supplied by GitHub Pages for canonical links and sitemaps.
+Relative navigation and asset paths support the original project subpath.
+The custom domain belongs to the Vercel project.

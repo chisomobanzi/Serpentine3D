@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "python3 -m pip install --disable-pip-version-check --target .site-libs -r packaging/website/requirements.txt",
+  "buildCommand": "PYTHONPATH=.site-libs python3 packaging/website/build.py --base-url https://serpentine3d.com",
+  "outputDirectory": "build/website",
+  "trailingSlash": true,
+  "headers": [
+    {
+      "source": "/samples/(.*).serp",
+      "headers": [
+        { "key": "Content-Type", "value": "application/octet-stream" },
+        { "key": "Content-Disposition", "value": "attachment" }
+      ]
+    }
+  ]
+}

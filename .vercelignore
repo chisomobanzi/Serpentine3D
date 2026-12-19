@@ -1,0 +1,12 @@
+# Upload only the static site, documentation and their build inputs.
+/*
+!/website
+!/docs
+!/overrides
+!/packaging
+/packaging/*
+!/packaging/website
+!/mkdocs.yml
+!/vercel.json
+**/__pycache__
+**/.env*
