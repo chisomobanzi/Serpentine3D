@@ -9,7 +9,7 @@ Exact curves and surfaces, drawing sheets a workshop can build from, a command
 line that speaks Rhino, and an assistant that can drive all of it.<br>
 Linux, Windows and macOS. Free, with no account.
 
-[**Download**](#download) · [Website](https://chisomobanzi.github.io/Serpentine3D/) · [Documentation](https://chisomobanzi.github.io/Serpentine3D/docs/) · [Coming from Rhino?](docs/coming-from-rhino.md)
+[**Download**](#download) · [Website](https://serpentine3d.com/) · [Documentation](https://serpentine3d.com/docs/) · [Coming from Rhino?](docs/coming-from-rhino.md)
 
 </div>
 

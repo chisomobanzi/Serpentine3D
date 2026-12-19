@@ -20,7 +20,7 @@ from .dialogs import untether
 from .splash import mark_pixmap
 
 _GITHUB = "https://github.com/chisomobanzi/Serpentine3D"
-_DOCS = "https://chisomobanzi.github.io/Serpentine3D/"
+_DOCS = "https://serpentine3d.com/docs/"
 
 _QSS = f"""
 QDialog#welcome {{ background: #1b1c20; }}
