@@ -36,7 +36,7 @@ from . import section_caps as _caps
 from ..utils.math3d import (ANCHOR_NEAR, normalize,
                             ray_line_parameter, ray_plane, ray_plane_any,
                             ray_triangle_hits, translation)
-from . import gpu_share, theme
+from . import gpu_share, occlusion, theme
 from . import stereo as _stereo
 from .camera import (
     ISO_CORNERS,
@@ -272,10 +272,12 @@ uniform int uDraft;         // 1 = draft-angle analysis
 uniform float uDraftCos;    // cos(90deg - required draft)
 uniform float uCurvRange;   // >0 enables curvature false-colour
 uniform int uRendered;      // 1 = environment-lit rendered mode
+uniform mat4 uMVP;
 uniform float uMetallic;
 uniform float uRoughness;
 uniform int uFlat;          // 1 = a flat mark (a solid hatch): no lighting
 out vec4 frag;
+""" + occlusion.SAMPLE + """
 void main() {
     if (uFlat == 1) {
         frag = vec4(uColor, uAlpha);
@@ -319,26 +321,47 @@ void main() {
         return;
     }
     if (uRendered == 1) {
-        // three-light studio: key from camera-up-left, cool fill, rim
-        vec3 key = normalize(vec3(-0.4, 0.35, 0.85));
-        vec3 fill = normalize(vec3(0.7, 0.1, 0.25));
-        vec3 kd = uColor * mix(1.0, 0.35, uMetallic);
-        float dk = max(dot(n, key), 0.0);
-        float df = max(dot(n, fill), 0.0);
-        // hemisphere ambient: bluish sky above, warm ground bounce
-        float hemi = n.y * 0.5 + 0.5;
-        vec3 amb = mix(vec3(0.16, 0.14, 0.12), vec3(0.20, 0.22, 0.26),
-                       hemi);
-        float gloss = mix(64.0, 6.0, clamp(uRoughness, 0.0, 1.0));
-        vec3 h = normalize(key + l);
-        float spec_i = pow(max(dot(n, h), 0.0), gloss)
-                       * mix(0.25, 0.9, uMetallic)
-                       * mix(1.0, 0.25, uRoughness);
-        vec3 spec_c = mix(vec3(1.0), uColor, uMetallic);
-        float fres = pow(1.0 - max(dot(n, l), 0.0), 3.0) * 0.25;
-        vec3 c = kd * (amb + vec3(0.95, 0.93, 0.88) * dk
-                       + vec3(0.25, 0.28, 0.34) * df)
-                 + spec_c * spec_i + vec3(fres);
+        // Broad studio sources. Parallel rays share a viewing direction,
+        // even when the eye is far from the model or behind a face.
+        if (vec3(uMVP[0].w, uMVP[1].w, uMVP[2].w) == vec3(0.0))
+            l = vec3(0.0, 0.0, 1.0);
+        vec3 key = normalize(vec3(-0.56, 0.80, 0.52));
+        vec3 fill = normalize(vec3(0.74, 0.36, 0.02));
+        float dk = max(0.0, (dot(key, n) + 0.25) / 1.25);
+        float df = max(0.0, (dot(fill, n) + 0.4) / 1.4);
+        vec3 bounce = mix(vec3(0.11, 0.109, 0.105), vec3(0.29, 0.31, 0.35),
+                          n.y * 0.5 + 0.5);
+        vec3 light = bounce + vec3(0.88, 0.86, 0.84) * dk
+                            + vec3(0.17, 0.21, 0.27) * df;
+
+        // Reflect two tall strip lights and an overhead panel. Rough
+        // surfaces spread their reflections over a wider angle.
+        vec3 r = reflect(-l, n);
+        float rough = clamp(uRoughness, 0.04, 1.0);
+        float width = 0.06 + 0.52 * rough;
+        float sky = smoothstep(-width, width, r.y - 0.2);
+        vec2 dir = r.xz * inversesqrt(dot(r.xz, r.xz) + 0.02);
+        float left = smoothstep(0.92 - width * 1.35, 0.97 + width * 0.90,
+                                dot(dir, vec2(-0.8, 0.6)));
+        float rim = smoothstep(0.97 - width * 0.9, 0.99 + width * 0.74, dir.x);
+        vec3 env = mix(vec3(0.065, 0.06, 0.05), vec3(0.31, 0.34, 0.40), sky);
+        env += (vec3(1.55, 1.48, 1.40) * left + vec3(1.12, 1.22, 1.35) * rim)
+               * (1.0 - 0.83 * rough);
+        float top = max(dot(r, normalize(vec3(-0.32, 1.0, 0.07))), 0.0);
+        env += 1.45 * pow(top, 8.0) * (1.0 - 0.80 * rough);
+        env += 1.8 * pow(max(dot(r, key), 0.0), 18.0) * (1.0 - rough);
+
+        // Approximate linear light with gamma 2. Keep a little direct
+        // light in cavities, then roll bright highlights gently into white.
+        vec3 base = uColor * uColor;
+        float fresnel = pow(1.0 - clamp(dot(n, l), 0.0, 1.0), 5.0);
+        vec3 spec = mix(mix(vec3(0.042), base, uMetallic), vec3(1.0),
+                        fresnel * (1.0 - 0.70 * rough));
+        float visibility = ambientVisibility(vPosView, n);
+        vec3 diffuse = base * (1.0 - uMetallic) * light;
+        vec3 c = sqrt(diffuse + spec * env) * mix(0.12, 1.0, visibility);
+        vec3 over = max(c - 0.82, vec3(0.0));
+        c = min(c, vec3(0.82)) + 0.18 * over / (over + 0.18);
         frag = vec4(c, uAlpha);
         return;
     }
@@ -1708,6 +1731,8 @@ class Viewport(QOpenGLWidget):
         self._marker_points: list = []
         self._last_mouse = None
         self._mesh_prog = self._line_prog = self._bg_prog = 0
+        self._occlusion = None
+        self._occlusion_failed = False
         self._thick_prog = self._iso_prog = 0
         self._point_prog = 0
         self._count_prog = self._cap_prog = 0     # section caps
@@ -1781,6 +1806,8 @@ class Viewport(QOpenGLWidget):
         # every GPU-side cache from the old context is stale, drop it all
         self._drop_gpu_cache()
         self._grid = None
+        self._occlusion = None
+        self._occlusion_failed = False
         try:
             self._mesh_prog = _compile(MESH_VERT, MESH_FRAG)
             self._line_prog = _compile(LINE_VERT, LINE_FRAG)
@@ -3319,10 +3346,8 @@ class Viewport(QOpenGLWidget):
             centres, valid = self._centres_for(see_through)
             order = _back_to_front(centres, valid, eye)
             see_through = [see_through[i] for i in order]
-        if mode == "rendered":
-            # before culling: an object above the frustum can still stamp a
-            # shadow that is inside it
-            self._draw_ground_shadow(mvp, objects + see_through)
+        # A caster outside the view can still shade something in it.
+        opaque = objects
         # Clipping planes re-express themselves around anchored objects as
         # the loop goes, and rendered mode has its materials, so those
         # frames draw an object at a time.
@@ -3331,6 +3356,10 @@ class Viewport(QOpenGLWidget):
                                     light_background)
         objects = objects + see_through
         objects = self._cull(mvp, objects)
+        if mode == "rendered":
+            pixel = self._ambient_occlusion(opaque, objects, mvp, view, clips)
+            self._use(self._mesh_prog)
+            GL.glUniform1f(self._uloc(self._mesh_prog, "uAOPixel"), pixel)
         max_level = self._cloud_budget(
             [o for o in objects if not isinstance(o, _Batch)])
         # Uniform state belongs to the program, not the draw call. The
@@ -3498,9 +3527,11 @@ class Viewport(QOpenGLWidget):
                 elif obj.kind in ("curve", "hatch"):
                     edge_color = (*line_color, 1.0)
                 else:
-                    # face edges: darkened object colour
+                    # Keep surface boundaries legible without outlining
+                    # every tangency in black over the studio lighting.
                     edge_color = (line_color[0] * 0.35, line_color[1] * 0.35,
-                                  line_color[2] * 0.35, 1.0)
+                                  line_color[2] * 0.35,
+                                  0.22 if mode == "rendered" else 1.0)
                 lw = self.scene.screen_width_of(obj)
                 self._draw_edges(gpu, omvp, edge_color,
                                  2.2 if selected else lw)
@@ -3574,6 +3605,58 @@ class Viewport(QOpenGLWidget):
         if clips and mode in CAP_MODES:
             self._draw_section_caps(mvp, view, clips, objects, locked_layers,
                                     mode)
+
+    def _ambient_occlusion(self, objects, visible, mvp, view, clips):
+        """Build visibility for just the faces that can hide ambient light."""
+        from ..core.text_object import TextShape
+
+        if self._occlusion_failed:
+            return 0.0
+        casters = [(obj, gpu) for obj in objects
+                   if (gpu := self._gpu.get(obj.id)) is not None and gpu.tri_count
+                   and obj.kind not in ("hatch", "picture") and not obj.annotation
+                   and obj.clip_plane is None
+                   and not isinstance(obj.shape, TextShape)]
+        if not casters:
+            return 0.0
+        in_view = {obj.id for obj in visible}
+        faces = [pair for pair in casters if pair[0].id in in_view]
+
+        def draw_faces(prog, matrix, batch, eye_view=None):
+            flat = matrix.astype(np.float32)
+            if eye_view is not None:
+                flat_view = eye_view.astype(np.float32)
+            self._set_clip_uniforms(prog, clips)
+            for _, gpu in batch:
+                a = gpu.anchor
+                self._set_mvp(prog, flat if a is None else anchored(matrix, a))
+                if eye_view is not None:
+                    self._set_view(prog, flat_view if a is None
+                                   else anchored(eye_view, a))
+                if clips:
+                    self._set_clip_uniforms(prog, anchored_clips(clips, a))
+                GL.glBindVertexArray(gpu.tri_vao)
+                GL.glDrawElements(GL.GL_TRIANGLES, gpu.tri_count,
+                                  GL.GL_UNSIGNED_INT, ctypes.c_void_p(0))
+
+        try:
+            if self._occlusion is None:
+                self._occlusion = occlusion.Occlusion(
+                    _compile(MESH_VERT, occlusion.GEOMETRY_FRAG),
+                    _compile(BG_VERT, occlusion.HORIZON_FRAG),
+                    _compile(MESH_VERT, occlusion.HEIGHT_FRAG),
+                    _compile(occlusion.GROUND_VERT, occlusion.GROUND_FRAG))
+            pixel = self._occlusion.render(self, mvp, view, clips, casters,
+                                           faces, draw_faces)
+            self._draw_ground_shadow(mvp, clips)
+            return pixel
+        except Exception:
+            # An optional pass must never take down the pane. Report once,
+            # then retry only on a fresh GL context.
+            self._occlusion_failed = True
+            print("serp3d: ambient occlusion unavailable", file=sys.stderr)
+            traceback.print_exc()
+            return 0.0
 
     def _batched(self, objects, locked_layers, mode, light_background) -> list:
         """`objects` with runs of alike ones replaced by a `_Batch` each.
@@ -4025,36 +4108,28 @@ class Viewport(QOpenGLWidget):
             GL.glBindVertexArray(self._preview.vao)
             GL.glDrawArrays(GL.GL_LINES, 0, len(segs))
 
-    def _draw_ground_shadow(self, mvp, objects):
-        """Flatten object triangles onto z=0 as a soft dark stamp."""
-        squash = np.eye(4)
-        squash[2, 2] = 0.0
-        squash[2, 3] = 0.01                 # hair above the plane
-        # squash flattens in world space, so it goes on before each
-        # object's anchor is folded back in — the anchor's own z has to
-        # flatten with the geometry's.
-        base = np.asarray(mvp, np.float64) @ squash
-        smvp = base.astype(np.float32)
-        self._use(self._line_prog)
-        # through _set_mvp, so the squashed matrix is recorded as what the
-        # program holds — the edge pass after this one has to know to put the
-        # real one back
-        self._set_color4(self._line_prog, (0.02, 0.02, 0.03, 0.30))
-        GL.glDepthMask(False)
-        for obj in objects:
-            gpu = self._gpu.get(obj.id)
-            if gpu is None or not gpu.tri_count:
-                continue
-            b = obj.mesh.bounds() if obj.mesh_ready else None
-            if b is None or b[0][2] < -1e-6:
-                continue                    # below the plane: no stamp
-            self._set_mvp(self._line_prog,
-                          smvp if gpu.anchor is None
-                          else anchored(base, gpu.anchor))
-            GL.glBindVertexArray(gpu.tri_vao)
-            GL.glDrawElements(GL.GL_TRIANGLES, gpu.tri_count,
-                              GL.GL_UNSIGNED_INT, ctypes.c_void_p(0))
-        GL.glDepthMask(True)
+    def _draw_ground_shadow(self, mvp, clips):
+        """Composite the overhead map once on z=0, preserving background alpha."""
+        ao = self._occlusion
+        prog = ao.ground_prog
+        self._use(prog)
+        plane = anchored(mvp, (ao.center[0], ao.center[1], 0.0))
+        plane[:, :2] *= ao.side * 0.5
+        self._set_mvp(prog, plane)
+        GL.glUniform1i(self._uloc(prog, "uHeight"), 2)
+        GL.glBindVertexArray(self._bg_vao)
+        try:
+            for i in range(len(clips)):
+                GL.glDisable(GL.GL_CLIP_DISTANCE0 + i)
+            GL.glDisable(GL.GL_DEPTH_TEST)
+            GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA,
+                                   GL.GL_ZERO, GL.GL_ONE)
+            GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        finally:
+            GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+            GL.glEnable(GL.GL_DEPTH_TEST)
+            for i in range(len(clips)):
+                GL.glEnable(GL.GL_CLIP_DISTANCE0 + i)
 
     def _draw_text_background(self, text, mvp, anchor, light: bool):
         """The patch of drawing colour text sits on, hiding what lies

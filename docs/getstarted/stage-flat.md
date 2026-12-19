@@ -38,8 +38,15 @@ Or draw one rail and use `array` for the rest. `group` the timbers.
 layer          → New "Timber", Weight 2
 changelayer    → move the frame onto it
 material       → Matte on the skin, pick colours in Layers panel
-rendered       → environment-lit preview with a ground shadow
+rendered       → preview the materials under studio lighting
 ```
+
+Look where the rails meet the skin. Rendered mode uses ambient occlusion
+to darken tight joints and corners as you model. The effect depends on
+what the camera can see. For a clean preview, run `surfaceedges` and
+choose **Off** to hide face outlines.
+
+![Soft shadows where the timber frame meets the skin in Rendered mode](../assets/img/stage-flat-rendered.png){ width="720" }
 
 ## 5. Document it
 
