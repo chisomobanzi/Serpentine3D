@@ -1,12 +1,14 @@
 name: Deploy site
 
-# Publishes the landing page (website/) at / and the mkdocs docs at /docs/.
+# Publishes the marketing site (website/) at / and the mkdocs docs at /docs/.
 on:
   push:
     branches: [main]
     paths:
       - "website/**"
       - "docs/**"
+      - "overrides/**"
+      - "packaging/website/**"
       - "mkdocs.yml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -34,12 +36,12 @@ jobs:
           python-version: "3.12"
       - name: Install docs dependencies
         run: pip install "mkdocs>=1.6" "mkdocs-material>=9.5"
-      - name: Build combined site (landing at /, docs at /docs/)
-        run: |
-          mkdir -p _site
-          cp -r website/* _site/
-          mkdocs build --strict --site-dir _site/docs
-      - uses: actions/configure-pages@v5
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Build marketing site and documentation
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: python packaging/website/build.py --base-url "$SITE_URL" --output _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./_site

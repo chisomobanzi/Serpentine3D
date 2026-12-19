@@ -1,469 +1,193 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Serpentine3D · Every surface starts with a curve</title>
-<meta name="description" content="Serpentine3D is a free, open-source NURBS modeller and drafting tool for Linux, Windows and macOS: exact curves and surfaces, drawing sheets a workshop can build from, and a command line that speaks Rhino.">
-<link rel="canonical" href="https://chisomobanzi.github.io/Serpentine3D/">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Serpentine3D">
-<meta property="og:url" content="https://chisomobanzi.github.io/Serpentine3D/">
-<meta property="og:title" content="Serpentine3D · Every surface starts with a curve">
-<meta property="og:description" content="Free, open-source NURBS modelling and drafting for Linux, Windows and macOS.">
-<meta property="og:image" content="https://chisomobanzi.github.io/Serpentine3D/media/social-card.jpg">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Every surface starts with a curve: a surface in the Serpentine3D viewport, its control points showing">
-<meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#121316">
-<link rel="preload" href="fonts/libertine-display.woff2" as="font" type="font/woff2" crossorigin>
-<style>
-  @font-face { font-family: "Libertine Display"; src: url(fonts/libertine-display.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-  @font-face { font-family: "Drafting Mono"; src: url(fonts/drafting-mono.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-  @font-face { font-family: "Drafting Mono"; src: url(fonts/drafting-mono-bold.woff2) format("woff2"); font-weight: 700; font-display: swap; }
-  @font-face { font-family: "Noto Sans"; src: url(fonts/noto-sans.woff2) format("woff2"); font-weight: 400; font-display: swap; }
-  @font-face { font-family: "Noto Sans"; src: url(fonts/noto-sans-medium.woff2) format("woff2"); font-weight: 500; font-display: swap; }
-  @font-face { font-family: "Noto Sans"; src: url(fonts/noto-sans-semibold.woff2) format("woff2"); font-weight: 600; font-display: swap; }
-
-  /* One look, on purpose: the app is dark, so the site is too. */
-  :root {
-    color-scheme: dark;
-    --bg: #121316;
-    --bg-view: #1E1F23;
-    --panel: #1A1B1F;
-    --line: #2B2D33;
-    --line-2: #3B3D44;
-    --ink: #E6E7EA;
-    --dim: #A4A6AB;
-    --faint: #7A7C82;
-    --gold: #D9A441;
-    --gold-hi: #FFC740;
-    --gold-ink: #17140C;
-    --gold-wash: rgba(217, 164, 65, 0.14);
-    --gold-edge: rgba(217, 164, 65, 0.5);
-    --axis-x: #C9544A;
-    --axis-y: #69A866;
-    --code-str: #B8D99A;
-    --code-num: #7FB4E6;
-    --scrim: rgba(12, 13, 15, 0.86);
-    --display: "Libertine Display", "Linux Libertine Display O", Georgia, serif;
-    --sans: "Noto Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --mono: "Drafting Mono", "Nimbus Mono PS", "Courier New", monospace;
-  }
-  * { box-sizing: border-box; }
-  html { background: var(--bg); scroll-behavior: smooth; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: var(--sans); font-size: 1rem; line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
-  a { color: inherit; }
-  img, video { display: block; max-width: 100%; height: auto; }
-  code { font-family: var(--mono); }
-  .wrap { max-width: 1200px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); }
-
-  /* icons: white linework, one stroke weight at every size */
-  .ico { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
-         stroke-linecap: round; stroke-linejoin: round; }
-  .ico * { vector-effect: non-scaling-stroke; }
-  .ico .fill { fill: currentColor; stroke: none; }
-  .ico.linux { stroke-width: 1.1; }
-
-  .kick {
-    font-family: var(--mono); font-size: 0.78rem; font-weight: 700;
-    letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold);
-    margin: 0 0 14px;
-  }
-  h1, h2, h3 { font-family: var(--display); font-weight: 400; text-wrap: balance; margin: 0; }
-  h2 { font-size: clamp(2rem, 4.2vw, 3.1rem); line-height: 1.08; letter-spacing: -0.01em; }
-  .sub { color: var(--dim); max-width: 60ch; margin: 16px 0 0; font-size: 1.05rem; }
-  .sub code { font-size: 0.9em; color: var(--ink); }
-  .sec { padding-block: clamp(64px, 10vw, 120px) 0; }
-  .sec-head { margin-bottom: clamp(28px, 4vw, 44px); }
-
-  /* ---- buttons ---- */
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-    font: 600 0.95rem/1 var(--sans); padding: 14px 20px; border-radius: 6px;
-    border: 1px solid var(--gold); background: var(--gold); color: var(--gold-ink);
-    text-decoration: none; cursor: pointer; white-space: nowrap;
-  }
-  .btn:hover { background: var(--gold-hi); border-color: var(--gold-hi); }
-  .btn .sz, .btn .ext { font-weight: 400; opacity: 0.72; }
-  .btn .ico { width: 1.2em; height: 1.2em; }
-  .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line-2); }
-  .btn.ghost:hover { border-color: var(--gold); color: var(--gold-hi); }
-  .btn.ghost .sz { color: var(--dim); opacity: 1; }
-  a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
-
-  /* ---- top bar ---- */
-  .top {
-    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
-    background: var(--scrim); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
-  }
-  .top .wrap { display: flex; align-items: center; gap: 28px; height: 58px; }
-  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--display); font-size: 1.32rem; }
-  .logo { width: 27px; height: 25px; }
-  .nav { display: flex; gap: 24px; margin-left: auto; font-size: 0.9rem; color: var(--dim); }
-  .nav a { text-decoration: none; }
-  .nav a:hover { color: var(--ink); }
-  .top .btn { padding: 8px 14px; font-size: 0.86rem; }
-  @media (max-width: 820px) { .nav { display: none; } .top .btn { margin-left: auto; } }
-
-  /* ---- hero ---- */
-  .hero { padding-block: clamp(48px, 9vw, 104px) 0; }
-  .hero-in { display: flex; flex-direction: column; position: relative; }
-  .hero-in > * { position: relative; z-index: 1; }
-  .hero-in > .hero-serpent {
-    position: absolute; z-index: 0; top: -14px; right: clamp(16px, 4vw, 40px);
-    width: min(32vw, 440px); height: auto; opacity: 0.86; pointer-events: none;
-  }
-  .hero .btn.ghost { background: var(--bg); }
-  .hero .btn.ghost:hover { background: var(--bg); }
-  @media (max-width: 960px) { .hero-in > .hero-serpent { display: none; } }
-  h1 { font-size: clamp(2.7rem, 7.4vw, 5.8rem); line-height: 1.0; letter-spacing: -0.018em; margin-bottom: 26px; }
-  h1 .gold { color: var(--gold-hi); }
-  .lede { font-size: clamp(1.05rem, 1.7vw, 1.22rem); color: var(--dim); max-width: 58ch; margin: 0 0 32px; }
-  .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
-  .meta { margin: 18px 0 0; color: var(--faint); font-size: 0.88rem; }
-  .meta .oss { display: inline-flex; gap: 8px; margin-right: 10px; vertical-align: -3px; color: var(--dim); }
-  .meta .oss .ico { width: 17px; height: 17px; }
-  .meta a { color: var(--dim); }
-
-  /* the hero loop, framed as the app's viewport */
-  .vp {
-    margin-top: clamp(44px, 6vw, 68px); border: 1px solid var(--line-2); border-radius: 10px;
-    overflow: hidden; background: var(--panel); box-shadow: 0 40px 90px -30px #000;
-  }
-  .vp-view { position: relative; aspect-ratio: 16 / 9; background: var(--bg-view); }
-  .vp-view video { width: 100%; height: 100%; object-fit: cover; }
-  .vp-label { position: absolute; top: 12px; left: 16px; font-size: 0.84rem; color: var(--dim); }
-  .gizmo { position: absolute; left: 14px; bottom: 12px; width: 40px; height: 40px; }
-  .vp-play {
-    position: absolute; right: 12px; bottom: 12px; display: none; align-items: center; gap: 8px;
-    font: 600 0.88rem/1 var(--sans); color: var(--ink); background: var(--scrim);
-    border: 1px solid var(--line-2); border-radius: 999px; padding: 9px 14px 9px 11px; cursor: pointer;
-  }
-  .vp-play .ico { width: 16px; height: 16px; color: var(--gold-hi); }
-  .vp-play .sz { font-weight: 400; color: var(--dim); }
-  .hist {
-    font-family: var(--mono); font-size: 0.82rem; color: var(--dim); line-height: 1.5;
-    padding: 10px 16px; border-top: 1px solid var(--line); margin: 0; white-space: pre-wrap;
-  }
-  .cmdbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 0.84rem; }
-  .cmdbar .tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 4px; color: var(--dim); white-space: nowrap; border: 1px solid transparent; }
-  .cmdbar .tab .ico { width: 13px; height: 13px; }
-  .cmdbar .tab.on { background: var(--gold-wash); color: var(--gold-hi); border-color: var(--gold-edge); }
-  .cmdbar .field {
-    flex: 1; min-width: 0; border: 1px solid var(--line-2); border-radius: 4px; padding: 6px 10px;
-    font-family: var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .caret { display: inline-block; width: 7px; height: 1.05em; background: var(--gold-hi); vertical-align: -2px; margin-right: 2px; animation: blink 1.1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  .osnap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 2px 12px 10px; font-size: 0.78rem; color: var(--faint); }
-  .osnap span { padding: 2px 9px; border-radius: 3px; }
-  .osnap .on { background: var(--gold-wash); color: var(--gold); }
-  .status { border-top: 1px solid var(--line); padding: 6px 14px; color: var(--faint); font-size: 0.76rem; }
-
-  /* On a phone the hero is headline, picture, a line of text and one button:
-     the loop moves up under the headline and carries the trailer button. */
-  @media (max-width: 640px) {
-    .kick .plat, .lede .long, .meta .plat-txt, .hero .ctas .trailer-btn, .hist, .osnap, .status, .cmdbar .ai { display: none; }
-    .hero h1 { margin-bottom: 0; }
-    .hero .vp { order: 1; margin: 26px 0 24px; }
-    .hero .lede { order: 2; margin-bottom: 22px; }
-    .hero .ctas { order: 3; }
-    .hero .meta { order: 4; }
-    .hero .ctas .btn { flex: 1 1 100%; }
-    .vp-play { display: inline-flex; font-size: 0.82rem; padding: 8px 12px 8px 10px; }
-  }
-
-  /* ---- made in ---- */
-  .work { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 900px) { .work { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .tile { margin: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--bg-view); }
-  .tile img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; transition: transform 400ms ease; }
-  .tile:hover img { transform: scale(1.03); }
-  .tile figcaption { display: grid; gap: 2px; padding: 12px 16px 14px; border-top: 1px solid var(--line); background: var(--panel); }
-  .tile .k { font-family: var(--mono); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
-  .tile .n { font-family: var(--display); font-size: 1.35rem; line-height: 1.2; }
-  .tile .x { font-size: 0.8rem; color: var(--dim); }
-  .tile .file { justify-self: start; margin-top: 6px; font-family: var(--mono); font-size: 0.8rem; color: var(--gold-hi); text-decoration: none; }
-  .tile .file span { color: var(--faint); }
-  .tile .file:hover { text-decoration: underline; }
-  @media (max-width: 520px) {
-    .tile figcaption { padding: 9px 10px 10px; }
-    .tile .n { font-size: 1.05rem; }
-    .tile .x { display: none; }
-    .tile .file { font-size: 0.72rem; }
-  }
-
-  /* ---- curve to surface ---- */
-  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 760px) { .pair { grid-template-columns: minmax(0, 1fr); } }
-  .pair figure { margin: 0; }
-  .pair img { border-radius: 8px; border: 1px solid var(--line); }
-  .pair figcaption { display: flex; gap: 12px; margin-top: 12px; color: var(--dim); font-size: 0.95rem; }
-  .pair figcaption b { font-family: var(--mono); color: var(--gold); font-weight: 700; }
-
-  /* ---- features ---- */
-  .feats { display: grid; gap: clamp(56px, 8vw, 96px); }
-  .feat { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center; }
-  .feat.flip .shot { order: 2; }
-  @media (max-width: 860px) { .feat { grid-template-columns: minmax(0, 1fr); } .feat.flip .shot { order: 0; } }
-  .shot { margin: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--line-2); box-shadow: 0 30px 70px -30px #000; }
-  .feat h3 { font-size: clamp(1.6rem, 2.8vw, 2.2rem); line-height: 1.12; margin-bottom: 14px; }
-  .feat-text p { color: var(--dim); margin: 0; }
-  .feat-text p b { color: var(--ink); font-weight: 600; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 18px 0 16px; }
-  .chips code { font-size: 0.8rem; padding: 3px 9px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--ink); background: var(--panel); }
-  .more { color: var(--gold-hi); text-decoration: none; font-weight: 500; font-size: 0.95rem; }
-  .more:hover { text-decoration: underline; }
-
-  /* ---- headless ---- */
-  .dev { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: clamp(24px, 5vw, 64px); align-items: center; }
-  @media (max-width: 860px) { .dev { grid-template-columns: minmax(0, 1fr); } }
-  .code { border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); overflow: hidden; min-width: 0; }
-  .code .fn { padding: 9px 14px; border-bottom: 1px solid var(--line); font-size: 0.8rem; color: var(--ink); }
-  .code pre { margin: 0; padding: 16px 18px; overflow-x: auto; font-family: var(--mono); font-size: 0.86rem; line-height: 1.6; color: var(--ink); }
-  .code pre + pre { border-top: 1px solid var(--line); background: var(--bg); }
-  .c-com { color: var(--faint); } .c-str { color: var(--code-str); } .c-num { color: var(--code-num); }
-  .c-fn { color: var(--gold-hi); } .c-p { color: var(--gold); }
-
-  /* ---- download ---- */
-  .dls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 860px) { .dls { grid-template-columns: minmax(0, 1fr); } }
-  .dl-card { display: flex; flex-direction: column; gap: 6px; padding: 24px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); }
-  .dl-card.mine { border-color: var(--gold-edge); box-shadow: inset 0 0 0 1px var(--gold-edge); }
-  .dl-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 10px; }
-  .dl-top .ico { width: 46px; height: 46px; color: var(--ink); }
-  .yours { display: none; font-family: var(--mono); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); padding-top: 4px; }
-  .dl-card.mine .yours { display: inline; }
-  .dl-card h3 { font-size: 1.7rem; }
-  .dl-card .kind { margin: 0; font-family: var(--mono); font-size: 0.8rem; color: var(--gold); }
-  .dl-card .note { margin: 6px 0 18px; color: var(--dim); font-size: 0.93rem; flex: 1; }
-  .dl-card .note b { color: var(--ink); font-weight: 600; }
-  .dl-card .note a { color: var(--ink); }
-  .dl-card .note code { color: var(--ink); font-size: 0.86em; overflow-wrap: anywhere; }
-  .dl-card .btn { align-self: flex-start; }
-  .rel { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 18px 0 0; color: var(--faint); font-size: 0.88rem; }
-  .rel a { color: var(--dim); }
-
-  /* ---- support + footer ---- */
-  .support { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: center; justify-content: space-between; padding: clamp(24px, 4vw, 40px); border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); }
-  .support > div { flex: 1 1 26rem; min-width: 0; }
-  .support h2 { font-size: clamp(1.7rem, 3.2vw, 2.3rem); }
-  .support .ctas { flex: 0 1 auto; min-width: 0; }
-  @media (max-width: 640px) { .support .ctas { flex: 1 1 100%; } .support .ctas .btn { flex: 1 1 100%; } }
-  footer { margin-top: clamp(64px, 10vw, 120px); border-top: 1px solid var(--line); padding-block: 28px 40px; color: var(--faint); font-size: 0.88rem; }
-  footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; }
-  footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-left: auto; }
-  footer a { color: var(--dim); text-decoration: none; }
-  footer a:hover { color: var(--ink); }
-  footer .brand { color: var(--ink); font-size: 1.1rem; }
-  @media (max-width: 640px) { footer nav { margin-left: 0; } }
-
-  /* ---- trailer ---- */
-  dialog.trailer { border: 1px solid var(--line-2); border-radius: 10px; padding: 0; background: var(--panel); color: var(--ink); width: min(1100px, 94vw); overflow: hidden; }
-  dialog.trailer::backdrop { background: var(--scrim); }
-  dialog.trailer video { width: 100%; background: #000; }
-  .trailer-bar { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; font-size: 0.85rem; color: var(--dim); }
-  .trailer-bar button { font: inherit; color: var(--ink); background: none; border: 1px solid var(--line-2); border-radius: 5px; padding: 5px 12px; cursor: pointer; }
-  @media (prefers-reduced-motion: reduce) { .caret { animation: none; } .tile img { transition: none; } html { scroll-behavior: auto; } }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Serpentine3D · Every surface starts with a curve</title>
+  <meta name="description" content="Free, open-source NURBS modelling and drafting for Linux, Windows and macOS. Explore real models, custom CAD applications and design automation.">
+  <link rel="canonical" href="https://chisomobanzi.github.io/Serpentine3D/">
+  <meta property="og:url" content="https://chisomobanzi.github.io/Serpentine3D/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Serpentine3D">
+  <meta property="og:title" content="Serpentine3D · Every surface starts with a curve">
+  <meta property="og:description" content="Free, open-source NURBS modelling and drafting for Linux, Windows and macOS. Explore real models, custom CAD applications and design automation.">
+  <meta property="og:image" content="https://chisomobanzi.github.io/Serpentine3D/media/social-card.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#101112">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/libertine-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="site.css">
+  <script defer src="site.js"></script>
+  <script defer src="surface.js"></script>
 </head>
 <body>
-
-<header class="top">
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
   <div class="wrap">
-    <a class="brand" href="#"><svg class="logo" viewBox="50 46 176 164" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#e8ca62"/><stop offset="0.55" stop-color="#d8b44a"/><stop offset="1" stop-color="#c49b39"/></linearGradient></defs><path d="M 74,192 C 148,204 154,150 124,128 C 94,108 106,56 178,66" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round"/><g stroke="#7fb4e6" stroke-width="2.5"><line x1="178" y1="66" x2="208" y2="94"/><rect x="67" y="185" width="12" height="12" fill="#7fb4e6" stroke="#3f6f9f" stroke-width="1.4"/><rect x="172" y="60" width="12" height="12" fill="#7fb4e6" stroke="#3f6f9f" stroke-width="1.4"/><rect x="202" y="88" width="12" height="12" fill="#121316"/></g></svg>Serpentine3D</a>
-    <nav class="nav" aria-label="Site">
-      <a href="#work">Work</a><a href="#features">Features</a><a href="#headless">Headless</a>
-      <a href="#download">Download</a><a href="docs/" data-goatcounter-click="nav-docs">Docs</a><a href="https://github.com/chisomobanzi/Serpentine3D" data-goatcounter-click="nav-github">GitHub</a>
+    <a class="brand" href="./"><img width="32" height="30" src="mark.svg" alt="">Serpentine3D</a>
+    <nav id="nav" aria-label="Main">
+      <a href="#features">Desktop</a>
+      <a href="live/">Live</a>
+      <a href="business/">For business</a>
+      <a href="gallery/">Gallery</a>
+      <a href="pricing/">Pricing</a>
+      <a href="docs/">Docs <svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a>
     </nav>
-    <a class="btn" href="#download" data-goatcounter-click="nav-download">Download</a>
+    <div class="actions">
+      <a href="https://github.com/chisomobanzi/Serpentine3D" class="github" aria-label="Source on GitHub" data-goatcounter-click="nav-github"><svg class="icon" aria-hidden="true"><use href="icons.svg#github"/></svg></a>
+      <a href="#download" class="btn small" data-goatcounter-click="nav-download"><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> Download</a>
+      <button class="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><svg class="icon" aria-hidden="true"><use href="icons.svg#menu"/></svg><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
+    </div>
   </div>
 </header>
-
-<main>
-  <section class="hero">
-    <div class="wrap hero-in">
-      <img class="hero-serpent" src="img/serpent.webp" width="900" height="900" alt="" aria-hidden="true">
-      <p class="kick">Free and open source<span class="plat"> · Linux, Windows, macOS</span></p>
-      <h1>Every surface<br> starts with a <span class="gold">curve.</span></h1>
-      <p class="lede">Serpentine3D is a NURBS modeller and drafting tool for things that get
-      built<span class="long">: exact curves and surfaces, drawing sheets a workshop can work
-      from, and a command line that speaks Rhino</span>. Free, with no account and no subscription.</p>
-      <div class="ctas">
-        <a class="btn" data-dl href="#download" data-goatcounter-click="cta-download"><span>Download<span data-os></span></span><span class="sz" data-size></span></a>
-        <button class="btn ghost trailer-btn" type="button" data-trailer data-goatcounter-click="cta-trailer"><svg class="ico play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M8 5.2v13.6L18.6 12z"/></svg>Watch the trailer <span class="sz">0:56</span></button>
-        <a class="btn ghost" href="https://github.com/chisomobanzi/Serpentine3D" data-goatcounter-click="cta-source"><svg class="ico github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>Source on GitHub</a>
+<main id="main">
+<section class="hero">
+  <div class="wrap split">
+    <div class="intro">
+      <p class="kick">Open-source NURBS CAD</p>
+      <h1>Every surface<br>starts with a<br> <em>curve.</em></h1>
+      <p class="lead">Serpentine3D is a free 3D modeller and drafting tool for designers, makers and the teams who build with them.</p>
+      <div class="row">
+        <a class="btn" href="#download" data-goatcounter-click="cta-download"><svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> Download free</a>
+        <a class="btn outline" href="business/" data-goatcounter-click="cta-business">For business <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
       </div>
-      <p class="meta"><span class="oss" aria-hidden="true"><svg class="ico linux" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z"/></svg><svg class="ico windows" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="8" height="8" rx=".6"/><rect x="13" y="3" width="8" height="8" rx=".6"/><rect x="3" y="13" width="8" height="8" rx=".6"/><rect x="13" y="13" width="8" height="8" rx=".6"/></svg><svg class="ico macos" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg></span><span class="plat-txt">Linux, Windows and macOS · </span>version&nbsp;0.17.1 · MIT licence</p>
-
-      <div class="vp">
-        <div class="vp-view">
-          <video autoplay muted loop playsinline preload="auto" width="1920" height="1080" poster="media/hero-poster.jpg"
-                 aria-label="Models turning in the Serpentine3D viewport: a set-piece archway, a solitaire ring, a lofted vase and two chained Möbius bands">
-            <source src="media/hero-loop.webm" type="video/webm">
-            <source src="media/hero-loop.mp4" type="video/mp4">
-          </video>
-          <span class="vp-label">Perspective · Rendered ▾</span>
-          <svg class="gizmo" viewBox="0 0 40 40" aria-hidden="true"><line x1="6" y1="34" x2="32" y2="34" stroke="var(--axis-x)" stroke-width="2"/><line x1="6" y1="34" x2="6" y2="8" stroke="var(--axis-y)" stroke-width="2"/></svg>
-          <button class="vp-play" type="button" data-trailer data-goatcounter-click="cta-trailer"><svg class="ico play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M8 5.2v13.6L18.6 12z"/></svg>Watch the trailer <span class="sz">0:56</span></button>
+      <p class="platforms">Linux <span>·</span> Windows <span>·</span> macOS</p>
+    </div>
+    <figure class="sculpture">
+      <div class="stage">
+        <img class="poster" src="img/surface-0.webp" width="1320" height="1320" fetchpriority="high" alt="A fluted golden surface looping through itself in a trefoil knot">
+        <canvas aria-label="Golden trefoil. Drag or use the arrow keys to rotate. Home resets the view."></canvas>
+        <svg class="axes" viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M29 40V11M29 40 6 50M29 40l24 11" stroke="currentColor" fill="none"/>
+          <circle cx="29" cy="40" r="2.5" fill="currentColor"/>
+          <g font-size="10" fill="currentColor"><text x="26" y="9">Z</text><text x="0" y="59">Y</text><text x="54" y="59">X</text></g>
+        </svg>
+        <span class="drag"><svg class="icon" aria-hidden="true"><use href="icons.svg#rotate"/></svg> Drag to rotate</span>
+      </div>
+      <figcaption>
+        <div class="switch" role="group" aria-label="Surface display">
+          <button data-mode="0" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#render"/></svg> Rendered</button>
+          <button data-mode="1" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#wire"/></svg> Wireframe</button>
+          <button data-mode="2" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#zebra"/></svg> Zebra</button>
         </div>
-        <p class="hist">&gt; 1view
-Single viewport.
-&gt; loft
-Lofted 4 curves into Surface 01.</p>
-        <div class="cmdbar">
-          <span class="tab on">›_ Command</span><span class="tab ai"><svg class="ico spark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="fill" d="M12 3.5l1.6 5 5 1.5-5 1.5-1.6 5-1.6-5-5-1.5 5-1.5z"/></svg>Ask AI</span>
-          <span class="field"><span class="caret"></span>type a command (line, circle, extrude, loft, ...)</span>
-        </div>
-        <div class="osnap">Osnap:<span class="on">On</span><span class="on">End</span><span class="on">Point</span><span class="on">Mid</span><span class="on">Cen</span><span class="on">Quad</span><span class="on">Int</span><span>AppInt</span><span>Perp</span><span>Near</span><span>Grid</span><span>Ortho</span></div>
-        <div class="status">5 object(s) · 0 selected · layer: Vase · rendered · units: mm</div>
-      </div>
-    </div>
-  </section>
+        <button class="reset" aria-label="Reset rotation" title="Reset rotation"><svg class="icon" aria-hidden="true"><use href="icons.svg#reset"/></svg></button>
+      </figcaption>
+    </figure>
+  </div>
+</section>
 
-  <section class="sec" id="work">
-    <div class="wrap">
-      <div class="sec-head">
-        <p class="kick">Made in Serpentine3D · samples</p>
-        <h2>Six pieces, each from a first curve</h2>
-        <p class="sub">Built for the trailer, and every one is a sample: download it, open it
-        with <code>File ▸ Open</code>, and take it apart.</p>
-      </div>
-      <div class="work">
-          <figure class="tile">
-            <img src="img/archway.jpg" width="720" height="720" loading="lazy" alt="Archway set piece, modelled in Serpentine3D">
-            <figcaption><span class="k">Film &amp; TV sets</span><span class="n">Archway set piece</span><span class="x">35 objects · 8 layers · 3.6 m tall</span>
-              <a class="file" href="samples/archway.serp" download data-goatcounter-click="sample-archway">archway.serp ↓ <span>530 KB</span></a></figcaption>
-          </figure>
-          <figure class="tile">
-            <img src="img/ring.jpg" width="720" height="720" loading="lazy" alt="Cathedral solitaire, modelled in Serpentine3D">
-            <figcaption><span class="k">Jewellery</span><span class="n">Cathedral solitaire</span><span class="x">Six prongs · a 57-facet brilliant</span>
-              <a class="file" href="samples/ring.serp" download data-goatcounter-click="sample-ring">ring.serp ↓ <span>3.0 MB</span></a></figcaption>
-          </figure>
-          <figure class="tile">
-            <img src="img/tower.jpg" width="720" height="720" loading="lazy" alt="Twisting tower, modelled in Serpentine3D">
-            <figcaption><span class="k">Architecture</span><span class="n">Twisting tower</span><span class="x">50 storeys · a quarter turn</span>
-              <a class="file" href="samples/tower.serp" download data-goatcounter-click="sample-tower">tower.serp ↓ <span>2.0 MB</span></a></figcaption>
-          </figure>
-          <figure class="tile">
-            <img src="img/vase.jpg" width="720" height="720" loading="lazy" alt="Lofted vase, modelled in Serpentine3D">
-            <figcaption><span class="k">Product design</span><span class="n">Lofted vase</span><span class="x">One surface · four curves</span>
-              <a class="file" href="samples/vase.serp" download data-goatcounter-click="sample-vase">vase.serp ↓ <span>50 KB</span></a></figcaption>
-          </figure>
-          <figure class="tile">
-            <img src="img/serpent.jpg" width="720" height="720" loading="lazy" alt="Pierced loop, modelled in Serpentine3D">
-            <figcaption><span class="k">Sculpture</span><span class="n">Pierced loop</span><span class="x">Serpentine stone · 450 mm</span>
-              <a class="file" href="samples/serpent.serp" download data-goatcounter-click="sample-serpent">serpent.serp ↓ <span>960 KB</span></a></figcaption>
-          </figure>
-          <figure class="tile">
-            <img src="img/stair.jpg" width="720" height="720" loading="lazy" alt="Spiral stair, modelled in Serpentine3D">
-            <figcaption><span class="k">Interiors</span><span class="n">Spiral stair</span><span class="x">14 oak treads · 3 m rise</span>
-              <a class="file" href="samples/stair.serp" download data-goatcounter-click="sample-stair">stair.serp ↓ <span>1.4 MB</span></a></figcaption>
-          </figure>
-      </div>
+<section class="sec" id="work">
+  <div class="wrap">
+    <div class="section-title">
+      <h2>Made with Serpentine3D</h2>
+      <a class="more" href="gallery/">View gallery <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
     </div>
-  </section>
-
-  <section class="sec">
-    <div class="wrap">
-      <div class="sec-head">
-        <p class="kick">Real geometry</p>
-        <h2>Curves, not triangles</h2>
-        <p class="sub">Surfaces here are NURBS, the same mathematics Rhino uses. A 300&nbsp;mm
-        radius is 300&nbsp;mm at any zoom and on every drawing, and a pulled control point
-        keeps the surface smooth.</p>
-      </div>
-      <div class="pair">
-        <figure><img src="img/hook-curve.jpg" width="1440" height="810" loading="lazy" alt="A gold NURBS curve with its blue control points in the Serpentine3D viewport">
-          <figcaption><b>01</b><span>A curve: a handful of control points, exact everywhere between them.</span></figcaption></figure>
-        <figure><img src="img/hook-end.jpg" width="1440" height="810" loading="lazy" alt="A smooth surface grown from curves, its control points showing">
-          <figcaption><b>02</b><span>A surface grown from curves. Pull one point and the whole sheet follows.</span></figcaption></figure>
-      </div>
+    <div class="work">
+      <figure class="tile">
+            <button type="button" class="zoom" aria-label="Enlarge Archway set piece"><img src="img/archway.jpg" width="720" height="720" loading="lazy" alt="Archway set piece, modelled in Serpentine3D">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#expand"/></svg></button>
+        <figcaption><span class="k">Film &amp; TV sets</span><span class="n">Archway set piece</span><span class="x">35 objects · 8 layers · 3.6 m tall</span>
+              <a class="file" href="samples/archway.serp" download data-goatcounter-click="sample-archway">archway.serp <svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> <span>530 KB</span></a></figcaption>
+          </figure>
+      <figure class="tile">
+            <button type="button" class="zoom" aria-label="Enlarge Lofted vase"><img src="img/vase.jpg" width="720" height="720" loading="lazy" alt="Lofted vase, modelled in Serpentine3D">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#expand"/></svg></button>
+        <figcaption><span class="k">Product design</span><span class="n">Lofted vase</span><span class="x">One surface · four curves</span>
+              <a class="file" href="samples/vase.serp" download data-goatcounter-click="sample-vase">vase.serp <svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> <span>50 KB</span></a></figcaption>
+          </figure>
+      <figure class="tile">
+            <button type="button" class="zoom" aria-label="Enlarge Cathedral solitaire"><img src="img/ring.jpg" width="720" height="720" loading="lazy" alt="Cathedral solitaire, modelled in Serpentine3D">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#expand"/></svg></button>
+        <figcaption><span class="k">Jewellery</span><span class="n">Cathedral solitaire</span><span class="x">Six prongs · a 57-facet brilliant</span>
+              <a class="file" href="samples/ring.serp" download data-goatcounter-click="sample-ring">ring.serp <svg class="icon" aria-hidden="true"><use href="icons.svg#download"/></svg> <span>3.0 MB</span></a></figcaption>
+          </figure>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section class="sec" id="features">
-    <div class="wrap">
-      <div class="feats">
-        <article class="feat">
-          <figure class="shot"><img src="img/ui-history.jpg" width="1440" height="810" loading="lazy" alt="The vase from the trailer with its history on: edit a profile curve and the lofted surface rebuilds."></figure>
-          <div class="feat-text">
-            <p class="kick">Model</p>
-            <h3>Your Rhino muscle memory works</h3>
-            <p>Type a command and it walks you through the rest, with Rhino's names and aliases, object snaps, layers and a gumball for pushing faces and rounding edges by hand. Rhino <b>.3dm</b> files open with their layers, and STEP, DXF, STL, glTF and USD carry the model on to everything else.</p>
-            <div class="chips"><code>loft</code><code>sweep2</code><code>revolve</code><code>filletedge</code><code>booleanunion</code><code>pushpull</code></div>
-            <a class="more" href="docs/coming-from-rhino/">Coming from Rhino? Start here →</a>
-          </div>
-        </article>
-        <article class="feat flip">
-          <figure class="shot"><img src="img/ui-sheet.jpg" width="1440" height="810" loading="lazy" alt="The archway on an A3 sheet: front, side and plan in hidden line, a shaded perspective and a title block."></figure>
-          <div class="feat-text">
-            <p class="kick">Draft</p>
-            <h3>From model to drawing sheet</h3>
-            <p>Lay out A4 to A0 sheets with live detail views at real scales, 1:25 or 1:50. Hidden-line views, dimensions, leaders, hatching, scale bars and title blocks come from the model itself, and the sheet prints straight to PDF.</p>
-            <div class="chips"><code>layout</code><code>detail</code><code>make2d</code><code>dim</code><code>hatch</code><code>titleblock</code></div>
-            <a class="more" href="docs/howto/drawings/">Making drawings →</a>
-          </div>
-        </article>
-        <article class="feat">
-          <figure class="shot"><img src="img/ui-ai.jpg" width="1440" height="810" loading="lazy" alt="Asked for a spiral stair, the assistant ran the commands and checked the result in the viewport."></figure>
-          <div class="feat-text">
-            <p class="kick">Automate</p>
-            <h3>Describe it. The assistant builds it.</h3>
-            <p>The assistant runs the same commands you do, then looks at the viewport to check its own work, and every step can be undone. Use Claude, a ChatGPT account or an OpenAI key, or keep everything on your machine with a local, open-weight model.</p>
-            <div class="chips"><code>Claude</code><code>ChatGPT</code><code>OpenAI</code><code>Local models</code></div>
-            <a class="more" href="docs/howto/ai-mcp/">The assistant and MCP →</a>
-          </div>
-        </article>
-        <article class="feat flip">
-          <figure class="shot"><img src="img/zebra.jpg" width="1280" height="800" loading="lazy" alt="Zebra stripes on the Möbius bands: unbroken stripes mean the surface is smooth across every join."></figure>
-          <div class="feat-text">
-            <p class="kick">Analyse</p>
-            <h3>Check it before you build it</h3>
-            <p>Zebra stripes and curvature colour show where surfaces meet smoothly. Draft analysis checks a mould will release, and printcheck finds open edges, thin walls and overhangs before the slicer does.</p>
-            <div class="chips"><code>zebra</code><code>curvature</code><code>curvaturegraph</code><code>draftanalysis</code><code>printcheck</code></div>
-            <a class="more" href="docs/howto/3d-printing/">3D printing →</a>
-          </div>
-        </article>
-      </div>
+<section class="sec shade" id="features">
+  <div class="wrap">
+    <div class="section-title">
+      <div><p class="kick">Serpentine3D Desktop</p><h2>From a sketch to a drawing set.</h2></div>
+      <button class="btn outline" data-trailer data-goatcounter-click="play-trailer"><svg class="icon" aria-hidden="true"><use href="icons.svg#play"/></svg> Watch trailer <span>0:56</span></button>
     </div>
-  </section>
-
-  <section class="sec" id="headless">
-    <div class="wrap dev">
-      <div>
-        <p class="kick">Headless</p>
-        <h2>No window required</h2>
-        <p class="sub">The same engine runs with no window at all. Script it in the built-in
-        editor, batch a hundred variants from a terminal, run it in CI on a server with no
-        display, or let any MCP client drive a live session.</p>
-        <p style="margin-top: 18px"><a class="more" href="docs/howto/scripting/">Scripting guide →</a></p>
+    <div class="features">
+      <div class="feature-list">
+        <details name="desktop" open data-shot="ui-history" data-alt="Editing the profile of a lofted vase in Serpentine3D">
+          <summary>Model in curves and surfaces</summary>
+          <p>Loft a surface through a set of curves. Edit one profile and watch the surface rebuild. Bring over layered .3dm files and keep using familiar Rhino command names.</p>
+          <a class="more" href="docs/coming-from-rhino/">Coming from Rhino <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+        </details>
+        <details name="desktop" data-shot="ui-sheet" data-alt="Dimensioned archway views arranged on an A3 sheet">
+          <summary>Draft for the workshop</summary>
+          <p>Lay out scaled plans, sections and perspective views on one sheet. Add a title block and dimensions, then export a PDF for the workshop.</p>
+          <a class="more" href="docs/howto/drawings/">Explore drawing sheets <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+        </details>
+        <details name="desktop" data-shot="ui-ai" data-alt="Spiral staircase built with the assistant">
+          <summary>Work with the assistant</summary>
+          <p>Describe a spiral stair, specify the rise and tread count, then adjust the resulting geometry with the usual modelling tools. Connect your own assistant through MCP.</p>
+          <a class="more" href="docs/howto/ai-mcp/">Set up the assistant <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+        </details>
+        <details name="desktop" data-shot="zebra" data-alt="Zebra stripes show the continuity of two curved bands">
+          <summary>Inspect and export</summary>
+          <p>Check how reflections travel across a join with zebra stripes. Inspect solids before printing and exchange geometry in STEP, DXF, STL, glTF and USD.</p>
+          <a class="more" href="docs/howto/3d-printing/">Prepare a print <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+        </details>
       </div>
-      <div class="code" role="figure" aria-label="A Serpentine3D batch script and the command that runs it">
-        <div class="fn">make_part.py</div>
-<pre><span class="c-p">box</span> = doc.add(geo.<span class="c-fn">make_box</span>((<span class="c-num">0</span>, <span class="c-num">0</span>, <span class="c-num">0</span>), <span class="c-num">100</span>, <span class="c-num">100</span>, <span class="c-num">100</span>), name=<span class="c-str">"Crate"</span>)
-doc.<span class="c-fn">run</span>(<span class="c-str">"filletedge"</span>, [<span class="c-str">"Crate"</span>, <span class="c-str">""</span>, <span class="c-str">"5"</span>])
-doc.<span class="c-fn">export</span>(args[<span class="c-num">0</span>] <span class="c-p">if</span> args <span class="c-p">else</span> <span class="c-str">"crate.step"</span>)</pre>
-<pre><span class="c-com">$</span> serp3d-batch make_part.py crate.step</pre>
-      </div>
+      <button class="zoom screen" aria-label="Enlarge desktop view"><img src="img/ui-history.jpg" width="1440" height="810" loading="lazy" alt="Editing the profile of a lofted vase in Serpentine3D"><svg class="icon" aria-hidden="true"><use href="icons.svg#expand"/></svg></button>
     </div>
-  </section>
+  </div>
+</section>
 
+<section class="sec" id="business">
+  <div class="wrap duo">
+    <div class="media"><img src="img/teams/ring-3.jpg" loading="lazy" width="1440" height="810" alt="A rose gold solitaire from a batch of eight ring orders"></div>
+    <div>
+      <p class="kick">For business · Serpentine Studio</p>
+      <h2>What do you redraw every week?</h2>
+      <p>Turn repeat orders into a custom design tool. Give your team a way to enter dimensions, preview a variation and produce the files your workshop needs.</p>
+      <a class="more" href="business/">Explore our services <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+    </div>
+  </div>
+</section>
+<section class="sec shade" id="live">
+  <div class="wrap duo">
+    <div>
+      <p class="kick">Serpentine Live · In development</p>
+      <h2>See the same change from both sides.</h2>
+      <p>Share a model from the desktop and follow along in a browser. Watch two people discuss a detail, move a part and revise its history in our local prototype.</p>
+      <a class="more" href="live/">Watch the Live demo <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+    </div>
+    <a class="media movie" href="live/#demo" aria-label="View the Serpentine Live demo"><img loading="lazy" width="2560" height="1080" src="media/live-poster.jpg" alt="The same scene on desktop and in the browser"><svg class="icon" aria-hidden="true"><use href="icons.svg#play"/></svg></a>
+  </div>
+</section>
+
+<section class="sec" id="headless">
+  <div class="wrap duo">
+    <div>
+      <p class="kick">Headless automation</p>
+      <h2>Script the next hundred.</h2>
+      <p>Run the modelling engine from Python, a terminal or a build server. This script rounds the edges of a box and writes a STEP file.</p>
+      <a class="more" href="docs/howto/scripting/">Read the scripting guide <svg class="icon" aria-hidden="true"><use href="icons.svg#arrow"/></svg></a>
+    </div>
+    <div class="code">
+      <div class="row">make_part.py <button data-copy="script">Copy script</button></div>
+      <pre id="script">box = doc.add(
+    geo.make_box((0, 0, 0), (100, 100, 100)),
+    name=<b>"Crate"</b>
+)
+doc.run(<b>"filletedge"</b>, [<b>"Crate"</b>, <b>""</b>, <b>"5"</b>])
+doc.export(args[0] if args else <b>"crate.step"</b>)</pre>
+      <pre><b>$</b> serp3d-batch make_part.py crate.step</pre>
+    </div>
+  </div>
+</section>
   <section class="sec" id="download">
     <div class="wrap">
       <div class="sec-head">
-        <p class="kick">Download</p>
-        <h2>Get it on your machine</h2>
+        <p class="kick">Free download</p>
+        <h2>Get Serpentine3D</h2>
         <p class="sub">Every build is free, with no account and no subscription.</p>
       </div>
       <div class="dls">
@@ -471,104 +195,52 @@ doc.<span class="c-fn">export</span>(args[<span class="c-num">0</span>] <span cl
             <div class="dl-top"><svg class="ico linux os" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z"/></svg><span class="yours">Your system</span></div>
             <h3>Linux</h3>
             <p class="kind">AppImage · x86_64 · 522 MB</p>
-            <p class="note">One file. Make it executable and double-click it; no admin rights needed. On 64-bit ARM (Ubuntu 24.04 or newer), get the <a href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-aarch64.AppImage" data-goatcounter-click="dl-linux-arm">ARM AppImage</a>.</p>
+            <p class="note">Make the file executable and double-click to run it. On 64-bit ARM (Ubuntu 24.04 or newer), get the <a href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-aarch64.AppImage" data-goatcounter-click="dl-linux-arm">ARM AppImage</a>.</p>
             <a class="btn" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-x86_64.AppImage" data-goatcounter-click="dl-linux">Download <span class="ext">.AppImage</span></a>
           </div>
           <div class="dl-card" data-os="Windows">
             <div class="dl-top"><svg class="ico windows os" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="8" height="8" rx=".6"/><rect x="13" y="3" width="8" height="8" rx=".6"/><rect x="3" y="13" width="8" height="8" rx=".6"/><rect x="13" y="13" width="8" height="8" rx=".6"/></svg><span class="yours">Your system</span></div>
             <h3>Windows</h3>
             <p class="kind">Installer · x86_64 · 125 MB</p>
-            <p class="note">Unsigned for now: if Windows warns you, choose <b>More info</b>, then <b>Run anyway</b>. Or install it from a terminal: <code>winget install ChisomoBanzi.Serpentine3D</code></p>
-            <a class="btn ghost" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe" data-goatcounter-click="dl-windows">Download <span class="ext">.exe</span></a>
+            <p class="note">Unsigned installer. You can also use <code>winget install ChisomoBanzi.Serpentine3D</code></p>
+            <a class="btn" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe" data-goatcounter-click="dl-windows">Download <span class="ext">.exe</span></a>
           </div>
           <div class="dl-card" data-os="macOS">
             <div class="dl-top"><svg class="ico macos os" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><span class="yours">Your system</span></div>
             <h3>macOS</h3>
             <p class="kind">Disk image · Apple Silicon · macOS 14+ · 277 MB</p>
-            <p class="note">Unsigned for now: right-click the app and choose <b>Open</b> the first time.</p>
-            <a class="btn ghost" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.17.1-arm64.dmg" data-goatcounter-click="dl-macos">Download <span class="ext">.dmg</span></a>
+            <p class="note">Unsigned app. See the <a href="docs/getstarted/install/">installation guide</a> for first launch.</p>
+            <a class="btn" href="https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.17.1-arm64.dmg" data-goatcounter-click="dl-macos">Download <span class="ext">.dmg</span></a>
           </div>
       </div>
-      <p class="rel"><span>Latest: version&nbsp;0.17.1</span>
+      <p class="rel"><span>Desktop · version&nbsp;0.17.1</span>
         <a href="https://github.com/chisomobanzi/Serpentine3D/releases/latest">Release notes →</a><a href="https://github.com/chisomobanzi/Serpentine3D/releases">All releases →</a><a href="docs/code-signing-policy/">Code signing policy →</a></p>
     </div>
   </section>
 
-  <section class="sec">
-    <div class="wrap">
-      <div class="support">
-        <div>
-          <p class="kick">Support</p>
-          <h2>Free, and kept that way</h2>
-          <p class="sub">No subscription, no licence server, no upgrade to Pro. One person
-          builds Serpentine3D between other work; if it is useful to you, a small
-          contribution keeps it moving.</p>
-        </div>
-        <div class="ctas">
-          <a class="btn" href="https://ko-fi.com/chisomobanzi/?hidefeed=true&amp;widget=true&amp;embed=true&amp;preview=true" data-goatcounter-click="cta-sponsor"><svg class="ico kofi" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9h12v5.5A4.5 4.5 0 0 1 11.5 19h-3A4.5 4.5 0 0 1 4 14.5z"/><path d="M16 10.5h1.6a2.4 2.4 0 0 1 0 4.8H16"/><path d="M10 16.2s-2.6-1.5-2.6-3.2a1.4 1.4 0 0 1 2.6-.7 1.4 1.4 0 0 1 2.6.7c0 1.7-2.6 3.2-2.6 3.2z"/></svg>Support on Ko-fi</a>
-          <a class="btn ghost" href="https://github.com/chisomobanzi/Serpentine3D" data-goatcounter-click="cta-star"><svg class="ico github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>Star on GitHub</a>
-        </div>
-      </div>
-    </div>
-  </section>
-</main>
 
+<section class="sec">
+  <div class="wrap section-title">
+    <div><h2>Free, and kept that way.</h2><p>Desktop is MIT licensed. Support its development or build on the source.</p></div>
+    <div class="row"><a class="btn outline" href="https://github.com/chisomobanzi/Serpentine3D"><svg class="icon" aria-hidden="true"><use href="icons.svg#github"/></svg> GitHub</a><a class="btn outline" href="https://ko-fi.com/chisomobanzi" data-goatcounter-click="cta-sponsor">Support on Ko-fi <svg class="icon" aria-hidden="true"><use href="icons.svg#external"/></svg></a></div>
+  </div>
+</section>
+<dialog id="trailer" aria-label="Serpentine3D trailer">
+  <button data-close aria-label="Close trailer"><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
+  <video width="1920" height="1080" controls playsinline preload="none" poster="media/trailer-poster.jpg" src="media/trailer.mp4"></video>
+</dialog>
+</main>
 <footer>
   <div class="wrap">
-    <a class="brand" href="#"><svg class="logo" viewBox="50 46 176 164" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#e8ca62"/><stop offset="0.55" stop-color="#d8b44a"/><stop offset="1" stop-color="#c49b39"/></linearGradient></defs><path d="M 74,192 C 148,204 154,150 124,128 C 94,108 106,56 178,66" fill="none" stroke="url(#g)" stroke-width="27" stroke-linecap="round"/><g stroke="#7fb4e6" stroke-width="2.5"><line x1="178" y1="66" x2="208" y2="94"/><rect x="67" y="185" width="12" height="12" fill="#7fb4e6" stroke="#3f6f9f" stroke-width="1.4"/><rect x="172" y="60" width="12" height="12" fill="#7fb4e6" stroke="#3f6f9f" stroke-width="1.4"/><rect x="202" y="88" width="12" height="12" fill="#121316"/></g></svg>Serpentine3D</a>
-    <span>MIT licensed · made by C. Banzi</span>
+    <div><a class="brand" href="./"><img width="32" height="30" src="mark.svg" alt="">Serpentine3D</a><p>Open-source CAD by Chisomo Banzi.</p></div>
     <nav aria-label="Footer">
-      <a href="docs/">Docs</a><a href="https://github.com/chisomobanzi/Serpentine3D">GitHub</a><a href="https://github.com/chisomobanzi/Serpentine3D/releases">Releases</a>
-      <a href="https://github.com/chisomobanzi/Serpentine3D/discussions">Discussions</a><a href="https://ko-fi.com/chisomobanzi/?hidefeed=true&amp;widget=true&amp;embed=true&amp;preview=true">Ko-fi</a>
+      <div><strong>Product</strong><a href="#download">Desktop</a><a href="live/">Serpentine Live</a><a href="gallery/">Gallery</a></div>
+      <div><strong>Studio</strong><a href="business/">For business</a><a href="pricing/">Pricing</a><a href="business/#contact">Discuss a project</a></div>
+      <div><strong>Resources</strong><a href="docs/">Documentation</a><a href="https://github.com/chisomobanzi/Serpentine3D/releases">Releases</a><a href="https://github.com/chisomobanzi/Serpentine3D/discussions">Discussions</a></div>
+      <div><strong>Project</strong><a href="https://github.com/chisomobanzi/Serpentine3D">GitHub</a><a href="https://github.com/chisomobanzi/Serpentine3D/blob/main/LICENSE">MIT licence</a><a href="https://ko-fi.com/chisomobanzi">Support on Ko-fi</a></div>
     </nav>
   </div>
 </footer>
-
-<dialog class="trailer" id="trailer" aria-label="Serpentine3D trailer">
-  <video controls preload="none" playsinline poster="media/trailer-poster.jpg">
-    <source src="media/trailer.mp4" type="video/mp4">
-  </video>
-  <div class="trailer-bar"><span>Serpentine3D · trailer · 0:56</span><button type="button" data-close>Close ✕</button></div>
-</dialog>
-<script>
-  (function () {
-    // Still, not moving, for anyone who has asked for less motion.
-    var loop = document.querySelector(".vp video");
-    if (loop && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      loop.removeAttribute("autoplay"); loop.pause();
-    }
-    var d = document.getElementById("trailer"), v = d.querySelector("video");
-    document.querySelectorAll("[data-trailer]").forEach(function (b) {
-      b.addEventListener("click", function () { d.showModal(); v.play().catch(function () {}); });
-    });
-    d.querySelector("[data-close]").addEventListener("click", function () { d.close(); });
-    d.addEventListener("close", function () { v.pause(); });
-    // The main button names the visitor's own platform when it can tell;
-    // phones and tablets keep the plain button, which goes to the cards.
-    var ua = navigator.userAgent;
-    if (/Android|iPhone|iPad/.test(ua) || (/Mac OS X/.test(ua) && navigator.maxTouchPoints > 1)) return;
-    var pick = /Windows/.test(ua) ? ["Windows", "Serpentine3D-Setup-x86_64.exe", "125 MB"]
-             : /Mac OS X/.test(ua) ? ["macOS", "Serpentine3D-0.17.1-arm64.dmg", "277 MB"]
-             : /Linux/.test(ua) ? (/aarch64|arm64/.test(ua) ? ["Linux", "Serpentine3D-aarch64.AppImage", "516 MB"]
-                                : ["Linux", "Serpentine3D-x86_64.AppImage", "522 MB"]) : null;
-    if (!pick) return;
-    var b = document.querySelector("[data-dl]"), card = document.querySelector('.dl-card[data-os="' + pick[0] + '"]');
-    b.href = "https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/" + pick[1];
-    b.querySelector("[data-os]").textContent = " for " + pick[0];
-    b.querySelector("[data-size]").textContent = pick[2];
-    b.setAttribute("data-goatcounter-click", "cta-download-" + pick[0].toLowerCase());
-    var ico = card.querySelector(".ico").cloneNode(true);
-    b.insertBefore(ico, b.firstChild);
-    document.querySelectorAll(".dl-card").forEach(function (c) {
-      var mine = c === card;
-      c.classList.toggle("mine", mine);
-      c.querySelector(".btn").classList.toggle("ghost", !mine);
-    });
-  })();
-</script>
-<!-- Privacy-friendly, cookieless analytics (GoatCounter): count.js is self-hosted
-     first-party so it does not depend on gc.zgo.at, which 503s intermittently. -->
-<script data-goatcounter="https://serpentine3d.goatcounter.com/count"
-        async src="count.js"></script>
+<script data-goatcounter="https://serpentine3d.goatcounter.com/count" async src="count.js"></script>
 </body>
 </html>
