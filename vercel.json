@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "ignoreCommand": "test -n \"$VERCEL_GIT_PREVIOUS_SHA\" && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- website docs overrides packaging/website mkdocs.yml vercel.json .vercelignore || exit 1",
   "installCommand": "python3 -m pip install --disable-pip-version-check --target .site-libs -r packaging/website/requirements.txt",
   "buildCommand": "PYTHONPATH=.site-libs python3 packaging/website/build.py --base-url https://serpentine3d.com",
   "outputDirectory": "build/website",

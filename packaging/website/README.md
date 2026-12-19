@@ -37,9 +37,13 @@ and `rtk vercel domains verify www.serpentine3d.com`.
 `.vercelignore` allowlist keeps unrelated desktop files and local QA out of
 CLI uploads.
 
-The Vercel GitHub App needs access to `chisomobanzi/Serpentine3D` for
-push-based deployment. Check the connected repository and production
-branch in the project's Git and Environments settings. For a manual preview
+The project connects to `chisomobanzi/Serpentine3D`. Vercel treats `main` as
+production and other branches as previews. The project's ignored build step
+skips revisions that predate `vercel.json`. Once present, that file tells
+Vercel to skip builds when only desktop code has changed. If the previous
+deployment commit is unavailable, the build proceeds.
+
+For a manual preview
 from a linked checkout, run `rtk vercel deploy`. Use `rtk vercel deploy --prod`
 to release a reviewed checkout. Check the homepage, `/business/`, a gallery
 download, `/live/` video playback and `/docs/` after a release.
