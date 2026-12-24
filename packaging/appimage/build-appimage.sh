@@ -3,7 +3,9 @@
 #
 #   ./packaging/appimage/build-appimage.sh
 #
-# Produces Serpentine3D-x86_64.AppImage in packaging/appimage/dist.
+# Produces Serpentine3D-<arch>.AppImage in packaging/appimage/dist, for the
+# machine it runs on: x86_64 here, aarch64 on GitHub's ARM runner
+# (.github/workflows/build-linux-arm64.yml).
 # Needs network access (PyPI wheels + a relocatable CPython runtime)
 # and a few GB of scratch space. FUSE is not required to build.
 set -euo pipefail
@@ -12,6 +14,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 DIST="$HERE/dist"
 PYVER="${SERP3D_APPIMAGE_PYTHON:-3.12}"
+ARCH="$(uname -m)"
+# The oldest glibc every locked wheel runs on, which is the oldest the
+# AppImage runs on: PySide6 publishes x86_64 wheels for glibc 2.34 but
+# aarch64 ones only for 2.39 (Ubuntu 24.04, Debian 13, Fedora 40).
+case "$ARCH" in
+    x86_64)  GLIBC_TAG="manylinux_2_34" ;;
+    aarch64) GLIBC_TAG="manylinux_2_39" ;;
+    *) echo "ERROR: no AppImage recipe for $ARCH" >&2; exit 1 ;;
+esac
 
 # recipe directory: its basename is the fallback app name; the .desktop
 # Name= field (Serpentine3D) names the final AppImage.
@@ -54,8 +65,7 @@ printf 'serpentine3d@file://%s\n' "$ROOT" > "$RECIPE/requirements.txt"
 # whatever PyPI has newest that day: the AppImage once shipped Qt 6.12 while
 # CI still ran 6.11, and a dock bug only Qt 6.12 had could not be reproduced
 # anywhere else. The lock is resolved for this one target (CPython $PYVER on
-# x86_64 Linux, glibc 2.34 as PySide6's wheels need), which settles every
-# marker. It goes to pip as a constraints file rather than as requirements:
+# this machine's Linux, at the glibc above), which settles every marker. It goes to pip as a constraints file rather than as requirements:
 # python-appimage installs requirement lines one at a time, so pins listed
 # there arrive after our package has already pulled in the newest of
 # everything, and pip refuses the downgrades. A constraint holds at every
@@ -66,7 +76,7 @@ if command -v uv > /dev/null 2>&1; then
     ( cd "$ROOT" && uv export --frozen --no-dev --no-hashes --no-emit-project \
         --no-annotate --no-header ) > "$PINS/locked.txt"
     uv pip compile "$PINS/locked.txt" --python-version "$PYVER" \
-        --python-platform x86_64-manylinux_2_34 --no-deps --no-header \
+        --python-platform "$ARCH-$GLIBC_TAG" --no-deps --no-header \
         --no-annotate -q -o "$PINS/pinned.txt"
     export PIP_CONSTRAINT="$PINS/pinned.txt"
     echo "Pinned to uv.lock: $(wc -l < "$PINS/pinned.txt") packages"
@@ -99,8 +109,40 @@ fi
 # it from scratch costs a second and removes the whole class of problem.
 rm -rf "$ROOT/build"
 
+# Qt's X11 plugin needs libxcb-cursor and the rest of the xcb-util family,
+# which minimal systems often lack, and without them Qt quietly draws
+# offscreen: an app with no window. The AppImage carries this machine's
+# copies in $APPDIR/fallback-libs, and the launcher loads one only when the
+# running system lacks it, since these may need a newer glibc than the
+# AppImage promises (serpentine3d/utils/fallback_libs.py has the list).
+FALLBACK="$DIST/fallback-libs"
+rm -rf "$FALLBACK"
+mkdir -p "$FALLBACK"
+for LIB in $(python3 "$ROOT/serpentine3d/utils/fallback_libs.py"); do
+    SRC=""
+    for DIR in "/usr/lib/$ARCH-linux-gnu" "/lib/$ARCH-linux-gnu" /usr/lib64 /usr/lib; do
+        if [ -e "$DIR/$LIB" ]; then SRC="$DIR/$LIB"; break; fi
+    done
+    if [ -z "$SRC" ]; then
+        echo "ERROR: $LIB is not installed here, so the AppImage cannot carry" \
+             "it. On Debian or Ubuntu: apt install libxcb-cursor0" \
+             "libxcb-icccm4 libxcb-image0 libxcb-keysyms1" \
+             "libxcb-render-util0 libxkbcommon-x11-0" >&2
+        exit 1
+    fi
+    cp -L "$SRC" "$FALLBACK/$LIB"
+    # MIT/X11 licensed: the notice travels with the copy
+    if command -v dpkg > /dev/null 2>&1; then
+        PKG="$(dpkg -S "$(readlink -f "$SRC")" 2>/dev/null | head -1 | cut -d: -f1)"
+        if [ -n "$PKG" ] && [ -f "/usr/share/doc/$PKG/copyright" ]; then
+            cp "/usr/share/doc/$PKG/copyright" "$FALLBACK/$LIB.copyright"
+        fi
+    fi
+done
+echo "Fallback X11 libraries: $(ls "$FALLBACK" | grep -vc copyright)"
+
 cd "$DIST"
-"${BUILDER[@]}" build app --python-version "$PYVER" "$RECIPE"
+"${BUILDER[@]}" build app --python-version "$PYVER" -x "$FALLBACK" -- "$RECIPE"
 
 BUILT="$(ls "$DIST"/Serpentine3D-*.AppImage 2>/dev/null | head -1)"
 ls -lh "$BUILT"
@@ -125,6 +167,13 @@ if [ -n "$BUILT" ]; then
         echo "Stale setuptools staging, or a rename that left a tree behind." >&2
         exit 1
     fi
+
+    for LIB in $(python3 "$ROOT/serpentine3d/utils/fallback_libs.py"); do
+        if [ ! -f "$PROBE/squashfs-root/fallback-libs/$LIB" ]; then
+            echo "ERROR: the bundle has no fallback copy of $LIB" >&2
+            exit 1
+        fi
+    done
 
     "$PROBE/squashfs-root/usr/bin/python$PYVER" -P - << 'PY'
 import serpentine3d.app

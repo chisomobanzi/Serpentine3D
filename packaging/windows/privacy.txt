@@ -14,4 +14,4 @@ Serpentine3D listens on 127.0.0.1 (this computer only) so scripts and assistants
 
 Settings and API keys are stored in plain text in %USERPROFILE%\.config\serpentine3d. Uninstalling Serpentine3D leaves them in place; delete that folder to remove them.
 
-Full policy: https://chisomobanzi.github.io/Serpentine3D/docs/code-signing-policy/
+Full policy: https://serpentine3d.com/docs/code-signing-policy/

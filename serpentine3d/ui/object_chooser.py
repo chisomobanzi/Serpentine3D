@@ -30,7 +30,11 @@ PAD_X = 11
 
 def kind_label(kind: str) -> str:
     """What an object's kind is called in front of a person."""
-    return "Point cloud" if kind == "pointcloud" else kind.capitalize()
+    if kind == "pointcloud":
+        return "Point cloud"
+    if kind == "subd":
+        return "SubD"
+    return kind.capitalize()
 
 
 @dataclass(frozen=True)

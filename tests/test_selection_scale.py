@@ -52,8 +52,12 @@ def test_is_selected_does_not_read_the_whole_selection():
             sel.is_selected(probe)
         return time.perf_counter() - t0
 
-    small = elapsed(4)
-    large = elapsed(399)
+    # Best of five each, taken in turns: a busy runner that stalls one
+    # sample must not decide the ratio, but a scan is slow in every sample.
+    small = large = float("inf")
+    for _ in range(5):
+        small = min(small, elapsed(4))
+        large = min(large, elapsed(399))
     assert large < small * 4, (
         f"asking cost {large / small:.0f}x more with 399 selected than with "
         f"4 — the test is reading the selection, not indexing it")

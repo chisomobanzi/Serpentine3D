@@ -6,10 +6,12 @@ from .base import (
     NumberReq, OptionReq, PointReq, SelectReq, TextReq, TextEditorReq,
     command, has_text_editor,
 )
+from .typed_measure import pick_radius
 
 
 @command("patch", aliases=("networksrf",))
 def cmd_patch(ctx):
+    """Fill the space inside boundary curves with a fitted surface."""
     curves = yield SelectReq("Select boundary curves", kinds=("curve",),
                              min_count=2)
     srf = g.patch_surface([c.shape for c in curves])
@@ -17,8 +19,9 @@ def cmd_patch(ctx):
     ctx.echo(f"Created {obj.name} through {len(curves)} boundary curves.")
 
 
-@command("blendcrv", aliases=("blend",))
+@command("blendcrv", aliases=("blend",), label="Blend curve")
 def cmd_blendcrv(ctx):
+    """Bridge the nearest ends of two curves with a smooth curve."""
     a = yield SelectReq("Select first curve", kinds=("curve",), max_count=1)
     b = yield SelectReq("Select second curve", kinds=("curve",),
                         max_count=1, allow_preselected=False)
@@ -32,6 +35,7 @@ def cmd_blendcrv(ctx):
 
 @command("project")
 def cmd_project(ctx):
+    """Project curves straight down the CPlane onto a surface."""
     curves = yield SelectReq("Select curves to project", kinds=("curve",))
     targets = yield SelectReq("Select target surface",
                               kinds=("surface", "solid"), max_count=1,
@@ -51,6 +55,7 @@ def cmd_project(ctx):
 
 @command("pull")
 def cmd_pull(ctx):
+    """Pull curves onto a surface along the surface normals."""
     curves = yield SelectReq("Select curves to pull", kinds=("curve",))
     targets = yield SelectReq("Select target surface",
                               kinds=("surface", "solid"), max_count=1,
@@ -68,6 +73,7 @@ def cmd_pull(ctx):
 
 @command("helix")
 def cmd_helix(ctx):
+    """Draw a helix from a base circle, a pitch and a number of turns."""
     import math
     DEFAULT_TURNS = 5.0
     center = yield PointReq("Center of helix base")
@@ -82,9 +88,7 @@ def cmd_helix(ctx):
         r = math.dist(center, p)
         return g.make_circle(center, r, up) if r > 1e-9 else None
 
-    rp = yield PointReq("Radius (click, or type a number)",
-                        number_from=(center, tuple(cp.xdir)),
-                        rubber_from=center, preview_fn=_base_to)
+    rp = yield from pick_radius(ctx, center, tuple(cp.xdir), _base_to)
     radius = math.dist(center, rp)
     if radius < 1e-9:
         ctx.echo("Zero radius — no helix created.")
@@ -236,8 +240,9 @@ def place_model_text(ctx):
              "planarsrf them for solid lettering.")
 
 
-@command("unrollsrf", aliases=("unroll",))
+@command("unrollsrf", aliases=("unroll",), label="Unroll surface")
 def cmd_unrollsrf(ctx):
+    """Unroll planar, cylindrical or conical faces into flat outlines."""
     objs = yield SelectReq("Select surfaces to unroll (planar, cylindrical "
                            "or conical faces)", kinds=("surface", "solid"))
     layer = ctx.scene.layers.find_by_name("Unrolled")
@@ -273,6 +278,7 @@ def cmd_unrollsrf(ctx):
 
 @command("pipe")
 def cmd_pipe(ctx):
+    """Wrap curves in a round tube of one radius, capped or open."""
     rails = yield SelectReq("Select rail curves", kinds=("curve",))
 
     from . import dragging
@@ -292,9 +298,11 @@ def cmd_pipe(ctx):
         except g.GeometryError:
             return None
 
-    rp = yield PointReq("Pipe radius (click, or type a number)",
-                        number_from=(base, side), rubber_from=base,
-                        choices={"Cap": ["Yes", "No"]}, preview_fn=_preview)
+    rp = yield from pick_radius(
+        ctx, base, side, _preview,
+        radius_prompt="Pipe radius (click, or type a number)",
+        diameter_prompt="Pipe diameter (click, or type a number)",
+        choices={"Cap": ["Yes", "No"]})
     radius = read(rp)
     if radius < 1e-9:
         ctx.echo("Zero radius — no pipe created.")
@@ -310,8 +318,9 @@ def cmd_pipe(ctx):
     ctx.echo(f"Piped {len(made)} curve(s).")
 
 
-@command("edgesrf", aliases=("srfedges",))
+@command("edgesrf", aliases=("srfedges",), label="Edge surface")
 def cmd_edgesrf(ctx):
+    """Make a surface from two, three or four connected curves."""
     curves = yield SelectReq("Select 2, 3 or 4 connected curves",
                              kinds=("curve",), min_count=2, max_count=4)
     srf = g.edge_surface([c.shape for c in curves])
@@ -319,8 +328,9 @@ def cmd_edgesrf(ctx):
     ctx.echo(f"Created {obj.name} from {len(curves)} edge curves.")
 
 
-@command("dupborder")
+@command("dupborder", label="Duplicate border")
 def cmd_dupborder(ctx):
+    """Copy the open borders of surfaces, and hatch outlines, as curves."""
     objs = yield SelectReq("Select surfaces, polysurfaces or hatches",
                            kinds=("surface", "solid", "hatch"))
     made = []
@@ -338,7 +348,7 @@ def cmd_dupborder(ctx):
         ctx.echo("No naked borders found (solids have none).")
 
 
-@command("dupedge")
+@command("dupedge", label="Duplicate edges")
 def cmd_dupedge(ctx):
     """Duplicate Ctrl+Shift-picked edges as curves."""
     from .solids_edit import _subobject_edge_map
@@ -359,6 +369,7 @@ def cmd_dupedge(ctx):
 
 @command("untrim")
 def cmd_untrim(ctx):
+    """Remove the trims from surfaces: just the holes, or all of them."""
     objs = yield SelectReq(
         "Select trimmed surfaces",
         kinds=("surface",),
@@ -376,8 +387,9 @@ def cmd_untrim(ctx):
              + (" (holes removed)." if holes_only else " (all trims)."))
 
 
-@command("extractisocurve", aliases=("isocurve",))
+@command("extractisocurve", aliases=("isocurve",), label="Extract isocurve")
 def cmd_extractisocurve(ctx):
+    """Copy a surface's U or V isocurves through points you pick."""
     srfs = yield SelectReq("Select surface", kinds=("surface",), max_count=1)
     o = srfs[0]
     made = 0
@@ -398,7 +410,7 @@ def cmd_extractisocurve(ctx):
     ctx.echo(f"Extracted {made} isocurve(s).")
 
 
-@command("dupfaceborder")
+@command("dupfaceborder", label="Duplicate face border")
 def cmd_dupfaceborder(ctx):
     """Duplicate the border wires of Ctrl+Shift-picked faces as curves."""
     from ..core import occ
@@ -429,7 +441,8 @@ def cmd_dupfaceborder(ctx):
     yield from ()
 
 
-@command("extractsrf", aliases=("extractsurface", "extractface"))
+@command("extractsrf", aliases=("extractsurface", "extractface"),
+         label="Extract surface")
 def cmd_extractsrf(ctx):
     """Pull Ctrl+Shift-picked faces out of the polysurfaces holding them.
 
@@ -493,7 +506,7 @@ def _picked_face_edges(ctx):
     return out
 
 
-@command("extendsrf")
+@command("extendsrf", label="Extend surface")
 def cmd_extendsrf(ctx):
     """Extend a surface past a Ctrl+Shift-picked boundary edge."""
     picked = _picked_face_edges(ctx)
@@ -537,7 +550,7 @@ def cmd_extendsrf(ctx):
     ctx.echo(f"Extended {obj.name} by {length:g}.")
 
 
-@command("blendsrf")
+@command("blendsrf", label="Blend surface")
 def cmd_blendsrf(ctx):
     """G1 blend surface between two Ctrl+Shift-picked surface edges."""
     picked = _picked_face_edges(ctx)

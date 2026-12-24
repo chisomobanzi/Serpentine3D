@@ -224,8 +224,7 @@ def test_mirror_copy_preserves_attributes(env):
     proc.click_object(obj.id)
     proc.finish_selection()
     proc.provide_text("0,0,0")
-    proc.provide_text("0,1,0")
-    proc.provide_text("Yes")   # keep original
+    proc.provide_text("0,1,0")      # Copy=Yes keeps the original
     copies = [o for o in scene.all() if o.id != obj.id]
     assert len(copies) == 1
     assert copies[0].color == (0.0, 1.0, 0.0)
@@ -475,18 +474,6 @@ def test_scale2d_command(env):
     assert mx[0] == pytest.approx(30, abs=1e-5)
     assert mx[1] == pytest.approx(30, abs=1e-5)
     assert mx[2] == pytest.approx(10, abs=1e-5)
-
-
-def test_fuzzy_score_ranking():
-    from serpentine3d.ui.palette import fuzzy_score
-    assert fuzzy_score("", "line") == 0
-    assert fuzzy_score("xyz", "line") is None
-    exact = fuzzy_score("line", "line")
-    sub = fuzzy_score("lin", "polyline")
-    assert exact is not None and sub is not None
-    assert exact > sub
-    # word-start bonus: 'ze' should hit zoomextents strongly
-    assert fuzzy_score("ze", "zoomextents") > fuzzy_score("ze", "size")
 
 
 def test_extendsrf_command(env):

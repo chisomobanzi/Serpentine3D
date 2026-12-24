@@ -36,6 +36,8 @@ DEFAULT_SHORTCUTS = {
     "Ctrl+C": "clipboardcopy",
     "Ctrl+V": "clipboardpaste",
     "Delete": "delete",
+    # the key marked delete on a Mac keyboard, and Rhino's habit everywhere
+    "Backspace": "delete",
     "Ctrl+A": "selall",
     "F10": "pointson",
     "F11": "pointsoff",
@@ -67,7 +69,11 @@ DEFAULT_SHORTCUTS = {
     "End": "redoview",
     "Ctrl+Shift+E": "zoomextents",
 }
-SHORTCUT_DEFAULTS_VERSION = 1
+SHORTCUT_DEFAULTS_VERSION = 2
+# The factory keys each version after the first added. Settings saved
+# since then already hold every other factory key the user kept, so an
+# upgrade brings in only these, and one the user took out stays out.
+SHORTCUTS_ADDED_IN = {2: ("Backspace",)}
 
 DEFAULTS = {
     "mouse": {
@@ -89,6 +95,18 @@ DEFAULTS = {
         "perp": False,
         "near": False,
     },
+    # Points tracked while picking and the lines they lend (core/guides.py,
+    # where each of these is described)
+    "smart_guides": {
+        "enabled": True,
+        "rest": True,
+        "rest_ms": 450,
+        "from_last": True,
+        "extensions": True,
+        "parallels": True,
+        "angle_step": 0,
+        "max_points": 5,
+    },
     "media": {
         "endcard": False,   # sign turntable/replay clips with the end card
     },
@@ -101,6 +119,19 @@ DEFAULTS = {
     "aliases": {},                     # alias -> command name
     "shortcuts": DEFAULT_SHORTCUTS,    # key sequence -> command name
     "shortcut_defaults_version": SHORTCUT_DEFAULTS_VERSION,
+    # The floating control over the panes: which edge of them it keeps
+    # to (bottom | left | right | top), and, once set, how present it is
+    # (open | auto, shrinking while the view moves | minimised, a sliver
+    # that opens for a command | off). No default for that: the capsule
+    # picks open on a first launch and minimised for anyone coming from
+    # an earlier version, and keeps it (ui/capsule.py).
+    "capsule": {
+        "edge": "bottom",
+    },
+    # The Library's pinned tools, by command name, in the order pinned.
+    "library": {
+        "pinned": [],
+    },
     "display": {
         "grid_extent": 100,
         "grid_major": 10,
@@ -129,6 +160,7 @@ DEFAULTS = {
         # shipped — which opening in a single view did nothing to help.
         # A default only: anyone who leaves in a single view gets one back.
         "layout": "quad",
+        "toolbar_columns": 1,
     },
 }
 
@@ -149,14 +181,18 @@ class Config:
             return
         _merge(self.data, stored)
         shortcuts = stored.get("shortcuts", {}) or {}
-        if stored.get("shortcut_defaults_version", 0) < SHORTCUT_DEFAULTS_VERSION:
+        version = stored.get("shortcut_defaults_version", 0)
+        if version < SHORTCUT_DEFAULTS_VERSION:
             # Upgrade once, preserving Qt-equivalent custom bindings. The
             # version makes subsequent saves authoritative, so deleting a
             # factory shortcut does not bring it back on the next launch.
             from PySide6.QtGui import QKeySequence
             custom_keys = {QKeySequence(key).toString() for key in shortcuts}
+            new_keys = DEFAULT_SHORTCUTS if version < 1 else [
+                key for v in range(version + 1, SHORTCUT_DEFAULTS_VERSION + 1)
+                for key in SHORTCUTS_ADDED_IN.get(v, ())]
             self.data["shortcuts"] = {
-                key: command for key, command in DEFAULT_SHORTCUTS.items()
+                key: DEFAULT_SHORTCUTS[key] for key in new_keys
                 if QKeySequence(key).toString() not in custom_keys
             }
             self.data["shortcuts"].update(shortcuts)
@@ -217,23 +253,28 @@ def _merge(base: dict, override: dict):
 RHINO_COMMAND_MAP = {
     "line": "line", "polyline": "polyline", "interpcrv": "interpcrv",
     "curve": "curve", "circle": "circle", "arc": "arc",
-    "ellipse": "ellipse", "rectangle": "rectangle",
+    "ellipse": "ellipse", "rectangle": "rectangle", "polygon": "polygon",
     "extrudecrv": "extrude", "extrudesrf": "extrude", "extrude": "extrude",
     "revolve": "revolve", "loft": "loft", "sweep1": "sweep1",
     "sweep2": "sweep2", "planarsrf": "planarsrf", "box": "box",
     "sphere": "sphere", "cylinder": "cylinder", "cone": "cone",
-    "torus": "torus", "move": "move", "copy": "copy", "rotate": "rotate",
+    "torus": "torus", "pyramid": "pyramid", "move": "move", "copy": "copy", "rotate": "rotate",
     "rotate3d": "rotate", "scale": "scale", "scalenu": "scalenu",
-    "mirror": "mirror", "arraypolar": "arraypolar", "array": "array",
+    "mirror": "mirror", "align": "align", "distribute": "distribute",
+    "arraypolar": "arraypolar", "array": "array",
     "booleanunion": "booleanunion", "booleandifference": "booleandifference",
     "booleanintersection": "booleanintersection", "trim": "trim",
     "split": "split", "join": "join", "explode": "explode",
-    "offset": "offset", "fillet": "fillet", "rebuild": "rebuild",
+    "offset": "offset", "fillet": "fillet", "filletcorners": "filletcorners",
+    "chamfer": "chamfer", "chamfercorners": "chamfercorners",
+    "rebuild": "rebuild",
     "delete": "delete", "hide": "hide", "show": "show", "undo": "undo",
     "redo": "redo", "zoomextents": "zoomextents", "zea": "zoomextents",
     "pointson": "pointson", "pointsoff": "pointsoff", "distance": "distance",
     "length": "length", "area": "area", "volume": "volume",
     "selall": "selall", "selnone": "selnone", "selcrv": "selcrv",
+    "selclosedcrv": "selclosedcrv", "selopencrv": "selopencrv",
+    "selcolor": "selcolor",
     "selsrf": "selsrf", "selsolid": "selsolid", "sellast": "sellast",
     "invert": "invert", "isolate": "isolate", "unisolate": "unisolate",
     "top": "top", "front": "front", "right": "right",
@@ -241,7 +282,7 @@ RHINO_COMMAND_MAP = {
     "perspective": "perspective", "shade": "shaded", "shaded": "shaded",
     "wireframe": "wireframe", "ghosted": "ghosted", "grid": "grid",
     "new": "new", "open": "open", "save": "save", "import": "import",
-    "export": "export", "layer": "layer",
+    "export": "export", "layer": "layer", "copytolayer": "copytolayer",
 }
 
 

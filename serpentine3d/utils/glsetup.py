@@ -22,10 +22,16 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtWidgets import QApplication
 
+# Antialiasing for the 3D views, which draw into framebuffers of their
+# own. Nought until the app sets its formats, so a test's viewport draws
+# as it always has.
+_viewport_samples = 0
+
 
 def set_default_gl_format():
     """These GL settings are only read as QApplication is built, so this
     has to be called before one exists."""
+    global _viewport_samples
     fmt = QSurfaceFormat()
     fmt.setVersion(3, 3)
     fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
@@ -35,15 +41,28 @@ def set_default_gl_format():
     # comes back EGL_BAD_MATCH (3009): ours, and the one Qt's widget
     # backing store needs, so even a plain window renders to nothing.
     fmt.setRenderableType(QSurfaceFormat.RenderableType.OpenGL)
-    fmt.setSamples(4)
     fmt.setDepthBufferSize(24)
     # section caps count on it how many solids a pixel of a plane is inside
     fmt.setStencilBufferSize(8)
     QSurfaceFormat.setDefaultFormat(fmt)
+    # No samples on the default: every window takes it, and Mesa's Zink
+    # (Turnip on Android, #224) crashes the first time it puts a
+    # multisampled window on screen. A window needs none anyway, as the
+    # viewports draw and resolve in their own framebuffers.
+    _viewport_samples = 4
 
     # One share group for every viewport's context: a mesh is uploaded
     # once however many views show it. See ui.gpu_share.
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+
+
+def viewport_gl_format() -> QSurfaceFormat:
+    """The default format with the views' antialiasing, for a viewport to
+    set on itself."""
+    fmt = QSurfaceFormat(QSurfaceFormat.defaultFormat())
+    if _viewport_samples:
+        fmt.setSamples(_viewport_samples)
+    return fmt
 
 
 def match_pyopengl_to_qt() -> str | None:

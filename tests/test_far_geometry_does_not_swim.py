@@ -191,7 +191,8 @@ def test_every_caller_hands_draw_objects_the_float64_matrix():
     throws the digits away on the doorstep."""
     from serpentine3d.ui.layout_view import LayoutView
     for fn, marker in [
-        (vp.Viewport._paint_frame, "_draw_objects(mvp64"),
+        (vp.Viewport._paint_model, "_draw_objects(mvp64"),
+        (vp.Viewport._paint_anaglyph, "_paint_model(view, mvp64"),
         (vp.Viewport._paint_technical, "_draw_objects(mvp64"),
         (vp.Viewport.render_model_image, "_draw_objects(mvp64"),
         (vp.Viewport.render_detail_image, "_draw_objects(mvp64"),

@@ -123,3 +123,37 @@ def test_check_accepts_bytes_payload():
     got = u.check_for_update("0.3.1", "Linux",
                              fetch=lambda: json.dumps(_release()).encode())
     assert got is not None and got["version"] == "0.3.2"
+
+
+# ------------------------------------------- one AppImage per architecture
+
+def _two_appimages():
+    # the ARM one listed first, as GitHub may list them
+    return [
+        {"name": "Serpentine3D-aarch64.AppImage",
+         "browser_download_url": "https://x/Serpentine3D-aarch64.AppImage"},
+        {"name": "Serpentine3D-x86_64.AppImage",
+         "browser_download_url": "https://x/Serpentine3D-x86_64.AppImage"},
+    ] + _assets()[1:]
+
+
+@pytest.mark.parametrize("machine,arch", [
+    ("x86_64", "x86_64"), ("AMD64", "x86_64"),
+    ("aarch64", "aarch64"), ("arm64", "aarch64"),
+])
+def test_linux_gets_the_appimage_built_for_its_machine(machine, arch):
+    url = u.asset_for_platform(_two_appimages(), "Linux", machine)
+    assert url == f"https://x/Serpentine3D-{arch}.AppImage"
+
+
+def test_an_arm_linux_is_not_offered_an_appimage_it_cannot_run():
+    """A release with only the x86_64 AppImage (0.13.2 and before) has no
+    file for an ARM machine: the release page is offered instead."""
+    assert u.asset_for_platform(_assets(), "Linux", "aarch64") is None
+
+
+def test_the_machine_reaches_the_download_through_check_for_update():
+    release = dict(_release(), assets=_two_appimages())
+    got = u.check_for_update("0.3.1", "Linux", machine="x86_64",
+                             fetch=lambda: json.dumps(release))
+    assert got["download"].endswith("x86_64.AppImage")

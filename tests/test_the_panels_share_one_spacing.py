@@ -64,7 +64,10 @@ def test_the_kind_line_is_a_tracked_monospace_label():
 
 
 def test_every_page_stands_in_by_the_shared_inset():
-    _scene, props, _panel = _setup()
+    scene, props, _panel = _setup()
+    # the object page's fields show once there is something to show in them
+    props.selection.set([next(iter(scene.all())).id])
+    QApplication.processEvents()
     for page, form, field in ((props.layer_page, props.layer_form,
                                props.layer_name),
                               (props.object_head.parentWidget(), props.form,

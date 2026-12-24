@@ -20,7 +20,11 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from ..core import geometry
+from ..utils.math_expr import eval_number_expr
 from ..utils.units import TO_MM, paper_units
+from .session_options import (command_defaults, format_number_option,
+                              parse_radial_assignment, recall_value,
+                              remember_value, set_sticky)
 
 Point = tuple[float, float, float]
 
@@ -50,10 +54,19 @@ class PointReq(Req):
     choices: dict | None = None
     preview_fn: object = None             # value/point -> ghost shape
     axis_lock: tuple | None = None        # (base, dir): pick along this axis
+    guides: tuple | None = None           # ((base, dir), ...): lines drawn
+                                          # while picking that the cursor
+                                          # snaps onto near them, and can leave
     number_from: object = None            # (base, dir) or point-fn: '10' ->
                                           # base+10*dir / number_from(10.0)
+    number_any_way: bool = False          # that number is a distance from
+                                          # rubber_from whichever way (a
+                                          # radius): the cursor aims it
     allow_number: bool = False            # bare number returns the float
-    option_changed: object = None         # update constraints before notifying
+    radial: bool = False                  # asks for a radius: 'd=20' and
+                                          # 'r=15' answer it (pick_radius)
+    option_changed: object = None         # update constraints before notifying;
+                                          # returning False refuses the value
     # This prompt is one of a run of points, which Ctrl+Z walks back one at a
     # time rather than ending the command. The command offers the UNDO_POINT
     # keyword whenever it has a point to give up, and takes it off its list.
@@ -131,6 +144,9 @@ class IntReq(Req):
 class TextReq(Req):
     prompt: str
     default: str | None = None
+    # A number that has to be typed as text (start,end or d1,d2) is kept
+    # for next time as a plain number is; a name or a note is not.
+    remember: bool = field(default=False, kw_only=True)
 
 
 @dataclass
@@ -169,6 +185,7 @@ class OptionReq(Req):
     options: list[str] = field(default_factory=list)
     default: str | None = None
     preview_fn: object = None             # option -> ghost, shown while asked
+    choices: dict | None = None
 
 
 @dataclass
@@ -274,6 +291,10 @@ class CommandDef:
     # the default is the safe one — a command that never said is not let
     # loose on paper it cannot mean anything about.
     space: str = "model"
+    # Options that open on their first value every run instead of the one
+    # they were last left on: a one-off switch, such as Move's Vertical,
+    # that would surprise anyone who set it once and forgot.
+    per_run_options: tuple = ()
 
 
 _REGISTRY: dict[str, CommandDef] = {}
@@ -282,11 +303,12 @@ _ALIASES: dict[str, str] = {}
 
 def command(name: str, aliases: tuple = (), label: str = "",
             mutates: bool = True, space: str = "model",
-            repeatable: bool = True):
+            repeatable: bool = True, per_run_options: tuple = ()):
     def wrap(fn):
         cd = CommandDef(name=name.lower(), fn=fn, aliases=aliases,
                         label=label or name.capitalize(), mutates=mutates,
-                        space=space, repeatable=repeatable)
+                        space=space, repeatable=repeatable,
+                        per_run_options=per_run_options)
         _REGISTRY[cd.name] = cd
         for a in aliases:
             _ALIASES[a.lower()] = cd.name
@@ -331,6 +353,17 @@ class CommandContext:
         self.history = history
         self.viewport = viewport
         self.window = window
+        self.current_command: str = ""
+        # The words typed after the command's name, for a command that
+        # takes one without asking for it (`isometric backleft`); the
+        # processor also answers prompts with them, as before.
+        self.typed_words: list[str] = []
+        # command name -> option -> value it was last left on, for as long
+        # as this window or Document runs (commands/session_options.py)
+        self.sticky_options: dict[str, dict[str, str]] = {}
+        # (command, prompt) -> (the default offered, the answer given), so
+        # a number asked for again opens on the last one (session_options)
+        self.remembered_values: dict[tuple[str, str], tuple] = {}
         self.last_point: Point | None = None
         self._echo_fns: list = []
         self.result_ids: list[str] = []
@@ -382,12 +415,21 @@ class CommandContext:
             obj = self.scene.get(obj_id)
             if obj is None:
                 continue
+            if obj.kind == "subd":
+                # a Sub-D's parts are its cage's: one bucket of (kind,
+                # index) pairs, since a face of a cage moves its vertices
+                # where a face of a solid is rebuilt (#75)
+                parts.setdefault("subd", {}).setdefault(obj_id, []).append(
+                    (kind, int(index)))
+                continue
             if kind == "cv":
                 bucket = "cv"
             elif kind == "face":
                 bucket = "face"
             elif kind == "edge":
                 bucket = "segment" if obj.kind == "curve" else "edge"
+            elif kind == "vertex":
+                bucket = "vertex"             # a Sub-D cage's
             else:
                 continue
             parts.setdefault(bucket, {}).setdefault(obj_id, []).append(
@@ -454,6 +496,19 @@ class CommandContext:
         """
         self.result_ids = [o if isinstance(o, str) else o.id for o in objs]
 
+    def keep_selection(self):
+        """Leave what is selected now selected when this command ends, held
+        faces, edges and points as well as whole objects.
+
+        For a command that changes the model without asking what to change
+        it on, such as `show`: the pick was never its to spend, and is
+        often why it was run (hide what is in the way, pick what was behind
+        it, bring the rest back).
+        """
+        self.result_ids = list(self.selection.ids)
+        self.result_subobjects = list(
+            getattr(self.selection, "subobjects", []))
+
     def flash(self, objs):
         """Light what this command made for a moment, so a success that
         changes nothing you can see is still seen. Nothing without a window."""
@@ -500,9 +555,16 @@ class CommandContext:
         """
         if self.replay_aim is not None:
             return self.replay_aim
+        # A number typed through the API or a script is aimed by no cursor:
+        # the live mouse, wherever it was left, must not bend it onto a
+        # smart guide.
+        processor = getattr(self.window, "processor", None)
+        headless = bool(getattr(processor, "headless", False))
         for vp in self._aiming_panes():
             fn = getattr(vp, "aim_direction", None)
-            aim = fn() if fn is not None else None
+            if fn is None:
+                continue
+            aim = fn(guides=False) if headless else fn()
             if aim is not None:
                 return aim
         return None
@@ -636,12 +698,10 @@ def parse_point(text: str, last_point: Point | None = None,
     if "<" in text:
         dist_s, _, ang_s = text.partition("<")
         dist = parse_length(dist_s, units)
-        try:
-            ang = math.radians(float(ang_s.strip()))
-        except ValueError:
+        ang_deg = eval_number_expr(ang_s)
+        if dist is None or ang_deg is None:
             return None
-        if dist is None:
-            return None
+        ang = math.radians(ang_deg)
         base = last_point or (0.0, 0.0, 0.0)
         if cplane is not None:
             u, v, w = cplane.from_world(base)
@@ -688,6 +748,17 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
         # On bare paper a typed point is the sheet's, in the units it is
         # read in; it has no construction plane to be measured on.
         units, per = ctx.typed_units()
+        radial = parse_radial_assignment(req, text, units, per)
+        if radial is not None:
+            mode, world_r = radial
+            set_sticky(ctx, getattr(ctx, "current_command", ""),
+                       "RadialMode", mode)
+            if isinstance(req.number_from, tuple):
+                base, direction = req.number_from
+            else:
+                base = req.rubber_from or (0.0, 0.0, 0.0)
+                direction = tuple(float(c) for c in ctx.cplane.xdir)
+            return True, tuple(b + world_r * d for b, d in zip(base, direction))
         cplane = None if ctx.on_bare_paper() else ctx.cplane
         last = ctx.last_point          # a raw number, after a prompt took one
         if per != 1.0 and isinstance(last, (tuple, list)):
@@ -739,9 +810,8 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     if isinstance(req, NumberReq):
         if not text and req.default is not None:
             return True, req.default
-        try:
-            v = float(text)
-        except ValueError:
+        v = eval_number_expr(text)
+        if v is None:
             return False, "Expected a number"
         if req.minimum is not None and v < req.minimum:
             return False, f"Value must be >= {req.minimum}"
@@ -749,10 +819,10 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     if isinstance(req, IntReq):
         if not text and req.default is not None:
             return True, req.default
-        try:
-            v = int(text)
-        except ValueError:
+        val = eval_number_expr(text)
+        if val is None or abs(val - round(val)) > 1e-9:
             return False, "Expected an integer"
+        v = int(round(val))
         if req.minimum is not None and v < req.minimum:
             return False, f"Value must be >= {req.minimum}"
         return True, v
@@ -775,6 +845,69 @@ def parse_value(req: Req, text: str, ctx: CommandContext):
     return False, "Unsupported input"
 
 
+def takes_a_number(req) -> bool:
+    """A point prompt a typed number answers, as a distance along an axis
+    or an angle or factor; Enter alone does not mean done there."""
+    return (isinstance(req, PointReq) and not req.allow_empty
+            and (req.number_from is not None or req.allow_number))
+
+
+def _axis_number(req):
+    """The number a number-taking point prompt's default stands for: 10
+    for Extrude's, rather than the point 10 along. None when there is no
+    default, or it is a point off any axis."""
+    known = getattr(req, "_as_number", None)
+    if known is not None:
+        return known
+    d = req.default
+    if d is None or isinstance(d, (int, float)):
+        return d
+    if isinstance(req.number_from, tuple):
+        base, direction = req.number_from
+        dd = sum(c * c for c in direction)
+        if dd > 1e-24:
+            return round(sum((p - b) * c for p, b, c
+                             in zip(d, base, direction)) / dd, 9)
+    return None
+
+
+def offered_number(req, ctx=None):
+    """The number a number-taking point prompt offers, in the units it
+    is typed in; None where it offers none."""
+    n = _axis_number(req) if takes_a_number(req) else None
+    if n is None or req.number_from is None or ctx is None:
+        return n
+    return n / ctx.typed_units()[1]
+
+
+def _along(req, n):
+    """The answer a number-taking point prompt takes `n` as."""
+    along = req.number_from
+    if along is None:
+        return float(n)                  # an angle or a factor, as typed
+    if callable(along):
+        try:
+            return tuple(float(c) for c in along(n))
+        except Exception:                                  # noqa: BLE001
+            return None
+    base, direction = along
+    return tuple(b + n * d for b, d in zip(base, direction))
+
+
+def _typed_number(req, text: str, ctx) -> float | None:
+    """The number typed at a number-taking point prompt, as `_along`
+    takes it back: in world units along an axis, as typed otherwise."""
+    text = text.strip()
+    if not text or "=" in text:
+        return None
+    from ..utils.units import parse_length
+    units, per = ctx.typed_units()
+    v = parse_length(text, units)
+    if v is None:
+        return None
+    return float(v) if req.number_from is None else v * per
+
+
 def format_prompt(req: Req, ctx: CommandContext | None = None) -> str:
     p = req.prompt
     # A size on paper says the units it is typed in, which the sheet's
@@ -789,7 +922,10 @@ def format_prompt(req: Req, ctx: CommandContext | None = None) -> str:
     if extras:
         p += f" ({'/'.join(extras)})"
     default = getattr(req, "default", None)
-    if default is not None:
+    number = offered_number(req, ctx)
+    if number is not None:
+        p += f" <{number:g}>"           # how far, not where that lands
+    elif default is not None:
         if paper:
             # in those units; Enter still keeps the default exactly
             p += f" <{round(default / per, 4)}>"
@@ -855,6 +991,8 @@ class CommandProcessor:
         # nobody's answer to anything — out of the recording
         self.journal = None
         self._journal_priming = False
+        # a macro's own option words are for that run only (see set_option)
+        self._applying_macro_args = False
 
     # -- observers --
     def add_listener(self, fn):
@@ -914,19 +1052,25 @@ class CommandProcessor:
         if cd.mutates:
             self._start_revision = self.ctx.scene.revision
             self.ctx.history.checkpoint(cd.name)
+        self.ctx.typed_words = list(args)
         self.gen = cd.fn(self.ctx)
         self.ctx.paper_points = False
+        self.ctx.current_command = cd.name
         self.ctx.result_ids = []
         self.ctx.result_subobjects = []
         self._select_buffer = []
-        self.command_options = {}
+        self.command_options = command_defaults(self.ctx, cd.name)
         self.ctx.options = self.command_options
         self._journal_priming = True
         self._advance(None)
-        for arg in args:
-            if not self.busy:
-                break
-            self.provide_text(arg)
+        self._applying_macro_args = True
+        try:
+            for arg in args:
+                if not self.busy:
+                    break
+                self.provide_text(arg)
+        finally:
+            self._applying_macro_args = False
         return True
 
     def _advance(self, value, journal: bool = True):
@@ -972,6 +1116,8 @@ class CommandProcessor:
         self.form = form
         self._form_values = {}
         self._form_index = 0
+        for asked in form.fields:        # a popup shows them all at once
+            self._recall(asked.req)
         if not self._ask_next_field():
             values = dict(self._form_values)
             self._end_form()
@@ -1042,6 +1188,8 @@ class CommandProcessor:
                     continue
                 seen[field.name] = answers[field.name]
                 self.journal.value(answers[field.name], self.ctx)
+        for asked in form.fields:
+            self._remember(asked.req, answers[asked.name])
         self._end_form()
         self._advance(answers, journal=False)
 
@@ -1064,6 +1212,7 @@ class CommandProcessor:
             self.ctx.echo("Double-click a detail to work inside it, or "
                           "annotate the sheet with text, dim, leader or hatch.")
             return
+        self._recall(req)
         if isinstance(req, SelectReq):
             self._select_buffer = []
             self.ctx.pick_points = {}
@@ -1152,11 +1301,70 @@ class CommandProcessor:
             self.gen = None
             self._finish(success=False)
 
+    # -- remembered answers --
+    def _recall(self, req):
+        """Open `req` on the answer it was given last time it was asked
+        the same way (see session_options.recall_value): numbers, a typed
+        number at a point prompt that takes one, and text prompts that
+        say so. Never a name or a place, nor a size on paper, which the
+        sheet's annotation style keeps."""
+        if self.active is None or hasattr(req, "_offered"):
+            return
+        if isinstance(req, LengthReq) and req.paper:
+            return                       # the sheet's style says, not habit
+        number_point = takes_a_number(req)
+        if number_point:
+            offered = _axis_number(req)
+            if offered is None and req.default is not None:
+                return                   # a default point off any axis
+        elif isinstance(req, (NumberReq, IntReq)) or (
+                type(req) is TextReq and req.remember):
+            offered = req.default
+        else:
+            return
+        req._offered = offered
+        answer = recall_value(self.ctx, self.active.name, req.prompt,
+                              offered)
+        if answer is None or answer == offered:
+            return
+        minimum = getattr(req, "minimum", None)
+        if minimum is not None and answer < minimum:
+            return
+        if number_point:
+            point = _along(req, answer)
+            if point is None:
+                return
+            req.default, req._as_number = point, answer
+        else:
+            req.default = answer
+        req._recalled = True
+
+    def _remember(self, req, value, typed: bool = False):
+        """Keep the answer to a prompt `_recall` offered one for."""
+        if self.active is None or not hasattr(req, "_offered"):
+            return
+        if isinstance(req, PointReq):
+            if not typed:
+                return                   # a click: a place, not a number
+        elif isinstance(req, TextReq):
+            if not isinstance(value, str):
+                return
+        elif not isinstance(value, (int, float)) or isinstance(value, bool):
+            return
+        remember_value(self.ctx, self.active.name, req.prompt,
+                       req._offered, value)
+
+    def recalled(self) -> bool:
+        """Whether the prompt up now opens on an answer you gave before,
+        rather than the command's own default."""
+        return bool(getattr(self.request, "_recalled", False))
+
     # -- input feeding --
     def provide(self, value):
         """Feed a resolved value (from click or programmatic caller)."""
         if not self.busy or self.request is None:
             return
+        self._remember(self.request, value)
         if isinstance(self.request, PointReq):
             # Enter answers with None and an option answers with its name;
             # neither is somewhere you can snap to
@@ -1193,42 +1401,74 @@ class CommandProcessor:
             self.ctx.echo("No point to undo.")
         return True
 
+    def is_value_option(self, name: str) -> bool:
+        """True when `name` is a single numeric/value chip rather than a toggle."""
+        req = self.request
+        if req is None or not getattr(req, "choices", None):
+            return False
+        values = req.choices.get(name)
+        if not values:
+            return False
+        return getattr(req, "number_option", "") == name or len(values) == 1
+
     def set_option(self, name: str, value: str | None = None):
         """Set (or cycle) a persistent option of the running command."""
         req = self.request
         if req is None or not getattr(req, "choices", None):
             return False
-        for opt_name, values in req.choices.items():
-            if opt_name.lower() == name.lower():
-                if value is None and not values:
-                    return False         # nothing to cycle through
-                if value is None:            # cycle
-                    cur = self.command_options.get(opt_name, values[0])
-                    idx = (values.index(cur) + 1) % len(values) \
-                        if cur in values else 0
-                    value = values[idx]
-                elif (getattr(req, "number_option", "") == opt_name
-                        and _is_length(value, self.ctx.scene.units)):
-                    # The prompt's own number: a radius is whatever was
-                    # typed, not one of a few listed answers. What the
-                    # option lists is only what it opens on.
-                    value = value.strip()
-                else:
-                    matches = [v for v in values
-                               if v.lower().startswith(value.lower())]
-                    if not matches:
-                        return False
-                    value = matches[0]
-                self.command_options[opt_name] = value
-                changed = getattr(req, "option_changed", None)
-                if changed is not None:
-                    changed()
-                if self.journal is not None:
-                    self.journal.option(opt_name, value)
-                self.ctx.echo(f"{opt_name}={value}")
-                self._notify()
-                return True
-        return False
+        opt_name = next((n for n in req.choices
+                         if n.lower() == name.lower()), None)
+        if opt_name is None:
+            matches = [n for n in req.choices
+                       if n.lower().startswith(name.lower())]
+            if len(matches) == 1:
+                opt_name = matches[0]
+        if opt_name is None:
+            return False
+        values = req.choices[opt_name]
+        if value is None and not values:
+            return False         # nothing to cycle through
+        if value is None:            # cycle
+            cur = self.command_options.get(opt_name, values[0])
+            idx = (values.index(cur) + 1) % len(values) \
+                if cur in values else 0
+            value = values[idx]
+        elif getattr(req, "number_option", "") == opt_name:
+            formatted = format_number_option(value, self.ctx.scene.units)
+            if formatted is None:
+                return False
+            value = formatted
+        elif len(values) == 1:
+            formatted = format_number_option(
+                value, self.ctx.scene.units, integer=True)
+            if formatted is None:
+                return False
+            value = formatted
+        else:
+            matches = [v for v in values
+                       if v.lower().startswith(value.lower())]
+            if not matches:
+                return False
+            value = matches[0]
+        was = self.command_options.get(opt_name)
+        self.command_options[opt_name] = value
+        changed = getattr(req, "option_changed", None)
+        if changed is not None and changed() is False:
+            # the command refused it (and said why): as it was
+            if was is None:
+                self.command_options.pop(opt_name, None)
+            else:
+                self.command_options[opt_name] = was
+            self._notify()
+            return False
+        if (self.active is not None and not self._applying_macro_args
+                and opt_name not in self.active.per_run_options):
+            set_sticky(self.ctx, self.active.name, opt_name, value)
+        if self.journal is not None:
+            self.journal.option(opt_name, value)
+        self.ctx.echo(f"{opt_name}={value}")
+        self._notify()
+        return True
 
     def _number_option(self, text: str) -> bool:
         """A number typed at a prompt that has one is that option's value.
@@ -1262,6 +1502,9 @@ class CommandProcessor:
         exact = next((name for name in matches
                       if name.lower() == text.lower()), None)
         if exact is not None:
+            if (self.is_value_option(exact)
+                    and exact in getattr(req, "extra_options", ())):
+                return False
             return self.set_option(exact)
         # Construction keywords already accept abbreviations. Let their
         # existing parser answer the prompt when a chip shares that prefix.
@@ -1269,6 +1512,9 @@ class CommandProcessor:
                for word in getattr(req, "extra_options", ())):
             return False
         if len(matches) == 1:
+            if (self.is_value_option(matches[0])
+                    and matches[0] in getattr(req, "extra_options", ())):
+                return False
             return self.set_option(matches[0])
         return False
 
@@ -1316,6 +1562,11 @@ class CommandProcessor:
             self.ctx.echo(result)
             self._notify()
             return
+        if takes_a_number(req):
+            # the number typed is what is kept, not the point it made
+            typed = _typed_number(req, text, self.ctx)
+            if typed is not None:
+                self._remember(req, typed, typed=True)
         self.provide(result)
 
     # -- selection request handling --
@@ -1452,7 +1703,9 @@ class CommandProcessor:
             # to type from, not a row of buttons
             return (list(req.options)
                     if len(req.options) <= MAX_ANSWER_CHIPS else [])
-        return list(getattr(req, "extra_options", ()) or ())
+        choices = getattr(req, "choices", None) or {}
+        return [w for w in (getattr(req, "extra_options", ()) or ())
+                if w not in choices]
 
     def keyword_default(self):
         """The keyword chip Enter would give, to mark as the default."""
@@ -1468,6 +1721,11 @@ class CommandProcessor:
             return []
         return [(n, self.command_options.get(n, v[0] if v else ""))
                 for n, v in req.choices.items()]
+
+    @property
+    def picked_count(self) -> int:
+        """How many objects a selection prompt has been given so far."""
+        return len(self._select_buffer)
 
     def prompt_text(self) -> str:
         if self.request is None:

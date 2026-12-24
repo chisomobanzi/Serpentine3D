@@ -31,6 +31,7 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     """
     from OCP.Interface import Interface_Static
     from ..core.mesh import MeshShape
+    from ..core.subd import SubDShape
     writer = STEPControl_Writer()
     writer.Model().SetLocalLengthUnit(TO_MM[units])
     # The unit the file is written in is a session setting in OCCT, not the
@@ -40,6 +41,9 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
     try:
         skipped = 0
         for shape in shapes:
+            if isinstance(shape, SubDShape):
+                # STEP carries NURBS, and a Sub-D has a NURBS form (#75)
+                shape = shape.as_brep()
             if isinstance(shape, MeshShape):
                 skipped += 1
                 continue
@@ -60,7 +64,7 @@ def export_step(shapes: list, path: str, units: str = "mm") -> int:
 
 def _file_unit(reader) -> str | None:
     """The unit the file's lengths are in, as one of ours where it is one."""
-    from OCP.TColStd import TColStd_SequenceOfAsciiString
+    from ..core.occ import TColStd_SequenceOfAsciiString
     lengths = TColStd_SequenceOfAsciiString()
     reader.FileUnits(lengths, TColStd_SequenceOfAsciiString(),
                      TColStd_SequenceOfAsciiString())

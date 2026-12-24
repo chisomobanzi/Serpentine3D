@@ -275,6 +275,7 @@ def test_the_numbers_are_millimetres_on_the_sheet(bare_sheet):
     ("polyline", ("10,10,0", "60,10,0", "60,60,0", "")),
     ("circle", ("50,50,0", "70,50,0")),
     ("rectangle", ("10,10,0", "110,60,0")),
+    ("polygon", ("50,50,0", "70,50,0")),
     ("arc", ("10,10,0", "60,40,0", "110,10,0")),
 ])
 def test_every_curve_command_can_draw_on_paper(bare_sheet, name, inputs):
@@ -433,7 +434,7 @@ def test_a_curve_says_it_can_work_in_either_space():
     """Not "paper": the same command draws in the model and through a detail.
     "any" is the honest answer, and it is the viewport that decides which."""
     from serpentine3d.commands.base import resolve
-    for name in ("line", "polyline", "circle", "arc", "rectangle"):
+    for name in ("line", "polyline", "circle", "arc", "rectangle", "polygon"):
         assert resolve(name).space == "any", name
     assert resolve("box").space == "model"
 

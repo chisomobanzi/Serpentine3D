@@ -60,19 +60,30 @@ class _Vertex:
         self.Location = _P(BRep_Tool.Pnt_s(v))
 
 
+class _Indexed:
+    """What a trim hands back for its edge or its ends: a thing that knows
+    its index."""
+
+    def __init__(self, **index):
+        self.__dict__.update(index)
+
+
 class _Trim:
     def __init__(self, edge_index, reversed_, start, end):
-        self.EdgeIndex = edge_index
-        self.IsReversed = reversed_
-        self.StartVertexIndex = start
-        self.EndVertexIndex = end
+        # a pole's trim runs along no edge
+        self.Edge = None if edge_index == -1 else _Indexed(EdgeIndex=edge_index)
+        self._reversed = reversed_
+        self.StartVertex = _Indexed(VertexIndex=start)
+        self.EndVertex = _Indexed(VertexIndex=end)
+
+    def IsReversed(self):
+        return self._reversed
 
 
 class _Loop:
     def __init__(self, outer, trims):
         self.LoopType = "BrepLoopType.Outer" if outer else "BrepLoopType.Inner"
         self.Trims = trims
-        self.TrimCount = len(trims)
 
 
 class _Face:
@@ -136,12 +147,12 @@ def _pattern(rface):
     out = []
     for lp in rface.Loops:
         seen, kinds = set(), []
-        for t in lp.Trims:
-            kinds.append("pole" if t.EdgeIndex == -1 else
-                         "seam" if t.EdgeIndex in seen or
-                         sum(1 for u in lp.Trims if u.EdgeIndex == t.EdgeIndex) > 1
+        edges = [R._edge_index(t) for t in lp.Trims]
+        for e in edges:
+            kinds.append("pole" if e == -1 else
+                         "seam" if e in seen or edges.count(e) > 1
                          else "edge")
-            seen.add(t.EdgeIndex)
+            seen.add(e)
         out.append(kinds)
     return out
 
@@ -204,7 +215,7 @@ def test_a_rhino_sphere_arrives_as_a_solid_of_the_right_size():
     """rhino3dm's own sphere: one face, its loop pole, seam, pole, seam."""
     brep = r3.Brep.CreateFromSphere(r3.Sphere(r3.Point3d(0, 0, 0), 2.0))
     loop = brep.Faces[0].Loops[0]
-    assert [loop.Trims[i].EdgeIndex for i in range(loop.TrimCount)].count(-1) == 2
+    assert [R._edge_index(t) for t in loop.Trims].count(-1) == 2
 
     shapes = R._import_brep(brep)
 

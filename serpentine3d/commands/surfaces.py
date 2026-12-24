@@ -6,6 +6,7 @@ from .base import NumberReq, PointReq, SelectReq, command
 
 @command("extrude", aliases=("ext", "extrudecrv"))
 def cmd_extrude(ctx):
+    """Pull curves straight out of the CPlane into surfaces or solids."""
     from ..core.text import TextShape
     curves = yield SelectReq("Select curves to extrude", kinds=("curve",))
     closed = any(isinstance(c.shape, TextShape) or g.is_closed_curve(c.shape)
@@ -62,6 +63,7 @@ def cmd_extrude(ctx):
 
 @command("revolve", aliases=("rev",))
 def cmd_revolve(ctx):
+    """Spin a curve around an axis you draw to make a surface."""
     curves = yield SelectReq("Select curve to revolve", kinds=("curve",),
                              max_count=1)
     p1 = yield PointReq("Start of revolve axis")
@@ -79,6 +81,7 @@ def cmd_revolve(ctx):
 
 @command("loft")
 def cmd_loft(ctx):
+    """Fit a surface through two or more profile curves, in order."""
     curves = yield SelectReq("Select 2 or more profile curves in order",
                              kinds=("curve",), min_count=2,
                              choices={"Style": ["Normal", "Ruled"]})
@@ -91,8 +94,9 @@ def cmd_loft(ctx):
     ctx.echo(f"Lofted {len(curves)} curves into {obj.name}.")
 
 
-@command("planarsrf", aliases=("planar", "planesrf"))
+@command("planarsrf", aliases=("planar", "planesrf"), label="Planar surface")
 def cmd_planar(ctx):
+    """Fill closed planar curves with flat surfaces."""
     curves = yield SelectReq("Select closed planar curves", kinds=("curve",))
     made = []
     for c in curves:
@@ -100,8 +104,9 @@ def cmd_planar(ctx):
     ctx.echo(f"Created {len(made)} planar surface(s).")
 
 
-@command("sweep1", aliases=("sweep",))
+@command("sweep1", aliases=("sweep",), label="Sweep 1 rail")
 def cmd_sweep1(ctx):
+    """Sweep a profile curve along one rail to make a surface."""
     rails = yield SelectReq("Select rail curve", kinds=("curve",), max_count=1)
     profiles = yield SelectReq("Select profile curve", kinds=("curve",),
                                max_count=1, allow_preselected=False)
@@ -110,8 +115,9 @@ def cmd_sweep1(ctx):
     ctx.echo(f"Created {obj.name}.")
 
 
-@command("offsetsrf")
+@command("offsetsrf", label="Offset surface")
 def cmd_offsetsrf(ctx):
+    """Copy surfaces a set distance out along their normals."""
     objs = yield SelectReq("Select surfaces to offset",
                            kinds=("surface", "solid"))
 
@@ -211,8 +217,9 @@ def cmd_shell(ctx):
     ctx.echo(f"Shelled {len(objs)} solid(s) with wall {thickness:g}.")
 
 
-@command("sweep2")
+@command("sweep2", label="Sweep 2 rails")
 def cmd_sweep2(ctx):
+    """Sweep a profile curve along two rails to make a surface."""
     rail1 = yield SelectReq("Select first rail", kinds=("curve",),
                             max_count=1)
     rail2 = yield SelectReq("Select second rail", kinds=("curve",),

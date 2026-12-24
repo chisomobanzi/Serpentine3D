@@ -5,7 +5,7 @@ from . import (  # noqa: F401
     edit, file,
     help_cmd, organize,
     select, solids,
-    solids_edit, surfaces, surfaces2,
+    solids_edit, subd, surfaces, surfaces2,
     transform,
     view,
 )

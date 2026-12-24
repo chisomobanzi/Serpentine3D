@@ -9,6 +9,7 @@ from .base import (NumberReq, OptionReq, PointReq, SelectReq,
 
 @command("group")
 def cmd_group(ctx):
+    """Group objects so that clicking one selects them all."""
     objs = yield SelectReq("Select objects to group", min_count=2)
     gid = uuid.uuid4().hex[:8]
     ctx.scene.update_many([o.id for o in objs], group_id=gid)
@@ -19,6 +20,7 @@ def cmd_group(ctx):
 
 @command("ungroup")
 def cmd_ungroup(ctx):
+    """Take the selected objects out of their groups."""
     objs = yield SelectReq("Select grouped objects to ungroup")
     n = ctx.scene.update_many([o.id for o in objs if o.group_id],
                               group_id=None)
@@ -74,7 +76,7 @@ def cmd_lock(ctx):
              "'unlockall' releases them.")
 
 
-@command("lockother", space="any")
+@command("lockother", label="Lock others", space="any")
 def cmd_lockother(ctx):
     """Lock everything except what you picked, as Rhino's LockOther does.
 
@@ -113,11 +115,15 @@ def cmd_lockother(ctx):
              "'unlockall' releases them.")
 
 
-@command("unlockall", aliases=("unlock",))
+@command("unlockall", aliases=("unlock",), label="Unlock all")
 def cmd_unlockall(ctx):
-    """Unlock every locked object, and every locked item on every sheet,
-    whichever space it is run from. A detail's view lock is not one of
-    them: that is `detaillock`'s."""
+    """Unlock every locked object, and every locked item on every sheet.
+
+    It does so whichever space it is run from. A detail's view lock is not
+    one of them: that is `detaillock`'s. What was selected stays selected, as
+    `show` leaves it: locking what was in the way, picking what was behind
+    it, then unlocking the rest is the same move."""
+    ctx.keep_selection()
     scene = ctx.scene
     held = [item for lay in scene.layouts
             for _kind, item in _sheet_items(lay) if item.item_locked]
@@ -137,7 +143,7 @@ def cmd_unlockall(ctx):
 
 # ---------------------------------------------------------------- blocks
 
-@command("block")
+@command("block", label="Make block")
 def cmd_block(ctx):
     """Turn a selection into a reusable block definition + one instance."""
     objs = yield SelectReq("Select objects for the block", min_count=1)
@@ -162,8 +168,9 @@ def cmd_block(ctx):
              "shape(s)). Place more copies with 'insert'.")
 
 
-@command("insert")
+@command("insert", label="Insert block")
 def cmd_insert(ctx):
+    """Place a copy of a block at a point you pick."""
     defs = ctx.scene.block_defs
     if not defs:
         ctx.echo("No block definitions yet — create one with 'block'.")
@@ -183,8 +190,10 @@ def cmd_insert(ctx):
     ctx.echo(f"Inserted '{choice}' at {point}.")
 
 
-@command("blocklist", aliases=("blockmanager",), mutates=False)
+@command("blocklist", aliases=("blockmanager",), label="Block list",
+         mutates=False)
 def cmd_blocklist(ctx):
+    """List the block definitions and how many copies of each are placed."""
     defs = ctx.scene.block_defs
     if not defs:
         ctx.echo("No block definitions.")
@@ -221,11 +230,12 @@ def cmd_count(ctx):
     yield from ()
 
 
-@command("pointcloud", aliases=("pc",))
+@command("pointcloud", aliases=("pc",), label="Point cloud")
 def cmd_pointcloud(ctx):
-    """Point clouds: `info` says what a scan holds; `subsample` keeps an
-    even fraction of its points, which is the cheap way to make a scan
-    the laptop can orbit."""
+    """Report what a point cloud holds, or thin it to a share of its points.
+
+    `info` says what a scan holds; `subsample` keeps an even fraction of
+    its points, which is the cheap way to make a scan the laptop can orbit."""
     objs = yield SelectReq("Select point clouds", kinds=("pointcloud",))
     if not objs:
         ctx.echo("No point clouds selected.")
@@ -272,7 +282,7 @@ def _put_pieces(ctx, o, pieces):
         ctx.scene.remove(o.id)
 
 
-@command("meshtobrep")
+@command("meshtobrep", label="Mesh to polysurface")
 def cmd_meshtobrep(ctx):
     """Convert closed meshes into solids with their flat faces and holes.
 
@@ -370,9 +380,9 @@ def cmd_splitdisjointmesh(ctx):
         ctx.echo(f"Made {made} mesh(es).")
 
 
-@command("breptomesh", aliases=("meshify",))
+@command("breptomesh", aliases=("meshify",), label="To mesh")
 def cmd_breptomesh(ctx):
-    """Convert BREP objects into lightweight native meshes."""
+    """Turn surfaces and solids into lightweight meshes."""
     objs = yield SelectReq("Select objects to mesh",
                            kinds=("surface", "solid"))
     from ..core.mesh import mesh_from_brep
@@ -414,7 +424,7 @@ def cmd_purge(ctx):
     yield from ()
 
 
-@command("what", mutates=False)
+@command("what", label="Object details", mutates=False)
 def cmd_what(ctx):
     """Report details of the selected objects."""
     objs = yield SelectReq("Select objects to describe")
@@ -449,7 +459,8 @@ def cmd_what(ctx):
         ctx.echo("Nothing selected.")
 
 
-@command("matchprops", aliases=("matchproperties",))
+@command("matchprops", aliases=("matchproperties",),
+         label="Match properties")
 def cmd_matchprops(ctx):
     """Copy an object's layer, colour, material, print width and hatch.
 
@@ -488,7 +499,8 @@ def cmd_linetype(ctx):
     ctx.echo(f"Set linetype '{style}' on {len(objs)} object(s).")
 
 
-@command("printwidth", aliases=("plotweight", "printweight"))
+@command("printwidth", aliases=("plotweight", "printweight"),
+         label="Print width")
 def cmd_printwidth(ctx):
     """Set the pen width selected objects plot with, or ByLayer.
 
@@ -516,7 +528,8 @@ def cmd_printwidth(ctx):
     ctx.echo(f"Set print width {said} on {len(objs)} object(s).")
 
 
-@command("setusertext", aliases=("setattributeusertext",))
+@command("setusertext", aliases=("setattributeusertext",),
+         label="Set user text")
 def cmd_setusertext(ctx):
     """Set a key of user text on the selected objects, as Rhino's
     SetUserText does.
@@ -542,10 +555,12 @@ def cmd_setusertext(ctx):
              else f"Took {key} off {len(objs)} object(s).")
 
 
-@command("getusertext", mutates=False)
+@command("getusertext", label="Get user text", mutates=False)
 def cmd_getusertext(ctx):
-    """Report the user text on the selected objects, as Rhino's
-    GetUserText does: one key's value, or with Enter every key."""
+    """Report the user text on the selected objects: one key, or all.
+
+    As Rhino's GetUserText does: one key's value, or with Enter every
+    key."""
     from ..core import user_text
     objs = yield SelectReq("Select objects to read user text from")
     if not objs:
@@ -566,7 +581,7 @@ def cmd_getusertext(ctx):
             ctx.echo(f"{o.name} has no user text.")
 
 
-@command("sectionhatch", aliases=("sectionstyle",))
+@command("sectionhatch", aliases=("sectionstyle",), label="Section hatch")
 def cmd_sectionhatch(ctx):
     """Set how a section cut through selected objects is filled.
 
@@ -621,7 +636,7 @@ def _reorder(scene, objs, mode: str):
                 scene.update(o.id, draw_order=o.draw_order - 1)
 
 
-@command("bringtofront", aliases=("bf",))
+@command("bringtofront", aliases=("bf",), label="Bring to front")
 def cmd_bringtofront(ctx):
     """Draw the selected objects on top of overlapping ones."""
     objs = yield SelectReq("Select objects to bring to front")
@@ -630,7 +645,7 @@ def cmd_bringtofront(ctx):
         ctx.echo(f"Brought {len(objs)} object(s) to front.")
 
 
-@command("sendtoback", aliases=("sb",))
+@command("sendtoback", aliases=("sb",), label="Send to back")
 def cmd_sendtoback(ctx):
     """Draw the selected objects behind overlapping ones."""
     objs = yield SelectReq("Select objects to send to back")
@@ -639,7 +654,8 @@ def cmd_sendtoback(ctx):
         ctx.echo(f"Sent {len(objs)} object(s) to back.")
 
 
-@command("bringforward", aliases=("bringforwards",))
+@command("bringforward", aliases=("bringforwards",),
+         label="Bring forward")
 def cmd_bringforward(ctx):
     """Nudge the selected objects one step towards the front."""
     objs = yield SelectReq("Select objects to bring forward")
@@ -648,7 +664,8 @@ def cmd_bringforward(ctx):
         ctx.echo(f"Brought {len(objs)} object(s) forward.")
 
 
-@command("sendbackward", aliases=("sendbackwards",))
+@command("sendbackward", aliases=("sendbackwards",),
+         label="Send backward")
 def cmd_sendbackward(ctx):
     """Nudge the selected objects one step towards the back."""
     objs = yield SelectReq("Select objects to send backward")
@@ -657,25 +674,47 @@ def cmd_sendbackward(ctx):
         ctx.echo(f"Sent {len(objs)} object(s) backward.")
 
 
-@command("changelayer", aliases=("tolayer",))
-def cmd_changelayer(ctx):
-    """Move objects to a layer by name (created if missing)."""
-    objs = yield SelectReq("Select objects to move to a layer")
-    name = yield TextReq("Layer name")
-    name = name.strip()
+def _resolve_layer(ctx, raw_name: str):
+    """The layer called `raw_name`, made if it is missing; None if blank."""
+    name = raw_name.strip()
     if not name:
         ctx.echo("No layer name given.")
-        return
+        return None
     layer = ctx.scene.layers.find_by_name(name)
     if layer is None:
         layer = ctx.scene.layers.create(name)
         ctx.echo(f"Created layer {layer.name}.")
+    return layer
+
+
+@command("changelayer", aliases=("tolayer",), label="Change layer")
+def cmd_changelayer(ctx):
+    """Move objects to a layer by name (created if missing)."""
+    objs = yield SelectReq("Select objects to move to a layer")
+    name = yield TextReq("Layer name")
+    layer = _resolve_layer(ctx, name)
+    if layer is None:
+        return
     ctx.scene.update_many([o.id for o in objs], layer_id=layer.id)
     ctx.scene.notify("layers")
     ctx.echo(f"Moved {len(objs)} object(s) to {layer.name}.")
 
 
-@command("audit", mutates=False)
+@command("copytolayer", label="Copy to layer")
+def cmd_copytolayer(ctx):
+    """Copy objects to a layer by name (created if missing)."""
+    objs = yield SelectReq("Select objects to copy to a layer")
+    name = yield TextReq("Layer name")
+    layer = _resolve_layer(ctx, name)
+    if layer is None:
+        return
+    copies = ctx.scene.copy_to_layer([o.id for o in objs], layer.id)
+    # the originals stay selected, as after Copy and the layer menu's Copy
+    ctx.select_result(objs)
+    ctx.echo(f"Copied {len(copies)} object(s) to {layer.name}.")
+
+
+@command("audit", label="Check geometry", mutates=False)
 def cmd_audit(ctx):
     """Check every object's geometry for validity."""
     bad = []

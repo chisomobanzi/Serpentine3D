@@ -26,13 +26,15 @@ def _file(tmp_path, name="mixed.3dm", hide_layer=True, boxes=3):
 
     shown = rhino3dm.Layer()
     shown.Name = "Shown"
-    shown.Visible = True
-    shown_i = model.Layers.Add(shown)
+    shown.IsVisible = True
+    model.Layers.Add(shown)
+    shown_i = len(model.Layers) - 1
 
     off = rhino3dm.Layer()
     off.Name = "Reference"
-    off.Visible = not hide_layer
-    off_i = model.Layers.Add(off)
+    off.IsVisible = not hide_layer
+    model.Layers.Add(off)
+    off_i = len(model.Layers) - 1
 
     for i in range(boxes):
         for layer_i in (shown_i, off_i):
@@ -156,8 +158,9 @@ def test_nothing_on_show_is_left_waiting(tmp_path):
     model = rhino3dm.File3dm()
     off = rhino3dm.Layer()
     off.Name = "Default"
-    off.Visible = False
-    off_i = model.Layers.Add(off)
+    off.IsVisible = False
+    model.Layers.Add(off)
+    off_i = len(model.Layers) - 1
     for i in range(3):
         lo = rhino3dm.Point3d(i * 20.0, 0.0, 0.0)
         hi = rhino3dm.Point3d(i * 20.0 + 10, 10.0, 10.0)
@@ -181,8 +184,9 @@ def _default_off(tmp_path, name="default_off.3dm"):
     model = rhino3dm.File3dm()
     off = rhino3dm.Layer()
     off.Name = "Default"
-    off.Visible = False
-    off_i = model.Layers.Add(off)
+    off.IsVisible = False
+    model.Layers.Add(off)
+    off_i = len(model.Layers) - 1
     for i in range(3):
         lo = rhino3dm.Point3d(i * 20.0, 0.0, 0.0)
         hi = rhino3dm.Point3d(i * 20.0 + 10, 10.0, 10.0)

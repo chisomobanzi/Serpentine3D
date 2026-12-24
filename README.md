@@ -9,7 +9,7 @@ Exact curves and surfaces, drawing sheets a workshop can build from, a command
 line that speaks Rhino, and an assistant that can drive all of it.<br>
 Linux, Windows and macOS. Free, with no account.
 
-[**Download**](#download) · [Website](https://chisomobanzi.github.io/Serpentine3D/) · [Documentation](https://chisomobanzi.github.io/Serpentine3D/docs/) · [Coming from Rhino?](docs/coming-from-rhino.md)
+[**Download**](#download) · [Website](https://serpentine3d.com/) · [Documentation](https://serpentine3d.com/docs/) · [Coming from Rhino?](docs/coming-from-rhino.md)
 
 </div>
 
@@ -75,9 +75,13 @@ https://github.com/user-attachments/assets/837002ba-7780-49d3-b966-71d6469ba884
 
 | Platform | Download | Size | Notes |
 |---|---|---|---|
-| **Linux** | [Serpentine3D-x86_64.AppImage](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-x86_64.AppImage) | 509&nbsp;MB | Make it executable and run it. Nothing to install. |
-| **Windows** | [Serpentine3D-Setup-x86_64.exe](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe) | 119&nbsp;MB | Unsigned for now: choose **More info**, then **Run anyway**. |
-| **macOS** | [Serpentine3D-0.13.1-arm64.dmg](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.13.1-arm64.dmg) | 268&nbsp;MB | Apple Silicon, macOS 14 or newer. Unsigned for now: right-click the app and choose **Open**. |
+| **Linux** | [Serpentine3D-x86_64.AppImage](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-x86_64.AppImage) | 522&nbsp;MB | Make it executable and run it. Nothing to install. |
+| **Linux on ARM** | [Serpentine3D-aarch64.AppImage](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-aarch64.AppImage) | 516&nbsp;MB | 64-bit ARM with Ubuntu 24.04, Debian 13, Fedora 40 or newer. Make it executable and run it. |
+| **Windows** | [Serpentine3D-Setup-x86_64.exe](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe) | 125&nbsp;MB | Unsigned for now: choose **More info**, then **Run anyway**. |
+| **macOS** | [Serpentine3D-0.17.1-arm64.dmg](https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-0.17.1-arm64.dmg) | 277&nbsp;MB | Apple Silicon, macOS 14 or newer. Unsigned for now: right-click the app and choose **Open**. |
+
+On Windows you can also run `winget install ChisomoBanzi.Serpentine3D`; the
+winget package follows each release, sometimes a day or two behind.
 
 Each build carries the OpenCASCADE kernel and its own Python, and needs a GPU
 with OpenGL 3.3. Headless use works anywhere. [Release notes](https://github.com/chisomobanzi/Serpentine3D/releases/latest) · [Code signing policy](docs/code-signing-policy.md)

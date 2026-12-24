@@ -297,7 +297,7 @@ def test_reading_a_mesh_does_not_pay_for_its_normals(tmp_path):
     from serpentine3d.fileio import rhino
 
     model = r3.File3dm.Read(_mesh_3dm(tmp_path / "one.3dm"))
-    shape = rhino._r3_mesh_to_shape(model.Objects[0].Geometry)
+    shape = rhino._r3_mesh_to_shape(next(iter(model.Objects)).Geometry)
 
     assert len(shape.vertices) == 4
     assert shape.normals is None, "the importer read normals it can compute"
@@ -323,7 +323,7 @@ def test_a_rhino_mesh_is_not_shaded_flat(tmp_path):
     path = str(tmp_path / "curved.3dm")
     assert model.Write(path, 8)
 
-    geo = r3.File3dm.Read(path).Objects[0].Geometry
+    geo = next(iter(r3.File3dm.Read(path).Objects)).Geometry
     dm = mesh_to_display(rhino._r3_mesh_to_shape(geo))
     normals = np.asarray(dm.normals, float)
 

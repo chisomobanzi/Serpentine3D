@@ -8,7 +8,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCP.Geom import Geom_BezierSurface
 from OCP.GeomAbs import GeomAbs_CurveType, GeomAbs_SurfaceType
 from OCP.GeomConvert import GeomConvert
-from OCP.TColgp import TColgp_Array2OfPnt
+from serpentine3d.core.occ import TColgp_Array2OfPnt
 from OCP.gp import gp_Pnt
 
 from serpentine3d.commands.base import PointReq, SelectReq

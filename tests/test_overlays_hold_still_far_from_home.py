@@ -199,7 +199,11 @@ def test_the_frame_sets_the_anchor_and_folds_it_into_the_matrix():
     src = inspect.getsource(vp_mod.Viewport._paint_frame)
     assert "self._frame_anchor = view_anchor(" in src
     assert "anchored(mvp64, self._frame_anchor)" in src
-    assert "self._draw_grid(mvp64" in src
+    # each eye of a stereo pair folds the same anchor into its own matrix
+    assert "anchored(mvp64, self._frame_anchor)" in inspect.getsource(
+        vp_mod.Viewport._paint_anaglyph)
+    assert "self._draw_grid(mvp64" in inspect.getsource(
+        vp_mod.Viewport._paint_model)
 
 
 def test_the_paper_side_has_no_anchor():

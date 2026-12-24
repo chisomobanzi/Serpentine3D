@@ -11,7 +11,9 @@ from __future__ import annotations
 import re
 from fractions import Fraction
 
-UNITS = ("mm", "cm", "m", "in", "ft")
+from .math_expr import eval_length_expr
+
+UNITS =("mm", "cm", "m", "in", "ft")
 
 TO_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
 
@@ -108,12 +110,12 @@ def parse_length(text: str, doc_units: str = "mm") -> float | None:
             try:
                 return convert(float(body), unit, doc_units)
             except ValueError:
-                return None
+                break
 
     try:
         return float(text)
     except ValueError:
-        return None
+        return eval_length_expr(text, doc_units, convert_fn=convert)
 
 
 def format_length(value: float, doc_units: str = "mm",

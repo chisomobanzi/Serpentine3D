@@ -1,6 +1,7 @@
 """Editing commands: delete, join, hide/show, selection, undo/redo, layers."""
 
 from ..core import geometry as g
+from ..core.materials import PRESETS as _MATERIAL_PRESETS
 from .base import (
     NumberReq, OptionReq, PointReq, SelectReq, TextReq, command)
 
@@ -154,6 +155,7 @@ def _delete_held_segments(ctx) -> bool:
 
 @command("delete", aliases=("del", "erase"), space="any", repeatable=False)
 def cmd_delete(ctx):
+    """Delete the selected objects, or the points, faces or segments held."""
     lv = ctx.sheet_view()
     if lv is not None:
         # what is picked on a sheet is the sheet's own, and the sheet is what
@@ -167,7 +169,9 @@ def cmd_delete(ctx):
         return
     # held control points, faces or curve segments are the picked thing
     # when no object is
-    if not ctx.selection.ids and (_delete_held_points(ctx)
+    from .subd import delete_held_subd_parts
+    if not ctx.selection.ids and (delete_held_subd_parts(ctx)
+                                  or _delete_held_points(ctx)
                                   or _delete_held_faces(ctx)
                                   or _delete_held_segments(ctx)):
         return
@@ -176,8 +180,8 @@ def cmd_delete(ctx):
     objs = yield SelectReq("Select objects or control points to delete",
                            min_count=0)
     if not objs:
-        if (_delete_held_points(ctx) or _delete_held_faces(ctx)
-                or _delete_held_segments(ctx)):
+        if (delete_held_subd_parts(ctx) or _delete_held_points(ctx)
+                or _delete_held_faces(ctx) or _delete_held_segments(ctx)):
             return
         ctx.echo("Nothing selected to delete.")
         return
@@ -188,10 +192,26 @@ def cmd_delete(ctx):
 
 @command("join", aliases=("j",))
 def cmd_join(ctx):
-    objs = yield SelectReq("Select curves or surfaces to join",
-                           kinds=("curve", "surface"), min_count=2,
+    """Join curves that meet end to end, surfaces that share edges, or
+    Sub-Ds into one cage."""
+    objs = yield SelectReq("Select curves, surfaces or Sub-Ds to join",
+                           kinds=("curve", "surface", "subd"), min_count=2,
                            too_few_ends=True)
     kinds = {o.kind for o in objs}
+    if kinds == {"subd"}:
+        # one cage, welded where the pieces meet (#75)
+        from ..core import subd_edit as se
+        joined = se.join([o.shape for o in objs])
+        for o in objs[1:]:
+            ctx.scene.remove(o.id)
+        new = ctx.scene.replace_shape(objs[0].id, joined)
+        ctx.select_result([new])
+        ctx.flash([new])
+        ctx.echo(f"Joined {len(objs)} Sub-Ds into {new.name}.")
+        return
+    if "subd" in kinds:
+        ctx.echo("A Sub-D joins Sub-Ds only.")
+        return
     if kinds == {"curve"}:
         joined = g.join_curves([o.shape for o in objs])
         for o in objs[1:]:
@@ -233,35 +253,50 @@ def cmd_join(ctx):
 
 @command("offset")
 def cmd_offset(ctx):
-    objs = yield SelectReq("Select curve to offset", kinds=("curve",),
-                           max_count=1)
+    """Offset a planar curve; BothSides offsets both ways, Cap closes open ends."""
     from . import dragging
     from .base import PointReq
+
+    choices = {"BothSides": ["No", "Yes"], "Cap": ["None", "Flat", "Round"]}
+    objs = yield SelectReq("Select curve to offset", kinds=("curve",),
+                           max_count=1, choices=choices)
     shape = objs[0].shape
+    normal = tuple(ctx.cplane.normal)
     mid = dragging.curve_middle(shape)
-    out = dragging.offset_direction(shape, tuple(ctx.cplane.normal))
+    out = dragging.offset_direction(shape, normal)
     read = dragging.signed_along(mid, out)
+
+    def _build(v):
+        return g.offset_curve_ribbon(
+            shape, v,
+            both_sides=(ctx.opt("BothSides", "No") == "Yes"),
+            cap=ctx.opt("Cap", "None"),
+            normal=normal,
+        )
 
     def _offset_to(p):
         v = read(p)
         if abs(v) < 1e-9:
             return None
         try:
-            return g.offset_curve(shape, v)
+            shapes = _build(v)
         except g.GeometryError:
             return None
+        return shapes[0] if len(shapes) == 1 else g.make_compound(shapes)
 
     dp = yield PointReq("Offset distance (click a side, or type a number)",
                         axis_lock=(mid, out),
                         number_from=(mid, out), rubber_from=mid,
-                        preview_fn=_offset_to)
+                        choices=choices, preview_fn=_offset_to)
     dist = read(dp)
     if abs(dist) < 1e-9:
         ctx.echo("Zero offset — nothing created.")
         return
-    new_shape = g.offset_curve(shape, dist)
-    obj = ctx.scene.add(new_shape, layer_id=objs[0].layer_id)
-    ctx.echo(f"Offset -> {obj.name}.")
+    shapes = _build(dist)
+    made = [ctx.scene.add(s, layer_id=objs[0].layer_id) for s in shapes]
+    ctx.select_result(made)
+    names = ", ".join(o.name for o in made)
+    ctx.echo(f"Offset -> {names}.")
 
 
 # What a fillet is made of, carried on the prompt rather than asked for
@@ -326,9 +361,48 @@ def cmd_fillet(ctx):
                         want_point=True)
     near_b = ctx.pick_points.get(b[0].id)
     if b[0].id == a[0].id:
-        ctx.echo("A curve cannot be filleted with itself.")
+        _fillet_same_curve(ctx, a[0], near_a, near_b)
         return
     _fillet_the_corner(ctx, a[0], b[0], near_a, near_b)
+
+
+def _fillet_same_curve(ctx, obj, near_a, near_b):
+    """Round a corner between two meeting segments of the same polyline."""
+    edges = g.edges_of(obj.shape)
+    if near_a is None or near_b is None or len(edges) < 2:
+        ctx.echo("A curve cannot be filleted with itself.")
+        return
+    ea = g.occ.to_edge(g.edge_near(obj.shape, near_a))
+    eb = g.occ.to_edge(g.edge_near(obj.shape, near_b))
+    if ea.IsSame(eb):
+        ctx.echo("A curve cannot be filleted with itself.")
+        return
+    if g._shared_end(ea, eb) is None:
+        ctx.echo("Those segments do not meet at a corner.")
+        return
+    radius = _fillet_radius(ctx)
+    trim = ctx.opt("Trim", "Yes") == "Yes"
+    if radius <= 0:
+        if not trim:
+            ctx.echo("Radius 0 with Trim=No leaves the curves as they are.")
+        else:
+            ctx.echo("Radius is 0 — that corner is already sharp "
+                     "(type a radius to round it).")
+        return
+    try:
+        joined, arc = g.fillet_polyline_corner(
+            obj.shape, radius, near_a, near_b, plane=ctx.cplane)
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc}")
+        return
+    if trim:
+        new = ctx.scene.replace_shape(obj.id, joined)
+        ctx.select_result([new])
+        ctx.echo(f"Filleted into {new.name} (r={radius:g}).")
+        return
+    added = ctx.scene.add(arc, layer_id=obj.layer_id)
+    ctx.select_result([added])
+    ctx.echo(f"Fillet arc added (r={radius:g}).")
 
 
 def _fillet_the_corner(ctx, first, second, near_a, near_b):
@@ -347,7 +421,8 @@ def _fillet_the_corner(ctx, first, second, near_a, near_b):
         else:
             ea, arc, eb = g.fillet_curves(first.shape, second.shape, radius,
                                           near_a, plane=ctx.cplane)
-            pieces = [ea, arc, eb]
+            # A curve the radius used all of has nothing left to join.
+            pieces = [p for p in (ea, arc, eb) if p is not None]
     except g.GeometryError as exc:
         ctx.echo(f"{exc}")
         return
@@ -384,7 +459,7 @@ def _fillet_radius(ctx) -> float:
     return radius
 
 
-@command("filletcorners")
+@command("filletcorners", label="Fillet corners")
 def cmd_filletcorners(ctx):
     """Round every corner of a polyline at once, straight and arc pieces alike."""
     from .solids_edit import _edge_size_req
@@ -406,8 +481,31 @@ def cmd_filletcorners(ctx):
     ctx.echo(f"Rounded every corner of {new.name} (r={radius:g}).")
 
 
+@command("chamfercorners", label="Chamfer corners")
+def cmd_chamfercorners(ctx):
+    """Bevel every sharp corner of a polyline at once with one distance."""
+    from .solids_edit import _edge_size_req
+    objs = yield SelectReq("Select polyline to chamfer every corner of",
+                           kinds=("curve",), max_count=1)
+    read, req = _edge_size_req(
+        ctx, objs, "Chamfer distance (click, or type a number)",
+        lambda d: g.chamfer_corners(objs[0].shape, d))
+    dist = read((yield req))
+    if dist < 1e-9:
+        ctx.echo("Zero distance — nothing chamfered.")
+        return
+    try:
+        new = ctx.scene.replace_shape(
+            objs[0].id, g.chamfer_corners(objs[0].shape, dist))
+    except g.GeometryError as exc:
+        ctx.echo(f"{objs[0].name}: {exc}")
+        return
+    ctx.echo(f"Chamfered every corner of {new.name} (d={dist:g}).")
+
+
 @command("explode", aliases=("x",))
 def cmd_explode(ctx):
+    """Break objects apart: curves into segments, polysurfaces into faces."""
     objs = yield SelectReq("Select objects to explode")
     made, whole = [], []
     for o in objs:
@@ -430,14 +528,13 @@ def _add_split_piece(ctx, shape, target):
     """Keep a picture's display attributes with each cropped region."""
     if target.kind == "picture":
         obj = ctx.scene.add_from(shape, target)
-        ctx.scene.update(obj.id, linetype=target.linetype,
-                         draw_order=target.draw_order, block_id=target.block_id)
-        return obj
+        return ctx.scene.update(obj.id, block_id=target.block_id)
     return ctx.scene.add(shape, layer_id=target.layer_id)
 
 
 @command("split")
 def cmd_split(ctx):
+    """Cut an object into pieces where the cutting objects cross it."""
     targets = yield SelectReq(
         "Select curve, surface, hatch or picture to split",
         kinds=("curve", "surface", "solid", "picture", "hatch"),
@@ -568,6 +665,7 @@ def _trim_by_asking(ctx, target, pieces):
 
 @command("rebuild")
 def cmd_rebuild(ctx):
+    """Redraw curves with the number of control points and degree you set."""
     objs = yield SelectReq("Select curves to rebuild", kinds=("curve",))
     from .base import IntReq
     count = yield IntReq("Point count", default=10, minimum=2)
@@ -613,7 +711,7 @@ def _show_points(ctx, ids):
     _redraw_all(ctx)
 
 
-@command("insertknot", aliases=("insertcontrolpoint",))
+@command("insertknot", aliases=("insertcontrolpoint",), label="Insert knot")
 def cmd_insertknot(ctx):
     """Add a control point to a curve without moving the curve.
 
@@ -672,7 +770,7 @@ def cmd_insertknot(ctx):
              else "Nothing added.")
 
 
-@command("removeknot")
+@command("removeknot", label="Remove knot")
 def cmd_removeknot(ctx):
     """Take a knot out of a curve and say how far the curve moved.
 
@@ -718,7 +816,8 @@ def cmd_removeknot(ctx):
     ctx.echo(f"Removed {removed} knot(s)." if removed else "Nothing removed.")
 
 
-@command("removecontrolpoint", repeatable=False)
+@command("removecontrolpoint", label="Remove control point",
+         repeatable=False)
 def cmd_removecontrolpoint(ctx):
     """Delete the control points you are holding, as Delete does.
 
@@ -768,7 +867,7 @@ def cmd_flip(ctx):
     ctx.echo(f"Flipped {done} object(s)." if done else "Nothing flipped.")
 
 
-@command("dir")
+@command("dir", label="Show direction")
 def cmd_dir(ctx):
     """Show which way curves run and which way surfaces face.
 
@@ -802,6 +901,7 @@ def cmd_dir(ctx):
 
 @command("hide")
 def cmd_hide(ctx):
+    """Hide the selected objects until you show them again."""
     from ..core import clipping
     objs = yield SelectReq("Select objects to hide")
     in_sight = clipping.in_sight(ctx.scene)
@@ -813,8 +913,13 @@ def cmd_hide(ctx):
         ctx.echo(note)
 
 
-@command("show", aliases=("unhide",))
+@command("show", aliases=("unhide",), label="Show all")
 def cmd_show(ctx):
+    """Show every hidden object. What was selected stays selected: hiding
+    something to get at what was behind it, picking that, then showing the
+    rest again is how you find one curve in a big model, and the pick is
+    the point of it."""
+    ctx.keep_selection()
     n = ctx.scene.update_many([o.id for o in ctx.scene.all() if not o.visible],
                               visible=True)
     ctx.echo(f"Showed {n} object(s).")
@@ -841,7 +946,7 @@ def pick_from_hidden(ctx, ids, prompt: str):
     return picked
 
 
-@command("showselected", aliases=("unhideselected",))
+@command("showselected", aliases=("unhideselected",), label="Show selected")
 def cmd_showselected(ctx):
     """Show the hidden objects you pick and leave the rest hidden."""
     # Objects on an off layer would still be out of sight after showing.
@@ -873,10 +978,11 @@ def _set_hidden_in(ctx, detail, ids):
     ctx.scene.notify("layouts")
 
 
-@command("hideindetail")
+@command("hideindetail", label="Hide in detail")
 def cmd_hideindetail(ctx):
-    """Hide the objects you pick in the detail you are inside, and nowhere
-    else: the model and every other detail still show them."""
+    """Hide the objects you pick in the detail you are in, and nowhere else.
+
+    The model and every other detail still show them."""
     detail = _detail_here(ctx)
     if detail is None:
         return
@@ -888,9 +994,11 @@ def cmd_hideindetail(ctx):
              "brings them back.")
 
 
-@command("showindetail")
+@command("showindetail", label="Show in detail")
 def cmd_showindetail(ctx):
-    """Show everything the detail you are inside has hidden."""
+    """Show everything the detail you are inside has hidden. What was
+    selected stays selected, as `show` leaves it."""
+    ctx.keep_selection()
     detail = _detail_here(ctx)
     if detail is None:
         return
@@ -901,10 +1009,12 @@ def cmd_showindetail(ctx):
     yield from ()
 
 
-@command("showselectedindetail")
+@command("showselectedindetail", label="Show selected in detail")
 def cmd_showselectedindetail(ctx):
-    """Show the objects you pick of those the detail you are inside has
-    hidden, and leave the rest hidden there."""
+    """Bring back the picked objects that the detail you are in hides.
+
+    Of those the detail you are inside has hidden, only the ones you pick
+    come back; the rest stay hidden there."""
     detail = _detail_here(ctx)
     if detail is None:
         return
@@ -928,15 +1038,17 @@ def cmd_showselectedindetail(ctx):
              f"{len(offered) - len(back)} still hidden here.")
 
 
-@command("selall", aliases=("sa",), mutates=False)
+@command("selall", aliases=("sa",), label="Select all", mutates=False)
 def cmd_selall(ctx):
+    """Select every object that is visible and not locked."""
     ctx.selection.select_all()
     ctx.echo(f"Selected {len(ctx.selection.ids)} object(s).")
     yield from ()
 
 
-@command("selnone", aliases=("sn",), mutates=False)
+@command("selnone", aliases=("sn",), label="Select none", mutates=False)
 def cmd_selnone(ctx):
+    """Deselect everything."""
     ctx.selection.clear()
     ctx.echo("Selection cleared.")
     yield from ()
@@ -949,6 +1061,7 @@ def cmd_selnone(ctx):
 # of the one before it.
 @command("undo", mutates=False, repeatable=False)
 def cmd_undo(ctx):
+    """Take back the last change."""
     label = ctx.history.undo()
     ctx.echo(f"Undid {label}." if label else "Nothing to undo.")
     yield from ()
@@ -956,6 +1069,7 @@ def cmd_undo(ctx):
 
 @command("redo", mutates=False, repeatable=False)
 def cmd_redo(ctx):
+    """Put back the last change you undid."""
     label = ctx.history.redo()
     ctx.echo(f"Redid {label}." if label else "Nothing to redo.")
     yield from ()
@@ -963,6 +1077,7 @@ def cmd_redo(ctx):
 
 @command("rename")
 def cmd_rename(ctx):
+    """Give an object a new name."""
     objs = yield SelectReq("Select object to rename", max_count=1)
     name = yield TextReq("New name", default=objs[0].name)
     ctx.scene.update(objs[0].id, name=name)
@@ -971,6 +1086,7 @@ def cmd_rename(ctx):
 
 @command("layer")
 def cmd_layer(ctx):
+    """Add, rename, show or hide a layer, make it current or set its style."""
     action = yield OptionReq(
         "Layer action", options=["New", "Current", "Show", "Hide", "Rename",
                                  "Weight", "Linetype", "Hatch"],
@@ -1068,19 +1184,15 @@ def cmd_layer(ctx):
     ctx.scene.notify()
 
 
-_MATERIAL_PRESETS = {
-    "Matte":   {"metallic": 0.0, "roughness": 0.9, "opacity": 1.0},
-    "Plastic": {"metallic": 0.0, "roughness": 0.35, "opacity": 1.0},
-    "Metal":   {"metallic": 1.0, "roughness": 0.25, "opacity": 1.0},
-    "Glass":   {"metallic": 0.0, "roughness": 0.05, "opacity": 0.35},
-}
-
-
 @command("material", aliases=("mat",))
 def cmd_material(ctx):
-    """Assign a look (metallic/roughness/opacity) for rendered display
-    and GLB/USD export."""
+    """Give objects a look: a preset such as Gold or Diamond, or your own.
+
+    Rendered and raytraced display show it, and GLB/USD export carries it.
+    A custom look sets metallic, roughness and opacity."""
     objs = yield SelectReq("Select objects for the material")
+    # Each preset is stored whole, its name included, so raytraced mode
+    # finds its transmission and ior and a panel can say which it was.
     preset = yield OptionReq(
         "Material", options=[*_MATERIAL_PRESETS, "Custom", "Remove"],
         default="Matte")
@@ -1099,11 +1211,12 @@ def cmd_material(ctx):
     else:
         mat = dict(_MATERIAL_PRESETS[preset])
     ctx.scene.update_many([o.id for o in objs], material=mat)
-    ctx.echo(f"{preset if preset != 'Custom' else 'Custom'} material on "
-             f"{len(objs)} object(s) — see it with 'rendered'.")
+    ctx.echo(f"{preset} material on {len(objs)} object(s). See it with "
+             "'rendered' or 'raytraced'.")
 
 
-@command("recordhistory", aliases=("history",), mutates=False)
+@command("recordhistory", aliases=("history",), label="Record history",
+         mutates=False)
 def cmd_recordhistory(ctx):
     """Toggle record history: loft/extrude/revolve outputs rebuild when
     their input curves are edited."""
@@ -1131,7 +1244,7 @@ def cmd_plugins(ctx):
     yield from ()
 
 
-@command("boundingbox", aliases=("bb",))
+@command("boundingbox", aliases=("bb",), label="Bounding box")
 def cmd_boundingbox(ctx):
     """Create the world-aligned bounding box of the selection."""
     objs = yield SelectReq("Select objects for the bounding box")
@@ -1176,28 +1289,84 @@ def cmd_smooth(ctx):
     ctx.echo(f"Smoothed {n} curve(s).")
 
 
+def _parse_chamfer_distances(text: str, units: str):
+    """Parse 'd' or 'd1,d2' chamfer distance text in document units."""
+    from ..utils.units import parse_length
+    if "," in text:
+        s1, _, s2 = text.partition(",")
+        d1 = parse_length(s1, units)
+        d2 = parse_length(s2, units)
+        if d1 is None or d2 is None:
+            return None, None
+        return d1, d2
+    d1 = parse_length(text, units)
+    return d1, None
+
+
 @command("chamfer")
 def cmd_chamfer(ctx):
-    """Bevel the corner between two curves with straight cut-offs."""
-    a = yield SelectReq("Select first curve to chamfer", kinds=("curve",),
-                        max_count=1)
-    b = yield SelectReq("Select second curve", kinds=("curve",),
-                        max_count=1, allow_preselected=False)
+    """Bevel the corner between two curves (or within a polyline) with straight cut-offs."""
     from .base import TextReq
-    from ..utils.units import parse_length
-    t = yield TextReq("Chamfer distance (or d1,d2)", default="1")
-    if "," in t:
-        s1, _, s2 = t.partition(",")
-        d1 = parse_length(s1, ctx.scene.units)
-        d2 = parse_length(s2, ctx.scene.units)
-    else:
-        d1 = parse_length(t, ctx.scene.units)
-        d2 = None
+    from .solids_edit import cmd_chamferedge
+
+    held = ctx.selection.objects()
+    edge_objects = [ctx.scene.get(oid)
+                    for oid, kind, _ in ctx.selection.subobjects
+                    if kind == "edge"]
+    if (any(o is not None and o.kind in ("solid", "surface")
+            for o in edge_objects)
+            or (held and all(o.kind in ("solid", "surface") for o in held))):
+        yield from cmd_chamferedge(ctx)
+        return
+
+    trim_choices = {"Trim": ["Yes", "No"]}
+    a = yield SelectReq("Select first curve to chamfer",
+                        kinds=("curve", "solid", "surface"),
+                        max_count=1, choices=trim_choices,
+                        want_point=True, allow_preselected=False)
+    if a[0].kind != "curve":
+        yield from cmd_chamferedge(ctx, objs=a)
+        return
+    near_a = ctx.pick_points.get(a[0].id)
+    b = yield SelectReq("Select second curve", kinds=("curve",),
+                        max_count=1, allow_preselected=False,
+                        choices=trim_choices, want_point=True)
+    near_b = ctx.pick_points.get(b[0].id)
+    same_curve = (b[0].id == a[0].id)
+    if same_curve:
+        try:
+            g._same_curve_corner_edges(a[0].shape, near_a, near_b, "chamfered")
+        except g.GeometryError as exc:
+            ctx.echo(f"{exc}")
+            return
+
+    t = yield TextReq("Chamfer distance (or d1,d2)", default="1",
+                      remember=True)
+    d1, d2 = _parse_chamfer_distances(t, ctx.scene.units)
     if d1 is None:
         ctx.echo("Could not parse distance.")
         return
-    ea, bevel, eb = g.chamfer_curves(a[0].shape, b[0].shape, d1, d2)
-    joined = g.join_curves([ea, bevel, eb])
-    ctx.scene.remove(b[0].id)
-    new = ctx.scene.replace_shape(a[0].id, joined)
-    ctx.echo(f"Chamfered into {new.name}.")
+
+    trim = ctx.opt("Trim", "Yes") == "Yes"
+    try:
+        if same_curve:
+            joined, bevel = g.chamfer_polyline_corner(
+                a[0].shape, d1, d2, near_a=near_a, near_b=near_b)
+        else:
+            ea, bevel, eb = g.chamfer_curves(
+                a[0].shape, b[0].shape, d1, d2, near_a=near_a, near_b=near_b)
+            pieces = [p for p in (ea, bevel, eb) if p is not None]
+            joined = g.join_curves(pieces) if trim else None
+    except g.GeometryError as exc:
+        ctx.echo(f"{exc}")
+        return
+    if trim:
+        if not same_curve:
+            ctx.scene.remove(b[0].id)
+        new = ctx.scene.replace_shape(a[0].id, joined)
+        ctx.select_result([new])
+        ctx.echo(f"Chamfered into {new.name}.")
+    else:
+        added = ctx.scene.add(bevel, layer_id=a[0].layer_id)
+        ctx.select_result([added])
+        ctx.echo("Chamfer bevel added.")

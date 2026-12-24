@@ -204,6 +204,14 @@ def _id_of(item) -> str:
     return item.data(_NAME_COL, Qt.ItemDataRole.UserRole)
 
 
+def _objects_to(verb: str, n: int, layer_name: str) -> str:
+    """"Move 3 objects to Walls" — or, with nothing it could act on, the bare
+    "Move to layer" so the entry can still be found, greyed."""
+    if not n:
+        return f"{verb} to layer"
+    return f"{verb} {n} object{'s' if n != 1 else ''} to {layer_name}"
+
+
 class _Drop(NamedTuple):
     """Where a layer let go of over the tree would land.
 
@@ -864,15 +872,19 @@ class LayersPanel(QWidget):
             # when there is nothing it could do; and named for what it
             # will do, the way "Move out of Walls" is.
             moving = self._movable_to(layer_id)
-            if moving:
-                n = len(moving)
-                text = (f"Move {n} object{'s' if n != 1 else ''} "
-                        f"to {layers.get(layer_id).name}")
-            else:
-                text = "Move to layer"
+            target = layers.get(layer_id).name
             act = menu.addAction(
-                text, lambda: self._move_selection_to(layer_id))
+                _objects_to("Move", len(moving), target),
+                lambda: self._move_selection_to(layer_id))
             act.setEnabled(bool(moving))
+            # The same destination, but the originals stay: so unlike Move
+            # it counts the objects already on this layer too (a copy onto
+            # their own layer is a duplicate in place).
+            copying = self._copyable()
+            act = menu.addAction(
+                _objects_to("Copy", len(copying), target),
+                lambda: self._copy_selection_to(layer_id))
+            act.setEnabled(bool(copying))
             menu.addSeparator()
         self._add_hatch_menu(menu, ids)
         menu.addSeparator()
@@ -910,6 +922,21 @@ class LayersPanel(QWidget):
         self.history.checkpoint("move to layer")
         self.scene.update_many(ids, layer_id=layer_id)
         self.scene.notify("layers")
+
+    def _copyable(self) -> list[str]:
+        """The selected objects, every one of them: a copy leaves the
+        original where it is, so being on the layer already is no bar."""
+        return list(self.selection.ids) if self.selection is not None else []
+
+    def _copy_selection_to(self, layer_id):
+        """Put copies of what the drawing has selected onto this layer: one
+        undo step, one notification, and the selection left on the
+        originals."""
+        ids = self._copyable()
+        if not ids:
+            return
+        self.history.checkpoint("copy to layer")
+        self.scene.copy_to_layer(ids, layer_id)
 
     def _add_hatch_menu(self, menu, ids):
         """The fill a hatch drawn on these layers starts out with.

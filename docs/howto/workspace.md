@@ -45,10 +45,15 @@ viewport.
 
 ## Viewport display settings
 
-Open a viewport's title dropdown, such as **Perspective · Shaded**, for its
-view and display options. **Display settings…** opens the surface-edge and
-isocurve controls for that viewport. The settings no longer occupy a
-permanent dock beside Properties and Layers.
+The **View** card at the foot of Properties holds the settings of the
+viewport you last clicked: its display mode and the view it looks from (and
+for Isometric, which corner it looks from), and under **More** the analysis
+modes, isocurves and surface edges, where the camera stands and what it
+looks at, drawing plane, grid, the lens and sensor (Perspective only), frame
+guide and red/cyan stereo. Its header folds it to one line, and the line above it drags
+to make it taller or shorter. Each viewport's title, such as
+**Perspective · Shaded · 22.5 mm**, says what it is set to and opens a
+menu of views and display modes.
 
 See [Script & automate](scripting.md) for Python and
 [Drive it with AI](ai-mcp.md) for assistant and MCP setup.

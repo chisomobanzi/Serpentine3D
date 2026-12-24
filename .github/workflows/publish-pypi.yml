@@ -1,0 +1,92 @@
+name: Publish to PyPI
+
+# Puts each published release on PyPI, so `pipx install serpentine3d` and
+# `uvx --from serpentine3d serp3d-mcp` work. Uploads use PyPI's trusted
+# publishing: no token is stored here. PyPI trusts this file, in this repo,
+# running in the `pypi` environment, which is set up once on pypi.org.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v0.15.1"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: The tag names the version being built
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          test "$TAG" = "v$version" || { echo "tag $TAG but pyproject says $version"; exit 1; }
+      # PyPI shows README.md as the project page but has none of the files
+      # it links to, so point its images and links at this tag on GitHub.
+      - name: Make the README's links absolute
+        run: |
+          python - << 'PY'
+          import os, re
+          tag = os.environ["TAG"]
+          repo = "https://github.com/chisomobanzi/Serpentine3D"
+          raw = f"https://raw.githubusercontent.com/chisomobanzi/Serpentine3D/{tag}/"
+          s = open("README.md", encoding="utf-8").read()
+          s = re.sub(r'src="(?!https?:)([^"]+)"', rf'src="{raw}\1"', s)
+          s = re.sub(r'href="(?!https?:|#)([^"]+)"', rf'href="{repo}/blob/{tag}/\1"', s)
+          s = re.sub(r'\]\((?!https?:|#)([^)]+)\)', rf']({repo}/blob/{tag}/\1)', s)
+          open("README.md", "w", encoding="utf-8").write(s)
+          PY
+      - name: Build
+        run: uv build
+      - name: Check the metadata PyPI will show
+        run: uvx twine check --strict dist/*
+      # Installs the wheel the way a pipx user gets it, from PyPI's newest
+      # matching dependencies rather than uv.lock, and runs CI's batch smoke.
+      - name: Smoke-test the wheel
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgl1 libegl1 \
+            libfontconfig1
+          uv venv "$RUNNER_TEMP/try" --python 3.12
+          uv pip install --python "$RUNNER_TEMP/try" dist/*.whl
+          cd "$RUNNER_TEMP"
+          cat > smoke.py << 'PY'
+          doc.add(geo.make_box((0, 0, 0), 10, 10, 10), name="Box")
+          doc.run("filletedge", ["Box", "", "1"])
+          doc.export("out.step")
+          print("volume:", round(doc.volume("Box"), 1))
+          PY
+          "$RUNNER_TEMP/try/bin/serp3d-batch" smoke.py
+          test -s out.step
+          "$RUNNER_TEMP/try/bin/serp3d" --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/serpentine3d/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

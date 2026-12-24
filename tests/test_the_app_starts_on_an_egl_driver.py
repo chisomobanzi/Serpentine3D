@@ -43,9 +43,13 @@ from serpentine3d.utils.glsetup import set_default_gl_format  # noqa: E402
 
 
 @pytest.fixture
-def restore_default_format():
-    """The default format is process-wide; put it back afterwards."""
+def restore_default_format(monkeypatch):
+    """The default format is process-wide; put it back afterwards, and
+    what the viewports were told with it, or every later test's viewport
+    would draw antialiased."""
     before = QSurfaceFormat.defaultFormat()
+    monkeypatch.setattr(glsetup, "_viewport_samples",
+                        glsetup._viewport_samples)
     yield
     QSurfaceFormat.setDefaultFormat(before)
 
@@ -75,7 +79,6 @@ def test_it_still_asks_for_what_the_shaders_need(restore_default_format):
     got = QSurfaceFormat.defaultFormat()
     assert (got.majorVersion(), got.minorVersion()) == (3, 3)
     assert got.profile() == QSurfaceFormat.OpenGLContextProfile.CoreProfile
-    assert got.samples() == 4
     assert got.depthBufferSize() >= 24
 
 

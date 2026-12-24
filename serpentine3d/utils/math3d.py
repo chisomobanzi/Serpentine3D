@@ -92,6 +92,55 @@ def ortho(left: float, right: float, bottom: float, top: float,
     return m
 
 
+# -- world transforms --------------------------------------------------------
+# 4x4 matrices taking a point p to M @ (p, 1), the same transforms as the
+# geometry module's translate, rotate, scale, scale_along_axis and mirror, so
+# a change can say how a shape moved (Scene.replace_shape's ``moved``).
+
+def _about(linear, point) -> np.ndarray:
+    """``linear`` applied about ``point``, which it leaves where it is."""
+    m = np.eye(4)
+    m[:3, :3] = linear
+    p = np.asarray(point, float)
+    m[:3, 3] = p - linear @ p
+    return m
+
+
+def translation(offset) -> np.ndarray:
+    m = np.eye(4)
+    m[:3, 3] = np.asarray(offset, float)
+    return m
+
+
+def rotation(point, axis, degrees: float) -> np.ndarray:
+    """About the line through ``point`` along ``axis``, right-handed."""
+    k = normalize(np.asarray(axis, float))
+    a = math.radians(float(degrees))
+    cross = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]],
+                      [-k[1], k[0], 0.0]])
+    linear = (np.eye(3) + math.sin(a) * cross
+              + (1.0 - math.cos(a)) * (cross @ cross))
+    return _about(linear, point)
+
+
+def scaling(center, factor) -> np.ndarray:
+    """About ``center``: by one factor, or by (sx, sy, sz) along the axes."""
+    f = np.broadcast_to(np.asarray(factor, float), (3,))
+    return _about(np.diag(f), center)
+
+
+def axis_scaling(center, axis, factor: float) -> np.ndarray:
+    """About ``center``, by ``factor`` along ``axis`` only."""
+    a = normalize(np.asarray(axis, float))
+    return _about(np.eye(3) + (float(factor) - 1.0) * np.outer(a, a), center)
+
+
+def reflection(point, normal) -> np.ndarray:
+    """In the plane through ``point`` square to ``normal``."""
+    n = normalize(np.asarray(normal, float))
+    return _about(np.eye(3) - 2.0 * np.outer(n, n), point)
+
+
 def look_at(eye: np.ndarray, target: np.ndarray, up: np.ndarray) -> np.ndarray:
     f = normalize(target - eye)
     s = normalize(np.cross(f, up))

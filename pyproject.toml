@@ -1,11 +1,27 @@
 [project]
 name = "serpentine3d"
-version = "0.13.1"
-description = "Open-source NURBS surface modeller for Linux with MCP integration"
+version = "0.17.1"
+description = "Open-source NURBS modeller and drafting tool for Linux, Windows and macOS, with an AI assistant and an MCP server"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Chisomo Banzi" }]
+keywords = ["cad", "nurbs", "3d-modelling", "surface-modelling", "drafting", "opencascade", "3dm", "mcp"]
+classifiers = [
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering",
+]
 requires-python = ">=3.10"
 dependencies = [
     # OCP 8 removed compatibility names used throughout the modelling kernel.
@@ -17,12 +33,18 @@ dependencies = [
     "PyOpenGL>=3.1",
     "mcp>=2",               # the server is written against mcp.server.mcpserver
     "httpx>=0.27,<1",       # the AI client speaks it directly; mcp 2 moved to httpx2
-    "rhino3dm>=8.0",
+    # The .3dm reader and writer are written against rhino3dm 9's API
+    # (#261), which renamed much of 8's: 8 opens no Rhino file with them,
+    # and a 10 may rename it again (#256).
+    "rhino3dm>=9.2,<10",
     "ezdxf>=1.1",
     "svgelements>=1.9",
     # SketchUp files (#42): read from the reverse-engineered format, no SDK.
-    # Held to 1.3 because the importer reads a table from its parse results.
-    "openskp>=1.3,<1.4",
+    # The importer reads a private table from its parse results
+    # (layer_id_to_name), which any minor release may change, and an
+    # install from PyPI takes this range rather than uv.lock: held to 1.8
+    # until tags can be named without it.
+    "openskp>=1.8,<1.9",
 ]
 
 [project.optional-dependencies]
@@ -32,7 +54,12 @@ dev = ["pytest>=8.0", "pytest-xdist>=3.5"]
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.5"]
 
 [project.urls]
-Homepage = "https://github.com/chisomobanzi/Serpentine3D"
+Homepage = "https://serpentine3d.com/"
+Documentation = "https://serpentine3d.com/docs/"
+Source = "https://github.com/chisomobanzi/Serpentine3D"
+Changelog = "https://github.com/chisomobanzi/Serpentine3D/blob/main/CHANGELOG.md"
+Issues = "https://github.com/chisomobanzi/Serpentine3D/issues"
+Funding = "https://ko-fi.com/chisomobanzi"
 
 [project.scripts]
 serp3d = "serpentine3d.launcher:main"

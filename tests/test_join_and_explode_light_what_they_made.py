@@ -22,15 +22,40 @@ def window(tmp_path, monkeypatch):
 
 
 def _lit(window, obj_id):
-    return [vp._flash_amount(obj_id) for vp in window.all_viewports()]
+    """How lit each pane shows `obj_id`, read as its flash began. The flash
+    is gone 0.19 s later, and a slow machine (Windows CI) can take that
+    long to get from the command to the check: what is claimed is that it
+    lights up, not how quickly the test gets there."""
+    from unittest import mock
+    amounts = []
+    for vp in window.all_viewports():
+        start = vp._flashes.get(obj_id)
+        if start is None:
+            amounts.append(0.0)
+            continue
+        with mock.patch.object(viewport_module.time, "monotonic",
+                               return_value=start):
+            amounts.append(vp._flash_amount(obj_id))
+    return amounts
+
+
+def _run(window, command):
+    """Run `command` and let its events through with the clock held still:
+    a slow machine's pauses would otherwise run the flash out, and its
+    timer drop it, before the check gets to look."""
+    from unittest import mock
+    still = viewport_module.time.monotonic()
+    with mock.patch.object(viewport_module.time, "monotonic",
+                           return_value=still):
+        window.processor.run(command)
+        QApplication.processEvents()
 
 
 def test_joined_curves_light_up(window):
     a = window.scene.add(g.make_line((0, 0, 0), (5, 0, 0)))
     b = window.scene.add(g.make_line((5, 0, 0), (5, 5, 0)))
     window.selection.set([a.id, b.id])
-    window.processor.run("join")
-    QApplication.processEvents()
+    _run(window, "join")
     joined, = window.scene.all()
     assert window.selection.ids == [joined.id]
     assert all(amount > 0.5 for amount in _lit(window, joined.id))
@@ -39,8 +64,7 @@ def test_joined_curves_light_up(window):
 def test_exploded_pieces_light_up(window):
     poly = window.scene.add(g.make_polyline([(0, 0, 0), (5, 0, 0), (5, 5, 0)]))
     window.selection.set([poly.id])
-    window.processor.run("explode")
-    QApplication.processEvents()
+    _run(window, "explode")
     pieces = window.scene.all()
     assert len(pieces) == 2
     assert sorted(window.selection.ids) == sorted(p.id for p in pieces)
@@ -52,8 +76,7 @@ def test_joined_surfaces_light_up(window):
     faces = [window.scene.add(face)
              for face in g.explode(g.make_box((0, 0, 0), 5, 5, 5))]
     window.selection.set([face.id for face in faces])
-    window.processor.run("join")
-    QApplication.processEvents()
+    _run(window, "join")
     joined, = window.scene.all()
     assert window.selection.ids == [joined.id]
     assert all(amount > 0.5 for amount in _lit(window, joined.id))

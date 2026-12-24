@@ -10,7 +10,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
-SITE = "chisomobanzi.github.io/Serpentine3D"
+SITE = "serpentine3d.com"
 
 _GROUND = QColor(24, 25, 28)
 _NAME = QColor(226, 228, 232)

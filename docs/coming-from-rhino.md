@@ -17,9 +17,12 @@ page maps your habits over and is honest about the gaps.
   expect, and you can import your own (below).
 - **Command options.** The words in a prompt's parentheses are choices, as
   in Rhino: `arc` offers *Center* and *StartEnd*, `circle` offers *2Point*,
-  *3Point* and *Diameter*, `rectangle` *Center* and *3Point*, `line`
-  *BothSides*, `box` *Center*, `sphere` *2Point*. Type the word (a prefix
-  is enough) or click its chip beside the command line.
+  *3Point* and *Diameter*, `rectangle` *Center*, *3Point* and *Rounded*, `polygon`
+  *NumSides*, *Mode*, *Edge* and *Star*, `line` *BothSides*, `box`
+  *Center*, `sphere` *2Point*, `pyramid` *NumSides*, *Mode* and *Edge*, `offset` *BothSides* and *Cap*, and the
+  transforms (`rotate`, `rotate3d`, `scale`, `scale1d`, `scale2d`,
+  `scalenu`, `mirror`, `orient`, `orient3pt`) *Copy*. Type the word (a
+  prefix is enough) or click its chip beside the command line.
 - **Object snaps** — end, mid, cen, quad, int, perp, near — on a persistent
   osnap bar, plus a construction plane (`cplane`).
 - **++tab++ direction lock.** Aim, press ++tab++ to freeze that direction,
@@ -28,6 +31,14 @@ page maps your habits over and is honest about the gaps.
 - **++ctrl++-click elevator.** Click a point on the construction plane with
   ++ctrl++ held to stand a vertical up from it, then set the height with the
   mouse or by typing it — the way you place a point off the CPlane in Rhino.
+- **SmartTrack, as smart guides.** Rest on an osnap to track it, or tap
+  ++ctrl++; double-tap ++ctrl++ clears them. Guides run along the CPlane
+  axes through tracked points and the last point, and their crossings
+  snap. Hold ++alt++ to pick free of snaps and guides. The **Guides**
+  button sits beside Gumball on the osnap bar, as SmartTrack does in
+  Rhino's status bar. Typed: `smarttrack`.
+  A held direction (++tab++, Ortho, the ++ctrl++-click elevator) stops
+  level with a tracked point, so the elevator can match a corner's height.
 - **Maximised viewports.** ++ctrl+m++, or a double-click on a viewport's
   title, gives the pane you're in the whole window and puts your layout back
   on the second press. `max` does it from the command line.
@@ -37,6 +48,13 @@ page maps your habits over and is honest about the gaps.
   Object, World or View. Object follows a line, a planar curve or surface,
   text, a hatch or a picture; solids and selections of several objects use
   the CPlane. View follows the current viewport's view plane.
+- **Sub-D**, Rhino's way: `SubDBox`, `SubDSphere` and the other
+  primitives, `ToSubD` from a mesh or a polygon solid, ++ctrl+shift++-click
+  a face, edge or vertex for the gumball (++ctrl++-drag extrudes), ++tab++
+  for smooth or box display, `Crease`, `InsertEdge`, `Bridge`, `Reflect`,
+  `OffsetSubD` and `ToNURBS`. A Sub-D in a `.3dm` comes in as one and goes
+  back out as one. See
+  [Model with Sub-D](howto/subd.md).
 - **Layers**, display modes (`wireframe` / `shaded` / `ghosted` / `rendered`
   / `technical`), and **linetypes** per layer or object.
 - **Surface isocurves and edges are yours to switch off**, as they are in
@@ -74,11 +92,12 @@ Most Rhino command names and aliases resolve directly. A few worth knowing:
 | Rhino | Serpentine3D |
 |---|---|
 | `Line` `Polyline` `Curve` `InterpCrv` | `line` `polyline` `curve` `interpcrv` |
-| `Circle` `Arc` `Rectangle` | `circle` `arc` `rectangle` |
+| `Circle` `Arc` `Rectangle` `Polygon` | `circle` `arc` `rectangle` `polygon` |
 | `InsertKnot` `RemoveKnot` `InsertControlPoint` | `insertknot` `removeknot` `insertcontrolpoint` |
 | `Dir` `Flip` | `dir` `flip` |
 | `ExtrudeCrv` `Revolve` `Loft` `Sweep1/2` | `extrude` `revolve` `loft` `sweep1` `sweep2` |
-| `FilletEdge` `ChamferEdge` `Shell` | `filletedge` `chamferedge` `shell` |
+| `FilletEdge` `ChamferEdge` `Chamfer` `Shell` | `filletedge` `chamferedge` `chamfer` `shell` |
+| `FilletCorners` `ChamferCorners` | `filletcorners` `chamfercorners` |
 | `BooleanUnion / Difference / Intersection` `CurveBoolean` | `booleanunion` `booleandifference` `booleanintersection` `curveboolean` |
 | `Move` `Copy` `Rotate` `Scale` `Mirror` `Array` | `move` `copy` `rotate` `scale` `mirror` `array` |
 | `Trim` `Split` `Join` `Explode` `Offset` | `trim` `split` `join` `offset` |
@@ -108,7 +127,6 @@ Notably absent today:
 
 - **Grasshopper** / visual programming (and full history-based parametrics —
   `recordhistory` covers loft/extrude/revolve only).
-- **SubD** modelling.
 - A production **render engine** (`rendered` is a lit preview, not a raytracer)
   and Rhino's materials/lighting depth.
 - The long tail of specialist commands, and the third-party plugin ecosystem.

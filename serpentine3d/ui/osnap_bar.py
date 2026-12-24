@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
 from ..core.snaps import SNAP_TYPES
+from .ctrl_tap import key_names
 
 _LABELS = {
     "end": "End", "point": "Point", "mid": "Mid", "center": "Cen", "quad": "Quad",
@@ -61,6 +62,21 @@ class OsnapBar(QWidget):
         self._ortho.setChecked(viewport.ortho)
         self._ortho.toggled.connect(self._ortho_toggled)
         layout.addWidget(self._ortho)
+        # beside Gumball, where Rhino keeps SmartTrack
+        ctrl, alt = key_names()
+        self._guides = self._button(
+            "Guides",
+            f"Smart guides: rest on a snap, or tap {ctrl}, to line up with it"
+            f" (hold {alt} for a pick free of them)")
+        self._guides.setChecked(viewport.snaps.guides.enabled)
+        self._guides.toggled.connect(self._guides_toggled)
+        layout.addWidget(self._guides)
+        self._gumball = self._button(
+            "Gumball",
+            "Show the Gumball move/rotate/scale handles on what is picked")
+        self._gumball.setChecked(viewport.gumball.enabled)
+        self._gumball.toggled.connect(self._gumball_toggled)
+        layout.addWidget(self._gumball)
         layout.addStretch(1)
         # A type left set while snaps are off keeps its setting for when
         # they come back on, but must not look on: lit up as usual, the bar
@@ -112,6 +128,21 @@ class OsnapBar(QWidget):
         if self.config:
             self.config.set("ortho", on)
 
+    def _guides_toggled(self, on: bool):
+        sg = self.viewport.snaps.guides
+        sg.enabled = on
+        if not on:
+            sg.clear()
+        if self.config:
+            self.config.set("smart_guides", "enabled", on)
+        # every pane drops the guide and the crosses it was showing
+        self.viewport.guidesChanged.emit()
+
+    def _gumball_toggled(self, on: bool):
+        # The gumball saves its own switch (beside its alignment) and
+        # repaints every pane, so there is nothing more to do here.
+        self.viewport.gumball.set_enabled(on)
+
     def refresh(self):
         """Sync button states from viewport (after commands toggle them)."""
         self._master.setChecked(self.viewport.snaps.enabled)
@@ -120,3 +151,5 @@ class OsnapBar(QWidget):
             btn.setChecked(self.viewport.snaps.types.get(t, False))
         self._grid.setChecked(self.viewport.grid_snap)
         self._ortho.setChecked(self.viewport.ortho)
+        self._guides.setChecked(self.viewport.snaps.guides.enabled)
+        self._gumball.setChecked(self.viewport.gumball.enabled)

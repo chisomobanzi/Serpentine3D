@@ -12,8 +12,24 @@ name: Tests (Windows)
 #
 # workflow_dispatch only, so it costs nothing until someone asks for it:
 #   gh workflow run tests-windows.yml
+#
+# With cycles=true the app first installs the Cycles renderer it pins, as
+# Raytraced's download does, so the tests that drive the real renderer run
+# rather than skip, and a still is rendered to look at. serpcycles_run takes
+# that download from a serpcycles release run instead of its published
+# release, to try a draft before it goes out:
+#   gh workflow run tests-windows.yml -f serpcycles_run=<run id>
 on:
   workflow_dispatch:
+    inputs:
+      cycles:
+        description: "Install the pinned Cycles renderer first"
+        type: boolean
+        default: false
+      serpcycles_run:
+        description: "Or take it from this serpcycles release run"
+        type: string
+        default: ""
 
 jobs:
   tests:
@@ -26,6 +42,71 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Install
         run: uv sync --extra dev --locked --python 3.12
+      - name: Cycles renderer from a serpcycles run
+        if: inputs.serpcycles_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-windows
+          path: ${{ runner.temp }}/serpcycles
+          repository: chisomobanzi/serpcycles
+          run-id: ${{ inputs.serpcycles_run }}
+          github-token: ${{ github.token }}
+      - name: Install the Cycles renderer as Raytraced does
+        if: inputs.cycles || inputs.serpcycles_run != ''
+        shell: bash
+        env:
+          FROM: ${{ inputs.serpcycles_run != '' && format('{0}/serpcycles', runner.temp) || '' }}
+        run: |
+          uv run python - <<'EOF'
+          import functools, http.server, os, threading
+          from serpentine3d.raytrace import download
+          build, why = download.build_for_here()
+          assert build is not None, why
+          url = None
+          if os.environ["FROM"]:
+              # the run's archive, served the way GitHub serves a release
+              serve = functools.partial(http.server.SimpleHTTPRequestHandler,
+                                        directory=os.environ["FROM"])
+              server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), serve)
+              threading.Thread(target=server.serve_forever, daemon=True).start()
+              url = f"http://127.0.0.1:{server.server_port}/{build.archive}"
+          print(download.install(url=url))
+          EOF
+      - name: Render a still with it
+        if: inputs.cycles || inputs.serpcycles_run != ''
+        shell: bash
+        run: |
+          uv run python - <<'EOF'
+          import time
+          from serpentine3d.core.geometry import make_box, make_sphere
+          from serpentine3d.core.materials import PRESETS
+          from serpentine3d.scripting import Document
+          doc = Document()
+          for name, shape, preset in (
+                  ("gold", make_sphere((0, 0, 1), 1), "Gold"),
+                  ("glass", make_sphere((-2.5, 0, 1), 1), "Glass"),
+                  ("block", make_box((1.5, -1, 0), 2, 2, 1.2), "Ceramic")):
+              obj = doc.add(shape, name=name)
+              doc.scene.update_many([obj.id], material=dict(PRESETS[preset]))
+          start = time.perf_counter()
+          print(doc.render("still.png", 640, 360, samples=64))
+          print(f"{time.perf_counter() - start:.1f} s")
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: inputs.cycles || inputs.serpcycles_run != ''
+        with:
+          name: raytraced-still
+          path: still.png
+      - name: The tests that drive the real renderer
+        if: inputs.cycles || inputs.serpcycles_run != ''
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        # A skip here means the renderer did not load, so it fails the step.
+        run: |
+          uv run pytest tests/test_raytrace_cycles.py -v -rs \
+            -k "test_cycles_renders or test_cycles_follows" | tee real.log
+          ! grep -q SKIPPED real.log
       - name: Unit tests
         env:
           QT_QPA_PLATFORM: offscreen

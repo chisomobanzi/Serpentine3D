@@ -36,8 +36,8 @@ from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
                                 BRepBuilderAPI_MakeWire, BRepBuilderAPI_NurbsConvert)
 from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.Geom import Geom_BSplineCurve
-from OCP.TColgp import TColgp_Array1OfPnt
-from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+from serpentine3d.core.occ import TColgp_Array1OfPnt
+from serpentine3d.core.occ import TColStd_Array1OfInteger, TColStd_Array1OfReal
 from OCP.gp import gp_Pnt, gp_Vec
 
 from serpentine3d.core import geometry as g
@@ -134,7 +134,14 @@ def test_a_solid_from_a_rhino_file_measures_its_true_volume(tmp_path):
         t = 2 * math.pi * i / 32
         r = 10 + 2.5 * math.sin(11 * t)
         pts.append(r3.Point3d(r * math.cos(t), r * math.sin(t), 0.0))
-    profile = r3.Curve.CreateControlPointCurve(pts + [pts[0]], 3)
+    # Clamped, with uniform knots, as rhino3dm 8's CreateControlPointCurve
+    # made it; 9's makes a closed curve periodic, which is a different file.
+    cps = pts + [pts[0]]
+    profile = r3.NurbsCurve(3, False, 4, len(cps))
+    for i, p in enumerate(cps):
+        profile.Points[i] = r3.ControlPoint(p.X, p.Y, p.Z, 1.0)
+    for i, k in enumerate([0] * 3 + list(range(1, 30)) + [30] * 3):
+        profile.Knots[i] = float(k)
     brep = r3.Extrusion.Create(profile, HEIGHT, True).ToBrep(False)
     model = r3.File3dm()
     model.Settings.ModelUnitSystem = r3.UnitSystem.Millimeters
@@ -256,7 +263,7 @@ def test_a_wavy_strip_measures_its_true_area():
     its tolerance alone, never refining there, and the 6 it takes at 1e-6
     left this 4e-4 out; main's one rule across both spans, 7e-5."""
     from OCP.Geom import Geom_BSplineSurface
-    from OCP.TColgp import TColgp_Array2OfPnt
+    from serpentine3d.core.occ import TColgp_Array2OfPnt
     profile = [(-25.0, 0.0), (-25.0, 3.0), (-22.0, 0.0), (-19.0, 3.0), (-19.0, 0.0)]
     length = 20.0
     poles = TColgp_Array2OfPnt(1, len(profile), 1, 2)

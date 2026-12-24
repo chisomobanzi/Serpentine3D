@@ -31,10 +31,18 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: astral-sh/setup-uv@v5
+
+      # The versions uv.lock pins, the ones CI tested. Unpinned, pip takes
+      # whatever PyPI has newest that day: 0.16.0's installer got rhino3dm
+      # 9, which opens no .3dm (#256). pip cannot read the lock, so it goes
+      # in as constraints.
       - name: Install package + build tools
         run: |
+          uv export --frozen --no-dev --no-hashes --no-emit-project --no-annotate --no-header -o "$env:RUNNER_TEMP\locked.txt"
+          if ($LASTEXITCODE -ne 0) { throw "Could not export uv.lock" }
           python -m pip install --upgrade pip
-          python -m pip install .
+          python -m pip install . -c "$env:RUNNER_TEMP\locked.txt"
           python -m pip install pyinstaller pytest
 
       - name: Check startup backend selection and release metadata
@@ -57,6 +65,33 @@ jobs:
           $version = python packaging/windows/make_version_info.py --version
           if ($LASTEXITCODE -ne 0 -or -not $version) { throw "Could not read the version" }
           "version=$version" >> $env:GITHUB_OUTPUT
+
+      # The bundle's self-test runs on a fresh dist\, which cannot see what
+      # an upgrade leaves behind: 0.17.0 over 0.16.1 kept rhino3dm 8's module
+      # beside 9's and opened no .3dm (#261). So install the last release,
+      # then this installer over it, and self-test what is installed.
+      - name: Install over the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $this = "v${{ steps.version.outputs.version }}"
+          $tags = gh release list --repo "${{ github.repository }}" --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw "Could not list releases" }
+          $last = $tags | Where-Object { $_ -ne $this } | Select-Object -First 1
+          if (-not $last) { throw "No release to install over" }
+          gh release download $last --repo "${{ github.repository }}" --pattern Serpentine3D-Setup-x86_64.exe --dir "$env:RUNNER_TEMP\last"
+          if ($LASTEXITCODE -ne 0) { throw "Could not download $last's installer" }
+          foreach ($setup in "$env:RUNNER_TEMP\last\Serpentine3D-Setup-x86_64.exe",
+                             "packaging\windows\Output\Serpentine3D-Setup-x86_64.exe") {
+            $run = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+            if ($run.ExitCode -ne 0) { throw "$setup exited $($run.ExitCode)" }
+          }
+          $app = Join-Path $env:LOCALAPPDATA "Programs\Serpentine3D"
+          Write-Host "$this over ${last}:"
+          Get-ChildItem "$app\_internal\rhino3dm" | Format-Table Name, Length
+          powershell -ExecutionPolicy Bypass -File packaging\windows\selftest.ps1 -Exe "$app\serp3d.exe"
+          if ($LASTEXITCODE -ne 0) { throw "$this installed over $last failed its self-test" }
 
       # A release whose draft already carries an installer keeps that one
       # (see "Attach to release"), so signing this build would spend a

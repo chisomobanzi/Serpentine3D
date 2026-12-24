@@ -8,12 +8,535 @@
   Foundation, so Windows shows a verified publisher instead of an unknown one.
   Every signature is approved by hand; the
   [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom. The installer also opens with a page on what Serpentine3D sends
-  anywhere (the update check, and the assistant once you set it up) and how
-  to turn the update check off.
+  by whom.
+
+## 0.17.1 (2026-12-17)
 
 ### Fixed
 
+- **Rhino files open and save again when the Windows installer updates an
+  earlier version** (#261). The installer only added and replaced files, so
+  0.17.0 installed over 0.16.1 kept 0.16.1's rhino3dm 8 next to its own
+  rhino3dm 9; Python loads 8's file first, and every .3dm failed with
+  "'Layer' object has no attribute 'IsVisible'". A new install was fine.
+  The installer now clears the last version's files before it installs.
+  The Windows build also checks its self-test now: it used to go on without
+  waiting for it, whatever it said. And before an installer can ship, the
+  build installs the last release, puts the new one over it and self-tests
+  the result.
+
+## 0.17.0 (2026-12-17)
+
+### Added
+
+- **File managers on Linux show a .serp by its picture** (#257). Making
+  Serpentine3D the default app for .serp files now also registers a
+  thumbnailer, which Dolphin (KDE Frameworks 6.6 or later), Nautilus and
+  Thunar use to show the model's thumbnail in place of the app's icon. If
+  you already made it the default, the next launch adds the thumbnailer;
+  `packaging/install-desktop.sh` installs it too. Dolphin looks for
+  thumbnailers when it starts, so restart it once after that; and check
+  that "Serpentine3D 3D model" is ticked under Configure Dolphin →
+  Interface → Previews.
+- **A .3dm saved here carries a preview picture** (#257), as one saved in
+  Rhino does: Rhino shows it in its Open dialog, and where Rhino is
+  installed, Windows Explorer and Finder show it as the file's thumbnail.
+  On Linux the same registration as for .serp files lets Dolphin, Nautilus
+  and Thunar show it, and the preview in any .3dm Rhino saved. It gives
+  .3dm a file type only where nothing else has one, so Rhino run under
+  Wine keeps opening its files.
+
+### Fixed
+
+- **Saving from the File menu puts a thumbnail in the .serp.** Only the
+  typed `save` command used to; File → Save, Save As, the save offered on
+  closing and Export to .serp left it out, so most files had none. Files
+  saved before this show the app's icon until they are saved again.
+
+### Changed
+
+- **Rhino files are read and written with rhino3dm 9** (#261), which has
+  one build for every Python from 3.12 on, where 8 needs a new one for each.
+  9 renamed much of what the reader used, and changed a few things without
+  renaming them (a trim's direction, a leader's points, a detail's frame),
+  so the reader and writer were ported and checked against real Rhino 5, 7
+  and 8 files. Nothing should look different.
+
+## 0.16.1 (2026-12-14)
+
+### Fixed
+
+- **Rhino files open again in the Windows and macOS installers** (#256).
+  Those of 0.15.0 and 0.16.0 were built against rhino3dm 9.2.0, which came
+  out the day before 0.15.0 and is a rewrite of the API the .3dm reader is
+  written against, so every .3dm failed with "'ObjectAttributes' object has
+  no attribute 'ActiveSpace'" and none could be saved. rhino3dm is now held
+  below 9, both installers are built from the versions uv.lock pins (as the
+  AppImages already were), and the selftest each build runs on its bundle
+  now writes a .3dm and reads it back, so a reader that cannot open one
+  stops the build. An install from PyPI had the same problem and is put
+  right the same way.
+
+## 0.16.0 (2026-12-13)
+
+### Added
+
+- **Smart guides.** While a command wants a point, rest on a snap for a
+  moment and it becomes a tracked point. The cursor then lines up with it
+  along the construction plane's X and Y, and with the last point you
+  picked, on a dashed guide in the axis's colour. Where two guides cross is
+  a snap, the corner nothing in the model marks, and so is where a guide
+  meets a curve. A tracked end carries the line on past itself, and resting
+  on an edge offers its direction from the last point to draw parallel or
+  square to it. A label by the cursor names what it is on, for every object
+  snap too. A tap of Ctrl (⌘ on a Mac) tracks the spot under the cursor at
+  once, and a double tap clears them all (the Ctrl tap is felixhudson's,
+  from #156). Tab, Ortho and the Ctrl+click elevator stop level with a
+  tracked point, so a height can match a corner. A number typed on a tracked point's guide is measured from that
+  point, so a line can start 20 past a corner. Hold Alt for a click free of
+  snaps and guides. Object snaps always win over a guide. They work on
+  sheets too: in paper millimetres on the page, to line a note or a
+  dimension up with a detail's corner, and in the model inside a detail.
+  The Guides button beside Gumball on the bar under the command line
+  turns them off and on, as do *Toggle Smart Guides* on the Drafting menu
+  and `smarttrack`, and Settings › Object Snaps sets the rest time, angle
+  steps and which guides are offered.
+- **A SpaceMouse works on Windows** (#178). Until now Serpentine3D found a
+  3Dconnexion device only through spacenavd or `/dev/input`, both Linux, so
+  on Windows it did nothing. With 3Dconnexion's 3DxWare driver installed,
+  motion now comes from its SDK; without it, the device is read straight
+  from Windows' own HID stack, so it works with no vendor driver at all.
+  The `spacemouse` command says which way it is connected, and calibration
+  (*Settings → Mouse → Calibrate…*) works with both.
+- **More ways to install.** On Windows, `winget install
+  ChisomoBanzi.Serpentine3D` installs the same build as the download (the
+  winget package follows each release, sometimes a day or two behind). And
+  each release is now published to PyPI too, so `pipx install serpentine3d`
+  installs the app and its `serp3d-batch` and `serp3d-mcp` commands on any
+  platform with Python 3.10 or newer.
+
+### Fixed
+
+- **`serp3d --help` prints its options** instead of opening the app.
+  `serp3d-batch --help` shows its usage rather than looking for a script
+  called "--help", and `serp3d-mcp --help` explains how to connect a client
+  rather than starting the server and waiting on the terminal.
+
+## 0.15.0 (2026-12-11)
+
+### Added
+
+- **Sub-D modelling** (#75): smooth, organic shapes made by pushing a
+  polygon cage around, as in Rhino. A Sub-D draws as its smooth
+  Catmull-Clark surface with its cage edges traced on it, and Tab shows it
+  as its cage instead. Make one with `SubDBox`, `SubDSphere`,
+  `SubDCylinder`, `SubDCone`, `SubDTorus` or `SubDPlane`, or turn a mesh, a
+  solid made of polygons or a NURBS surface into one with `ToSubD`.
+  Ctrl+Shift-click a face, edge or vertex and the gumball moves, turns and
+  scales the cage under it, as do `Move`, `Rotate` and `Scale`; Ctrl+drag
+  extrudes a face. `MultiPipe` wraps curves in smooth tubes, joined into one Sub-D
+  where the curves meet. `Crease` makes edges
+  hard or, given a number, softly sharp, and `RemoveCrease` smooths them
+  again. To model with it there are `ExtrudeSubD`, `InsertEdge` (an edge
+  loop), `Bevel` (edges into strips, for tighter corners), `Bridge` (a
+  tube from one face to another: a cup's handle),
+  `Inset`, `MergeFaces`, `Dissolve`, `Fill`, `Reflect` (a half mirrored
+  and welded), `OffsetSubD` (a wall with a rim), `Subdivide` and `Join`,
+  and Delete takes out held faces. `ToNURBS` turns a Sub-D into sewn NURBS
+  faces, a solid when it is closed: exact wherever the cage is a regular
+  grid, and within about a ten-thousandth of its size near the others.
+  STEP export, Make2D, the Technical display and sheet details use that
+  NURBS form. A Sub-D in a .3dm comes in as a Sub-D, creases and all, and
+  goes back out as one (as a mesh in a Rhino 5 or 6 file, which have no
+  Sub-D). Its surface is Rhino's own: smooth edges ending at a crease, a
+  dart or a corner are weighted by the angle of their sector as Rhino
+  weights them, and Rhino's limit points and ours agree. Drawings with a Sub-D are saved as .serp
+  version 11, which needs this release to open.
+
+- **The capsule**, one floating control over the views. With nothing
+  selected it offers the shapes you make most, and + opens the Library on
+  every tool. Select something and it names what you hold ("2 curves") and
+  offers the commands that can take it, always in the same order, with ⋯
+  for everything else by family. While a command runs it shows that
+  command's question, a box with the value Enter would use, its options and
+  answers as buttons, and OK or Done. Typing works exactly as before and
+  shows in the capsule as you type. A first launch opens with the capsule
+  open and no tool strip, so tools start in one place; the welcome screen
+  says where the strip is (View › Tools Toolbar). Coming from an earlier
+  version you keep the strip you had, and the capsule waits minimised: a
+  sliver that opens by itself when a command asks you something, however
+  you started it, and goes back once the command is done; click it to open
+  it any time. View › Capsule, or a right-click on it, changes that:
+  always open, open but shrinking out of the way while you orbit, pan or
+  zoom, minimised, or off, and the strip is switched on and off on its
+  own. There is one capsule for all the views, at the bottom of them
+  together rather than of whichever you work in, so in four views it stays
+  put below them all. It sits on the bottom, or on the left, right or top
+  edge: drag it there, or choose under Position. On a side it stands
+  upright, a column of commands, with the running command's question
+  written out in full.
+- **Prompts offer your last value**, as in Rhino: fillet at 2.5 once and the
+  next fillet offers 2.5, and Enter takes it. Every number a command asks
+  for is kept, including a distance you could also drag (extrude, offset,
+  fillet and chamfer edges), for as long as the window is open; a sheet's
+  text and arrow sizes still come from its annotation style. Where a
+  command works out a fresh default, from the size of what you hold, that
+  default stands.
+- **The Library** replaces the command palette: every tool on one searchable
+  sheet, opened with Ctrl+Shift+P, Tools › Library, the capsule's +, or
+  Library… at the foot of its ⋯ menu. It opens on what can take what you
+  hold, best first, with what you ran lately, what you pinned (Ctrl+D) and
+  every family down the side. Each tool shows its name, a line on what it
+  does and the shortest word that types it, and a search finds it by any of
+  them: "round corner" finds Fillet. The footer says what to type next time.
+  Every command now has a description and a readable name, which tooltips
+  and messages use too ("Bring to front cancelled.").
+
+- **A SpaceMouse can be calibrated.** If the cap moves the view the wrong
+  way, *Settings → Mouse → Calibrate…* (or `spacemouse` then `Calibrate`)
+  asks for five plain movements of the cap, each drawn as the puck on its
+  base between you and the screen: push it right, pull it up, push it away,
+  tilt it away, twist it clockwise. That teaches it what your puck sends.
+  Then it asks the one real question, whether the cap flies the camera or
+  holds the model, with a box that moves live as you move the cap so you
+  can feel the answer (and turn pan, zoom or orbit round) before saving. A
+  puck that reports its axes differently from the one the defaults were
+  tuned on gets the view it expects. Saving turns off the Invert switches,
+  since the choice already decides every direction; `Reset mapping` goes
+  back to the defaults, which are unchanged.
+
+- **Moving a blend's point shows its tangent line**, as in Rhino. Hold the
+  second control point of a curve that runs on tangent from another curve's
+  end, such as a `BlendCrv` made with Tangent, and `Move` draws the line it
+  can travel along and keep that tangency, through the point you move from.
+  Near the line the cursor snaps onto it and shows a Tan mark; away from it
+  the point goes where you put it. Contributed by SlapBackers (#237).
+
+### Changed
+
+- **Raytraced mode ends on a clean image once the view settles.** While
+  you orbit, drag or edit, the pane shows the same quick, grainy frames as
+  before. Once the view and the model hold still, the render stops after
+  128 samples (32 on the processor) and denoises that last frame, so the
+  grain clears in one step. On a gold ring with a diamond, on an RTX 5070
+  Laptop GPU, the clean image comes about two seconds after you let go;
+  before, the image stayed grainy as it went on refining for 12 seconds.
+  Moving again goes straight back to the quick frames, and once the image
+  is done the graphics card rests. `SERP3D_CYCLES_DENOISE` sets another
+  number of samples to stop at, or `off` keeps the raw image as before.
+- **Raytraced mode renders cleaner, and a sun in the sky casts its
+  shadows.** The Cycles renderer moves to serpcycles 0.2.1, which samples
+  the sky by where its light is, instead of finding a bright softbox or the
+  sun only by chance. On the studio sky the image carries about a seventh of
+  the noise for the same samples, each sample taking about a fifth longer;
+  under an outdoor sky the sun now lights the model and casts shadows rather
+  than scattering bright specks. Where 0.2.0 is installed, picking Raytraced
+  offers the new download once (92 MB on Linux, 84 MB on Windows) and
+  replaces it.
+
+### Fixed
+
+- **A graphics driver without depth clamp draws** (#224). On a phone with a
+  Mali GPU in Tiny Computer, Serpentine3D opened only with the OpenGL
+  version forced up (`MESA_GL_VERSION_OVERRIDE`), and then every viewport
+  stayed black: the driver claimed an OpenGL it does not wholly have and
+  refused depth clamp, which every frame used. The viewports now check for
+  it and draw without it. On such a driver a Top or Front view can lose the
+  grid when the model sits far above or in front of it.
+
+## 0.14.1 (2026-12-06)
+
+### Added
+
+- **SelClosedCrv, SelOpenCrv and SelColor**, as in Rhino (#218, thanks
+  LCmaster): `SelClosedCrv` and `SelOpenCrv` select the closed or the open
+  curves, leaving out text and block instances. A curve made of several
+  pieces, such as an offset to both sides, is closed only when every piece
+  is. `SelColor` selects everything the same colour as the objects you pick,
+  whether that colour is their own or their layer's.
+- **Rounded rectangles**, as in Rhino (#216, thanks LCmaster): `Rectangle`
+  has a `Rounded` option, corner to corner, from the center or with 3Point.
+  After the rectangle it asks for the corner radius and shows the result as
+  you move; a radius of 0 keeps the corners sharp. The option stays on for
+  the next rectangle until you turn it off.
+- **The Tools toolbar can be dragged wider**, into two to six columns
+  (#189, thanks LCmaster). Drag its right edge and it snaps to whole
+  columns, each group's tools running left to right. One column stays
+  the default, and the width you choose is kept for the next session.
+
+### Fixed
+
+- **More SketchUp files open, in their own colours.** The SketchUp reader
+  moves to OpenSKP 1.8, which reads SketchUp 2019 and 2020 models whose tags
+  have a line style, no longer loses the top level of a SketchUp 2016 model
+  with a dimension attached to a point, and reads some older files that
+  failed before. In files from SketchUp 2021 and later, a group or component
+  with no paint of its own takes the paint inside it, where before it came
+  in the colour of one of the file's tags. Contributed by iamahsanmehmood
+  (#231).
+- **Zooming in close no longer leaves the app busy, or running after it
+  closes** (#232). A settled view meshes the surfaces it is zoomed in on
+  more finely, and when the wheel turned again before that was done, the
+  old work still ran to its end: notch after notch of it piled up, the
+  view stuttered, and a closed window stayed in the task list for up to a
+  minute. Work a newer view has replaced now stops, and closing a window
+  stops all of it. Some B-spline faces also meshed to four times the
+  triangles each object is allowed, once the eye came close; the limit
+  now holds to what the faces really come to.
+
+## 0.14.0 (2026-12-03)
+
+### Added
+
+- **Raytraced display mode**: a live path-traced view of the model, powered
+  by Blender's Cycles. Cycles is a separate download (92 MB on Linux, 84 MB
+  on Windows, both on x86-64 for now), offered the first time you pick the
+  mode, and renders on an NVIDIA card from the GTX 10 series onwards or on
+  the processor. A download that stops picks up where it left off, and only
+  the exact build this version expects (checked by SHA-256) is ever
+  unpacked. On macOS and ARM Linux the mode says plainly that it isn't
+  there yet. Not yet: parallel views (Top, Front and the rest) render in
+  perspective, a selected object isn't highlighted, though its gumball
+  shows, and glass resting on the floor renders black where the floor
+  shows through it.
+- Material presets for jewellery and product shots: Gold, Rose gold, White
+  gold, Platinum, Silver, Copper, Diamond, Sapphire, Ruby, Emerald and
+  Ceramic join Matte, Plastic, Metal and Glass, and raytraced mode renders
+  glass and gems as clear stones that bend the light.
+- Raytraced mode lights the model with a studio sky that comes with the
+  Cycles download (Studio Small 09 from Poly Haven, CC0), sits it in the
+  pane's own background with its shadow on an unseen floor, and finishes
+  the image with AgX. Environment variables choose another sky, its
+  strength and turn, the look, the backdrop and the render size
+  (`SERP3D_CYCLES_HDRI`, `..._HDRI_STRENGTH`, `..._HDRI_ROTATION`,
+  `..._LOOK`, `..._BACKDROP`, `..._SCALE`); a sky file that is not there
+  is passed over rather than rendered magenta.
+- Raytraced mode opens on the meshes the viewport already drew, and
+  `SERP3D_CYCLES_MESH=fine` meshes curved surfaces finer for a final render,
+  so their silhouettes show no facets.
+- Raytraced mode follows a gumball drag, a move, rotate or scale, a new
+  material and hiding or showing as they happen, instead of waiting for the
+  edit to stop and starting the render again, and an orbit keeps showing
+  frames.
+- `render` saves a finished Cycles image of the active view as a PNG: the
+  pane's size or a multiple of it, as many samples as you ask, denoised once
+  at the end. Scripts and the bridge render through `SerpApi.render` and,
+  headless, `Document.render`. `render` used to be another name for
+  `rendered`, the display mode.
+- **Anaglyph stereo, for red/cyan 3D glasses** (#132). `Stereo` (or
+  *Anaglyph Stereo* in the View menu or a pane's own menu) draws the pane
+  once per eye and lays the two over each other, red for the left eye. The
+  eyes look the same way with their frustums shifted, so the target sits on
+  the screen, nearer parts come out of it and nothing gains a vertical
+  offset; parallel views work too. `Stereo Separation` sets how far apart
+  the eyes stand, as a percentage of the distance to the target (3% to
+  start), and `Stereo Colours` picks Dubois (the default, least ghosting),
+  HalfColour, Colour or Grey. Both are kept between sessions; the lens is
+  `Camera Lens`. It is drawn in software from the ordinary frame, so any
+  graphics card that runs Serpentine can show it. Technical display stays
+  flat.
+- **The lens and sensor are kept between sessions** (#132). The last ones
+  `Camera Lens` and `Camera Sensor` set are what every pane opens with, and
+  a pane still opens showing as much as it always did, so a long lens
+  doesn't start the app zoomed in.
+- **A View card at the foot of Properties** for the pane you last clicked:
+  its display mode, drawn as you would see it, and the view it looks from
+  (and for Isometric, which corner, also typed as `Isometric BackLeft` and
+  the like), and under More the rest: analysis,
+  isocurves and edges, where the camera stands and what it looks at as
+  numbers you can type over, drawing plane and grid, the lens and sensor
+  (for Perspective, the one view with a lens), frame guide and red/cyan
+  stereo. It sits at the foot under a line you can drag,
+  and its header folds it to one line saying what the pane is set to; it
+  stays as you left it whether or not anything is selected. With nothing
+  selected Properties no longer shows greyed-out fields. It changes the
+  pane without ending the command you are in, and replaces the Display
+  settings window the pane menu used to open. Each pane's title now gives
+  its lens, and says when it is in stereo.
+- **CopyToLayer**, as in Rhino (#217, thanks LCmaster): `CopyToLayer` puts
+  copies of the selection on a layer, made if missing, and leaves the
+  originals where they are and selected. A layer's right-click menu offers
+  the same as "Copy N objects to <layer>", beside Move.
+- **Distribute**, as in Rhino (#222, thanks LCmaster): `Distribute` spaces
+  three or more objects evenly along the construction plane's X, Y or Z axis
+  or a direction you pick, with equal gaps between them or equal distances
+  between their centres (`Mode=Gap/Centers`). A group moves as one, and each
+  object is measured by its own extent, however it is turned.
+- **Align**, as in Rhino (#220, thanks LCmaster): `Align` lines up the
+  selection's left, right, top or bottom edges in the construction plane,
+  centres it in a row (`HorizCenter`) or a column (`VertCenter`), or on one
+  point (`Concentric`), against the selection's own extent or a point you
+  pick. A group moves as one, and the preview shows where everything lands.
+- **Pyramid**, as in Rhino (#219, thanks LCmaster): `Pyramid` makes a solid
+  on a regular base of any number of sides (`NumSides`), with its corners or
+  the midpoints of its sides on the circle you draw (`Mode=Inscribed/
+  Circumscribed`), or on one edge you draw (`Edge`, with `Flip`). Its apex
+  stands straight up from the construction plane or below it, picked or typed.
+
+### Fixed
+
+- **Opens on Android in Tiny Computer with Turnip acceleration** (#224).
+  With "Turnip + Zink" graphics on, the Linux ARM build crashed as its
+  first window came up: Mesa's Zink driver crashes when it shows a
+  multisampled window, and every window was. Only the 3D views ask for
+  antialiasing now, so they look as they did.
+- **The Linux AppImages open a window where Qt's X11 libraries are
+  missing.** Qt 6.5 and later need libxcb-cursor and a few other small
+  X11 libraries that minimal installs and containers often lack (found
+  with #224), and without them the app ran with no window at all. The
+  AppImages now carry copies, used only where the system has none.
+  When no window can open, over SSH with no display say, the app stops
+  and says why instead of running unseen.
+- **An OpenGL too old to draw with is named, not a wall of tracebacks.**
+  With Virgl acceleration in an Android Linux container such as Tiny
+  Computer, the graphics driver offers OpenGL 2.1 (found with #224). The
+  app quit after hundreds of lines of errors that never mentioned
+  OpenGL. Now a driver that refuses the viewport's shaders gets a message
+  saying it needs OpenGL 3.3, what the system has, and what to switch to.
+- **A copy is what it was copied from.** Copy, Copy=Yes on Rotate, Scale,
+  Mirror and Orient, the arrays and CopyToLayer kept a copy's colour and
+  material but dropped its linetype and draw order, its name, a clipping
+  plane's role and a block instance's block. They keep them now, and a
+  name ending in a number is numbered on ("Bolt 03" to "Bolt 04"). A copy
+  also joined its original's group, so clicking the original picked its
+  copies up as well; copies of a group now make a group of their own, one
+  per copy. Pieces from Split, Explode and Trim keep the linetype and draw
+  order too.
+- **The delete key on a Mac deletes what is selected** (#210). That key
+  is Backspace to Qt, and only the Delete key (fn+delete there) deleted
+  anything, so Mac users had to type `delete`. Backspace now deletes too,
+  on every system, as in Rhino: from a viewport, or from an empty command
+  line as Delete does. With text typed it still edits the text, and while
+  you type a distance into a gumball drag it takes back a digit. Settings
+  saved before get the key as well, unless Backspace was bound to
+  something else. Contributed by SlapBackers (#211).
+
+## 0.13.3 (2026-12-01)
+
+### Added
+
+- **Sums and mixed units wherever a number is typed.** A length, point,
+  angle or count takes `+ - * /`, brackets, `pi` and `sqrt()`, and a length
+  mixes units: `25/2`, `2cm+5mm`, `3'6"+2"`, `10+5,20/2`, `20/2<90/2`.
+- **Options typed as `name=value`, and remembered.** At a prompt with
+  options, `r=4/2`, `t=No` or `BothSides=Yes` sets one in a step, names and
+  values shortened as far as they stay clear, and at a radius prompt `d=20`
+  or `r=2cm+5mm` answers it. An option opens on the value it was last left
+  on, Diameter or Radius included, for as long as the window (or a script's
+  Document) runs; Move and Copy's Vertical still opens on No. Clicking a
+  number option's chip, such as Fillet's Radius or Curve's Degree, puts
+  `Radius=2` in the command line with the number ready to type over.
+  Contributed by LCmaster (#194).
+- **Offset both ways, with the ends closed.** Offset's BothSides makes a
+  curve on each side at once, and Cap closes the ends of an open curve's
+  offset with a line (Flat) or a half circle (Round), so a centreline
+  becomes a wall outline or a slot in one step. A single straight line
+  offsets now too, on any construction plane. Contributed by LCmaster
+  (#206).
+- **Copy=Yes on Rotate, Scale and Orient.** Rotate, Rotate3D, Scale,
+  Scale1D, Scale2D, ScaleNU, Orient and Orient3Pt take `Copy=Yes` at any
+  prompt: the original stays where it was and the transformed copy is
+  selected, on a sheet too for Rotate and Scale. Copy opens on No every
+  time, as Move's Vertical does, and isn't offered for a held face or edge,
+  which is turned or scaled where it is. Contributed by LCmaster (#205).
+- **Chamfer inside a polyline, and every corner at once.** Chamfer bevels
+  a corner between two segments of one polyline or rectangle, picked by
+  clicking each side of it, with one distance or two (`2,4`); Trim=No adds
+  the bevel and leaves the curves as they were. `chamfercorners` bevels
+  every corner of a polyline in one go. Chamfer has a button beside Fillet,
+  and a solid or a held edge given to it is chamfered as ChamferEdge would.
+  Contributed by LCmaster (#204).
+- **Polygon.** `polygon` (`pg`) draws a regular polygon from its centre,
+  to a corner (Inscribed) or to the middle of a side (Circumscribed), from
+  one side's two ends (Edge), or as a star with a second radius (Star).
+  NumSides opens on the count last used, and it draws on any construction
+  plane and on sheets. It has a button beside Rectangle. Contributed by
+  LCmaster (#203).
+- **A Linux AppImage for 64-bit ARM** (#144, #177):
+  `Serpentine3D-aarch64.AppImage`, for ARM computers running Ubuntu 24.04,
+  Debian 13, Fedora 40 or newer (Qt for Python's ARM build needs glibc
+  2.39), E57 point clouds included. The update check offers the AppImage
+  built for your machine, so neither kind is pointed at the other's.
+
+### Changed
+
+- **Mirror asks about the original with its Copy option.** `Copy=Yes`
+  (the default) keeps the original, `Copy=No` mirrors in place, and it is
+  set while picking, so the mirror line finishes the command instead of a
+  "Keep original?" question after it. A script that still answers that
+  question gets an unused-input error after the mirror is made (#205).
+
+### Fixed
+
+- **Chamfer between two curves keeps the sides you clicked.** Lines that
+  stop short of their corner are carried to it first, as Fillet does, and
+  crossing lines keep the arms clicked instead of their far ends as well
+  (#204).
+- **Show leaves what was selected selected** (#199). Hiding something to
+  get at what is behind it, picking that, then running `show` is how you
+  find one curve in a big model, but `show` let go of the pick, as every
+  command that changes the model does when it ends. It now hands back what
+  was selected when it ran. Contributed by SlapBackers (#200).
+- **Unlock, Unisolate and ShowInDetail leave what was selected selected
+  too, and all four keep a held face or edge.** Locking what is in the way,
+  isolating a few objects or hiding some in a detail, then picking one and
+  bringing the rest back let go of the pick the same way, and `show` still
+  let go of a face or edge held on its own. `unlockall` (`unlock`),
+  `unisolate`, `showindetail` and `show` now hand back whatever was
+  selected or held when they ran.
+
+## 0.13.2 (2026-11-30)
+
+### Added
+
+- **A Gumball switch on the bar under the command line**, beside Grid and
+  Ortho. The Gumball could only be turned off and on with the `gumball`
+  command; the button shows whether it is on, switches it in every pane,
+  keeps its alignment, and follows the command. Contributed by LCmaster
+  (#190).
+
+### Changed
+
+- **The Windows installer opens with a page on what Serpentine3D sends
+  anywhere** (the update check, and the assistant once you set it up) and
+  how to turn the update check off.
+- **Fillet rounds a corner inside a rectangle or polyline.** A rectangle,
+  a star or a joined polyline is one curve, so clicking two of its sides
+  picked the same curve twice, and Fillet stopped at "A curve cannot be
+  filleted with itself" until the shape was exploded. Clicking two sides
+  that meet now rounds that corner in place and keeps the curve whole
+  (closed if it was), one corner after another; with Trim=No only the arc
+  is added. Two sides that don't meet say so. Contributed by LCmaster
+  (#192).
+- **A typed size holds while you aim and click.** A length typed at a
+  point prompt (`20`, `20mm`, `2in`, `3'6"`) showed in the preview only
+  until the mouse moved, and a click in a viewport took the cursor's
+  distance instead. Now the preview, the rubber band and its readout keep
+  the typed size while the cursor aims it, and a click commits it, as
+  Enter does: a radius, a line's length, a rectangle's first side or
+  width, a height. Every prompt that asks for a radius also takes
+  Diameter, and Radius again. Contributed by LCmaster (#191).
+
+### Fixed
+
+- **A curved surface's isocurves are drawn whole** (#168). They were
+  broken into dashes wherever the surface dipped away from the eye, as a
+  Sweep2 surface does seen from above: the flat triangles a surface is
+  shaded with stand in front of the exact surface there, and hid the line
+  everywhere but near their corners. Each isocurve point now also knows
+  where the triangle under it is, and is drawn at whichever is nearer the
+  eye, so the line keeps the surface's shape and is never hidden by its
+  own face.
+- **A curved surface stays smooth, seen whole or zoomed in (#168).** A
+  surface is drawn from a mesh made once, at 0.2% of its object's size, so
+  its shaded outline was a polygon a pixel or more off the curve, with
+  corners you could see even seen whole. A view that has stopped moving
+  now meshes the faces it is looking at again, finely enough that none
+  strays more than half a pixel, and lets them go when you zoom back out.
+  Only faces that would look different are redone: a flat face with
+  straight edges never is, nor a small round already meshed finer than it
+  needs. Only that view pays for it; the other views, exports and prints
+  keep the mesh they had.
 - **A face pushed on a surface stays on it** (#176). Push/pull adds to a
   solid or carves into it, and a surface has no inside: pushing a face in
   carved away the face itself, so three flat surfaces joined into one lost
@@ -39,6 +562,19 @@
   flat by where it lies. A flat freeform face is rebuilt as a plane over
   the same outline when it is pushed, pulled, slid, tilted or tapered,
   and the Gumball holds it as flat, with every handle a flat face has.
+- **Enter in a viewport answers the running command** (#187). Picking
+  objects is clicking in a viewport, which gives it the keyboard, and the
+  Enter that should end the picking was dropped there: Move, Copy, Rotate
+  and the rest kept asking for objects until you clicked back into the
+  command line or right-clicked. Enter now answers the prompt wherever it
+  is pressed, with anything typed in the command line, as it does there.
+  Contributed by SlapBackers (#188).
+- **Fillet rounds the corner it is asked for, and leaves nothing behind.**
+  Two curves that meet at both ends, such as a half circle and its
+  diameter, as one curve or two, were rounded at whichever end the fillet
+  came to first, often the far one, and the shape came out open and torn
+  while the command said it had filleted it. A radius as long as a side
+  used the side up but left a zero-length piece of it in the curve.
 
 ## 0.13.1 (2026-11-17)
 

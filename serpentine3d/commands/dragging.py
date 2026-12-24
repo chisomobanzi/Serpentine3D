@@ -135,12 +135,13 @@ def offset_direction(shape, normal) -> Point:
 
     OCC chooses the side, and which side that is depends on how the curve was
     built. Rather than guess its convention — and hand the user a drag that
-    goes the opposite way to the cursor — nudge the curve and look.
+    goes the opposite way to the cursor — nudge the curve and look. A
+    straight line has no plane of its own, so it is nudged in `normal`'s.
     """
     shape = _shape(shape)
     mid = curve_middle(shape)
     try:
-        moved = curve_middle(g.offset_curve(shape, 1e-3))
+        moved = curve_middle(g.offset_curve(shape, 1e-3, normal=normal))
     except (g.GeometryError, IndexError):
         return sideways(shape, normal)
     v = tuple(a - b for a, b in zip(moved, mid))

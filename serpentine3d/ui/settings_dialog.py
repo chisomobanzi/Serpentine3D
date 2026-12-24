@@ -26,6 +26,7 @@ from ..utils.config import (
 )
 from .. import launcher
 from . import theme
+from .ctrl_tap import key_names
 from .dialogs import untether
 
 # the slider's range, which launcher._apply_ui_scale also holds to
@@ -243,11 +244,48 @@ class SettingsDialog(QDialog):
                                             default=False)))
             cb.toggled.connect(self._mouse_changed)
             layout.addWidget(cb)
+        row = QHBoxLayout()
+        self.sm_calibrate_button = QPushButton("Calibrate…")
+        self.sm_calibrate_button.setToolTip(
+            "Show it which way each movement should move the view")
+        self.sm_calibrate_button.clicked.connect(self._calibrate_spacemouse)
+        row.addWidget(self.sm_calibrate_button)
+        self.sm_reset_button = QPushButton("Reset mapping")
+        self.sm_reset_button.setToolTip("Forget a calibration")
+        self.sm_reset_button.clicked.connect(self._reset_spacemouse)
+        row.addWidget(self.sm_reset_button)
+        row.addStretch(1)
+        layout.addLayout(row)
         sm = getattr(self.window, "spacemouse", None)
         layout.addWidget(QLabel(f"Status: {sm.status() if sm else 'n/a'}"))
 
         layout.addStretch(1)
         return w
+
+    def _calibrate_spacemouse(self):
+        sm = getattr(self.window, "spacemouse", None)
+        if sm is None:
+            return
+        # over this dialog: it is modal, and would block one over the window
+        self.sm_calibration = sm.open_calibration(parent=self)
+        self.sm_calibration.saved.connect(self._spacemouse_calibrated)
+
+    def _spacemouse_calibrated(self):
+        # the calibration turned the inverts off; show that, or the next
+        # change on this page would write the old ticks back over it
+        for cb, key in ((self.cb_sm_pan, "invert_pan"),
+                        (self.cb_sm_zoom, "invert_zoom"),
+                        (self.cb_sm_orbit, "invert_orbit")):
+            cb.blockSignals(True)
+            cb.setChecked(bool(self.cfg.get("spacemouse", key, default=False)))
+            cb.blockSignals(False)
+
+    def _reset_spacemouse(self):
+        sm = getattr(self.window, "spacemouse", None)
+        if sm is not None:
+            sm.reset_mapping()
+        else:
+            self.cfg.set("spacemouse", "axis_map", None)
 
     def _mouse_changed(self, *_):
         self.cfg.set("mouse", "orbit_button",
@@ -483,8 +521,86 @@ class SettingsDialog(QDialog):
             cb.toggled.connect(self._osnaps_changed)
             layout.addWidget(cb)
             self.os_boxes[t] = cb
+        self._smart_guides_section(layout)
         layout.addStretch(1)
         return w
+
+    def _smart_guides_section(self, layout):
+        """Smart guides: what tracks a point, and which lines it lends."""
+        sg = self.window.viewport.snaps.guides
+        ctrl, alt = key_names()
+        layout.addSpacing(8)
+        layout.addWidget(_section(
+            "Smart guides",
+            f"While a point is wanted, rest on a snap (or tap {ctrl}) to track "
+            f"it, and the cursor lines up with it. Two quick taps of {ctrl} "
+            f"clear them; hold {alt} for a pick free of snaps and guides."))
+        self.sg_master = QCheckBox("Smart guides")
+        self.sg_master.setChecked(sg.enabled)
+        self.sg_master.toggled.connect(self._smart_guides_changed)
+        layout.addWidget(self.sg_master)
+        labels = {
+            "rest": "Rest on a snap to track it",
+            "from_last": "Line up along X and Y from the last point",
+            "extensions": "Carry a tracked end on past itself",
+            "parallels": "Parallel and perpendicular to an edge you rest on",
+        }
+        self.sg_boxes = {}
+        for key, text in labels.items():
+            cb = QCheckBox(text)
+            cb.setChecked(bool(getattr(sg, key)))
+            cb.toggled.connect(self._smart_guides_changed)
+            layout.addWidget(cb)
+            self.sg_boxes[key] = cb
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Rest for"))
+        self.sg_rest_ms = QSpinBox()
+        self.sg_rest_ms.setRange(150, 1500)
+        self.sg_rest_ms.setSingleStep(50)
+        self.sg_rest_ms.setSuffix(" ms")
+        self.sg_rest_ms.setValue(int(sg.rest_ms))
+        self.sg_rest_ms.valueChanged.connect(self._smart_guides_changed)
+        row.addWidget(self.sg_rest_ms)
+        row.addSpacing(16)
+        row.addWidget(QLabel("Keep"))
+        self.sg_points = QSpinBox()
+        self.sg_points.setRange(1, 12)
+        self.sg_points.setSuffix(" points")
+        self.sg_points.setValue(int(sg.max_points))
+        self.sg_points.valueChanged.connect(self._smart_guides_changed)
+        row.addWidget(self.sg_points)
+        row.addSpacing(16)
+        row.addWidget(QLabel("Angle steps"))
+        self.sg_angle = QComboBox()
+        for text, deg in (("Off", 0), ("15°", 15), ("30°", 30), ("45°", 45)):
+            self.sg_angle.addItem(text, deg)
+        self.sg_angle.setCurrentIndex(
+            max(0, self.sg_angle.findData(int(sg.angle_step))))
+        self.sg_angle.currentIndexChanged.connect(self._smart_guides_changed)
+        row.addWidget(self.sg_angle)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self._sg_dependents = [*self.sg_boxes.values(), self.sg_rest_ms,
+                               self.sg_points, self.sg_angle]
+        for widget in self._sg_dependents:
+            widget.setEnabled(sg.enabled)
+
+    def _smart_guides_changed(self, *_):
+        sg = self.window.viewport.snaps.guides
+        values = {key: cb.isChecked() for key, cb in self.sg_boxes.items()}
+        values.update(enabled=self.sg_master.isChecked(),
+                      rest_ms=int(self.sg_rest_ms.value()),
+                      max_points=int(self.sg_points.value()),
+                      angle_step=int(self.sg_angle.currentData() or 0))
+        for key, value in values.items():
+            setattr(sg, key, value)
+            self.cfg.set("smart_guides", key, value)
+        del sg.tracked[:-sg.max_points]
+        if not sg.enabled:
+            sg.clear()
+        for widget in self._sg_dependents:
+            widget.setEnabled(sg.enabled)
+        self.window.osnap_bar.refresh()
 
     def _osnaps_changed(self, *_):
         vp = self.window.viewport
@@ -728,7 +844,9 @@ class SettingsDialog(QDialog):
         self.cb_mode = QComboBox()
         from .viewport import VIEW_FLIGHT_MS, Viewport
         for mode in Viewport.DISPLAY_MODES:
-            self.cb_mode.addItem(mode.capitalize(), mode)
+            # not raytraced: every new pane would start a render of its own
+            if mode not in Viewport.LIVE_MODES:
+                self.cb_mode.addItem(mode.capitalize(), mode)
         current = self.cfg.get("display", "default_mode", default="shaded")
         index = self.cb_mode.findData(current)
         self.cb_mode.setCurrentIndex(index if index >= 0 else 0)
@@ -966,5 +1084,9 @@ class SettingsDialog(QDialog):
         for t in SNAP_TYPES:
             vp.snaps.types[t] = t in ("end", "mid", "center", "quad", "int")
         vp.grid_snap = False
+        from ..core.guides import SmartGuides
+        fresh = SmartGuides()
+        for key, value in fresh.settings().items():
+            setattr(vp.snaps.guides, key, value)
         self.window.osnap_bar.refresh()
         self.accept()

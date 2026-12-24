@@ -47,7 +47,7 @@ def _cylinder_brep():
 def _seam_face_index(brep):
     for fi in range(len(brep.Faces)):
         loop = brep.Faces[fi].OuterLoop
-        seen = [loop.Trims[i].EdgeIndex for i in range(loop.TrimCount)]
+        seen = [R._edge_index(t) for t in loop.Trims]
         if len(seen) != len(set(seen)):
             return fi
     raise AssertionError("this brep was supposed to have a seam")
@@ -67,8 +67,7 @@ def test_the_brep_really_does_walk_one_edge_twice():
     """Guard the fixture: without this the test below proves nothing."""
     brep = _cylinder_brep()
     loop = brep.Faces[_seam_face_index(brep)].OuterLoop
-    trims = [(loop.Trims[i].EdgeIndex, loop.Trims[i].IsReversed)
-             for i in range(loop.TrimCount)]
+    trims = [(R._edge_index(t), t.IsReversed()) for t in loop.Trims]
     repeated = [e for e, _r in trims
                 if sum(1 for o, _ in trims if o == e) > 1]
     assert repeated, trims

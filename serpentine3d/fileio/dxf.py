@@ -1006,7 +1006,7 @@ def _wire_from_path(path):
     from ezdxf.path import Command
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
     from OCP.Geom import Geom_BezierCurve
-    from OCP.TColgp import TColgp_Array1OfPnt
+    from ..core.occ import TColgp_Array1OfPnt
     from OCP.gp import gp_Pnt
 
     def bezier(points):

@@ -187,7 +187,12 @@ def test_plugin_loading(tmp_path, monkeypatch, env):
         "        yield from ()\n")
     monkeypatch.setenv("SERP3D_PLUGIN_DIR", str(tmp_path))
     from serpentine3d import plugins
+    from serpentine3d.commands import base
     monkeypatch.setattr(plugins, "_loaded", [])
+    # the plugin's command goes in a copy of the registry, gone after this
+    # test, or every later test that lists the commands meets helloplugin
+    monkeypatch.setattr(base, "_REGISTRY", dict(base._REGISTRY))
+    monkeypatch.setattr(base, "_ALIASES", dict(base._ALIASES))
     names = plugins.load_plugins()
     assert "hello_plugin" in names
 

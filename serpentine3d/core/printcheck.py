@@ -34,6 +34,10 @@ def analyze(shape, *, deflection: float | None = None,
         return r                                 # trust the mesh connectivity
 
     closed = kind == "solid"                     # a solid is a closed shell
+    if kind == "subd":
+        # its drawing splits vertices along creases, which a count of open
+        # triangle edges would take for holes; the cage knows
+        closed = shape.is_closed
     valid = bool(g.is_valid(shape))
     r["watertight"] = closed
     r["manifold"] = closed

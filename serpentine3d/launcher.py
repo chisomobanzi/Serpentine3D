@@ -18,6 +18,25 @@ import sys
 
 from . import version_line
 
+USAGE = """\
+usage: serp3d [FILE]
+       serp3d replay JOURNAL [options]
+
+Serpentine3D, an open-source NURBS modeller and drafting tool.
+
+  FILE            open a .serp, .3dm, .step or other supported file
+  -h, --help      show this help and exit
+  -V, --version   print the version and exit
+  --mcp           run the MCP server, as serp3d-mcp does
+  --selftest      check that this build works, without opening a window
+  replay JOURNAL  re-run a session journal (serp3d replay --help)
+
+Related commands:
+  serp3d-batch SCRIPT.py  run a script with no window (serp3d-batch --help)
+  serp3d-mcp              connect an MCP client to a running Serpentine3D
+
+Documentation: https://serpentine3d.com/docs/"""
+
 
 def _apply_ui_scale() -> None:
     """Honour the saved interface scale (Settings → Display).
@@ -38,6 +57,47 @@ def _apply_ui_scale() -> None:
         # also clears a factor inherited from the process we were
         # restarted by, so scaling back to 100% sticks
         os.environ.pop("QT_SCALE_FACTOR", None)
+
+
+def _refuse_an_unseen_start(app, environ=None, argv=None,
+                            system=None) -> int | None:
+    """Stop, and say why, when no window can open.
+
+    Asked with no QApplication yet (`app` None): is there a display at all?
+    Over SSH, say, there is not, and Qt's x86_64 build aborts on that.
+    Asked again once Qt has chosen: did it fall back to drawing offscreen,
+    as its arm64 build does when it cannot use the display, an X11
+    library missing say? Either way the app would otherwise run unseen,
+    and from a dock look as if it never started. Headless uses ask for
+    offscreen by name, so they still run. Returns the exit code, or None
+    to go on.
+    """
+    environ = os.environ if environ is None else environ
+    argv = sys.argv if argv is None else argv
+    system = sys.platform if system is None else system
+    if "QT_QPA_PLATFORM" in environ or "-platform" in argv:
+        return None
+    has_display = any(environ.get(name) for name in
+                      ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"))
+    if app is None:
+        if system != "linux" or has_display:
+            return None
+        message = ("no window could open: neither DISPLAY nor WAYLAND_DISPLAY "
+                   "is set.")
+    else:
+        if app.platformName() not in ("offscreen", "minimal"):
+            return None
+        why = ("The qt.qpa lines above say what is missing, usually a "
+               "library such as libxcb-cursor0." if has_display else
+               "Neither DISPLAY nor WAYLAND_DISPLAY is set.")
+        message = (f"no window could open: Qt could not use the display and "
+                   f"fell back to its {app.platformName()} platform, where "
+                   f"nothing shows. {why}")
+    message += " To run without a window on purpose, set QT_QPA_PLATFORM=offscreen."
+    print(f"serp3d: {message}", file=sys.stderr)
+    from .utils.crash_log import record_message
+    record_message(message)
+    return 1
 
 
 def running_scale() -> float:
@@ -74,6 +134,14 @@ def main() -> int:
     # 150 MB of OpenCASCADE to tell you.
     if "--version" in sys.argv or "-V" in sys.argv:
         print(version_line())
+        return 0
+
+    # The same, for the first thing anyone types at a new command. Without
+    # it the flag was ignored like any other dash argument and the whole app
+    # opened. Replay has options of its own, so its help is its own.
+    args = sys.argv[1:]
+    if ("--help" in args or "-h" in args) and args[0] != "replay":
+        print(USAGE)
         return 0
 
     if "--mcp" in sys.argv:
@@ -113,8 +181,19 @@ def main() -> int:
     from .utils.glsetup import match_pyopengl_to_qt, set_default_gl_format
     set_default_gl_format()
 
+    # Qt loads its X11 plugin as the QApplication is built, so any of its
+    # libraries the system lacks have to be loaded from the AppImage first.
+    from .utils.fallback_libs import load_appimage_fallbacks
+    load_appimage_fallbacks()
+
+    refused = _refuse_an_unseen_start(None)
+    if refused is not None:
+        return refused
     from PySide6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication(sys.argv)
+    refused = _refuse_an_unseen_start(app)
+    if refused is not None:
+        return refused
 
     # Now that there is a context to ask about, and while PyOpenGL is
     # still unimported: point it at whichever driver binding Qt got. It

@@ -30,6 +30,17 @@ CONTROL_POINT = (0.36, 0.80, 1.0)
 CONTROL_POINT_EDGE = (0.04, 0.06, 0.09, 0.95)
 CONTROL_NET = (0.34, 0.44, 0.56, 0.6)
 
+# Smart guides. A guide along a CPlane axis takes that axis's colour from the
+# grid, so the line you are on says which way it runs. A direction borrowed
+# from an edge (parallel, perpendicular) is lavender, as far from gold, white
+# and control point blue as the palette goes; extensions and angle steps are
+# a quiet grey. A tracked point is a pale cross: there to be lined up with,
+# not acted on.
+GUIDE_PARALLEL = (0.71, 0.55, 0.86)
+GUIDE_OTHER = (0.64, 0.65, 0.67)
+TRACKED_POINT = (0.90, 0.91, 0.92, 0.85)
+TRACKED_POINT_PAPER = (0.16, 0.20, 0.25, 0.85)   # the same, on a pale sheet
+
 # Direction arrows, while Dir is running. Green, because the two things it can
 # be showing you at once are a curve's direction and a surface's normal, and
 # both have to stand out against a drawing that is already white, gold and
