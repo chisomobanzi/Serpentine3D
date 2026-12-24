@@ -482,7 +482,7 @@ def to_wire(shape) -> TopoDS_Shape:
 
 def join_curves(shapes: list) -> TopoDS_Shape:
     """Join edges/wires into a single wire (must connect end-to-end)."""
-    from OCP.TopTools import TopTools_ListOfShape
+    from .occ import TopTools_ListOfShape
 
     edges = []
     for shape in shapes:
@@ -2044,7 +2044,7 @@ def _fillet_edges_build(shape, radius, radii, r_pair, law, edges, chamfer,
             # the chain rather than each piece of it
             for e in targets:
                 mk.Add(e)
-            from OCP.TColgp import TColgp_Array1OfPnt2d
+            from .occ import TColgp_Array1OfPnt2d
             from OCP.gp import gp_Pnt2d
             if r_pair is not None:
                 for ic in range(1, mk.NbContours() + 1):
@@ -2438,7 +2438,7 @@ def _face_following(face, moving, d, twist: bool):
     from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
     from OCP.Geom import Geom_BezierSurface
     from OCP.ShapeFix import ShapeFix_Face
-    from OCP.TColgp import TColgp_Array2OfPnt
+    from .occ import TColgp_Array2OfPnt
     from OCP.TopAbs import TopAbs_Orientation
     from OCP.gp import gp_Pln
     try:
@@ -2774,7 +2774,7 @@ def _walls_stand_square(shape, face, normal) -> bool:
     from OCP.BRepAdaptor import BRepAdaptor_Curve2d, BRepAdaptor_Surface
     from OCP.BRepLProp import BRepLProp_SLProps
     from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from .occ import TopTools_IndexedDataMapOfShapeListOfShape
     amap = TopTools_IndexedDataMapOfShapeListOfShape()
     TopExp.MapShapesAndAncestors_s(shape, occ.EDGE, occ.FACE, amap)
     for edge in edges_of(face):
@@ -2977,7 +2977,7 @@ def _rotate_face_rigidly(shape, face_index, pivot, axis, degrees):
                 new_face = patch_surface([boundary])
             else:
                 from OCP.Geom import Geom_BezierSurface
-                from OCP.TColgp import TColgp_Array2OfPnt
+                from .occ import TColgp_Array2OfPnt
                 poles = TColgp_Array2OfPnt(1, 2, 1, 2)
                 poles.SetValue(1, 1, _pnt(points[0]))
                 poles.SetValue(2, 1, _pnt(points[1]))
@@ -3043,7 +3043,7 @@ def tilt_face(shape, face_index: int, point: Point, axis: Point,
 def edge_faces(shape, edge_index: int) -> list:
     """Indices of the faces an edge sits between."""
     from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from .occ import TopTools_IndexedDataMapOfShapeListOfShape
     edges = edges_of(shape)
     if not (0 <= edge_index < len(edges)):
         raise GeometryError("Edge index out of range")
@@ -3342,7 +3342,7 @@ def _refit_outline(shape, face_index: int, moved) -> TopoDS_Shape:
     one left behind by the plane it is still in.
     """
     from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from .occ import TopTools_IndexedDataMapOfShapeListOfShape
     faces = faces_of(shape)
     if not (0 <= face_index < len(faces)):
         raise GeometryError("Face index out of range")
@@ -3783,7 +3783,7 @@ def _thick_solid(shape, picked: list, thickness: float):
     from OCP.BRepOffset import BRepOffset_Mode
     from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
     from OCP.GeomAbs import GeomAbs_JoinType
-    from OCP.TopTools import TopTools_ListOfShape
+    from .occ import TopTools_ListOfShape
     removed = TopTools_ListOfShape()
     for face in picked:
         removed.Append(face)
@@ -5014,7 +5014,7 @@ def _surface_arrows(shape, count: int) -> list:
     import math
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepLProp import BRepLProp_SLProps
-    from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
+    from .occ import BRepTopAdaptor_FClass2d
     from OCP.gp import gp_Pnt2d
     from OCP.TopAbs import TopAbs_Orientation, TopAbs_State
     faces = faces_of(shape)
@@ -5839,7 +5839,7 @@ def bbox(shape) -> tuple[Point, Point]:
     occ.bbox_add(shape, box)
     if box.IsVoid():
         return ((0, 0, 0), (0, 0, 0))
-    xmin, ymin, zmin, xmax, ymax, zmax = box.Get()
+    xmin, ymin, zmin, xmax, ymax, zmax = occ.box_limits(box)
     return ((xmin, ymin, zmin), (xmax, ymax, zmax))
 
 
@@ -5877,7 +5877,7 @@ def extent_along(shape, direction: Point) -> tuple[float, float]:
     occ.bbox_add(shape.Moved(TopLoc_Location(trsf)), box)
     if box.IsVoid():
         return 0.0, 0.0
-    _x0, _y0, z0, _x1, _y1, z1 = box.Get()
+    _x0, _y0, z0, _x1, _y1, z1 = occ.box_limits(box)
     return float(z0), float(z1)
 
 
@@ -6150,7 +6150,7 @@ def free_points(shape) -> list:
     if shape.ShapeType() != occ.COMPOUND:
         return []
     from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedDataMapOfShapeListOfShape
+    from .occ import TopTools_IndexedDataMapOfShapeListOfShape
     owners = TopTools_IndexedDataMapOfShapeListOfShape()
     TopExp.MapShapesAndAncestors_s(shape, occ.VERTEX, occ.EDGE, owners)
     exp = TopExp_Explorer(shape, occ.VERTEX)
@@ -6952,8 +6952,8 @@ def _strip_from_rows(anchor_row, tangent_row, length, v_knots, v_mults,
     for i, (k, m) in enumerate(zip(v_knots, v_mults), start=1):
         vk.SetValue(i, float(k))
         vm.SetValue(i, int(m))
-    from OCP.TColgp import TColgp_Array2OfPnt
-    from OCP.TColStd import TColStd_Array2OfReal
+    from .occ import TColgp_Array2OfPnt
+    from .occ import TColStd_Array2OfReal
     poles2 = TColgp_Array2OfPnt(1, 2, 1, n)
     w2 = TColStd_Array2OfReal(1, 2, 1, n)
     for j in range(n):

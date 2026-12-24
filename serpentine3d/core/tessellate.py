@@ -709,7 +709,7 @@ def _hatch_outline(shape):
     else:
         return None
     from OCP.TopExp import TopExp
-    from OCP.TopTools import TopTools_IndexedMapOfShape
+    from .occ import TopTools_IndexedMapOfShape
     edges = TopTools_IndexedMapOfShape()
     TopExp.MapShapes_s(region, occ.EDGE, edges)
     return edges

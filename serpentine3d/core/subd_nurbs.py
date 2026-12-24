@@ -239,8 +239,8 @@ def _deviation(shape: SubDShape, regs: list[Region], level: int) -> float:
 
 def _surface(poles: np.ndarray):
     from OCP.Geom import Geom_BSplineSurface
-    from OCP.TColgp import TColgp_Array2OfPnt
-    from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+    from .occ import TColgp_Array2OfPnt
+    from .occ import TColStd_Array1OfInteger, TColStd_Array1OfReal
     from OCP.gp import gp_Pnt
     n = poles.shape[0]
     N = n - 3
