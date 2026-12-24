@@ -17,7 +17,11 @@ Two passes, then a check:
    triangles, so a part that is half recognised is still half cleaner.
 3. The check. The solid is measured against the mesh before it is handed
    back. One that is open, invalid or of the wrong volume is not returned:
-   the caller falls back to the faceted shell, and is told why.
+   the caller keeps the mesh, and is told why.
+
+A hollow part is a solid with closed walls inside it facing the other way.
+Its outside and each cavity are recognised on their own, and the cavities cut
+out; where one of them cannot be, the whole part is left alone.
 
 The extrusion test and the check follow SolidCraft's Convert Mesh
 (solidcore/crates/solidcore/src/mesh_reconstruction, Apache-2.0), written
@@ -43,6 +47,10 @@ _COPLANAR_DEG = 0.5
 # similar length, is inside an arc rather than at a corner.
 _SMOOTH_TURN_DEG = 25.0
 _SIMILAR_CHORDS = 2.5
+# An outline whose points all lie on one circle is still not a circle when one
+# of its chords is longer than the rest by this much: that is a flat, cut
+# across it. A half round's flat side ends on the circle like any chord.
+_FLAT_CHORD = 1.5
 # The flat-regions pass only goes ahead when groups of at least this many
 # coplanar triangles cover most of the part, and the solid would not have
 # an unworkable number of faces.
@@ -66,6 +74,7 @@ class Recognised:
     kind: str               # "extrusion" or "faces"
     faces: int              # how many faces the solid has
     triangles: int          # how many triangles it came from
+    cavities: int = 0       # how many enclosed cavities it has
 
 
 def default_tolerance(mesh: MeshShape) -> float:
@@ -90,6 +99,10 @@ def recognise(mesh: MeshShape, tolerance: float | None = None) -> Recognised:
     prepared = _Prepared(mesh)
     if not prepared.closed:
         raise RecogniseError("the mesh is not closed, so it has no inside")
+    from .mesh_parts import hollow
+    shells = hollow(mesh)
+    if shells is not None:
+        return _hollowed(*shells, tolerance)
     for axis in prepared.axes():
         shape = _extrusion(prepared, axis, tolerance)
         if shape is not None:
@@ -99,6 +112,34 @@ def recognise(mesh: MeshShape, tolerance: float | None = None) -> Recognised:
     return Recognised(shape, "faces", _face_count(shape), len(prepared.tris))
 
 
+def _hollowed(outer: MeshShape, cavities: list, tolerance: float):
+    """The solid of the outside with each cavity's cut out of it."""
+    from .geometry import (GeometryError, boolean_difference, is_valid,
+                           unwrap_compound, volume)
+    found = recognise(outer, tolerance)
+    shape, expected = found.shape, abs(volume(found.shape))
+    triangles = found.triangles
+    for cavity in cavities:
+        try:
+            inside = recognise(cavity, tolerance)
+        except RecogniseError as exc:
+            raise RecogniseError(f"the cavity inside it: {exc}") from exc
+        triangles += inside.triangles
+        expected -= abs(volume(inside.shape))
+        try:
+            shape = unwrap_compound(boolean_difference(shape, inside.shape))
+        except GeometryError as exc:
+            raise RecogniseError("the cavity inside it could not be cut "
+                                 "out") from exc
+    # each solid has been checked against its own mesh already, so what is
+    # left has to be exactly the one less the others
+    if (shape.ShapeType() != occ.SOLID or not is_valid(shape)
+            or abs(abs(volume(shape)) - expected) > 1e-6 * abs(expected)):
+        raise RecogniseError("the rebuilt solid does not match the mesh")
+    return Recognised(shape, found.kind, _face_count(shape), triangles,
+                      len(cavities))
+
+
 def convert_pieces(mesh: MeshShape, name: str, echo=None) -> list:
     """[(name, shape)] for each part of the mesh: a solid where one was
     recognised, the part itself, still a mesh, where not.
@@ -106,7 +147,8 @@ def convert_pieces(mesh: MeshShape, name: str, echo=None) -> list:
     The mesh is split into its parts first (core/mesh_parts.py), not into
     every piece: a real STL has many more pieces than parts. Shared by
     meshtobrep and the plugin, so both say the same things. A lone part
-    keeps the mesh's name; several are numbered, and what belongs to no
+    keeps the mesh's name, and is `mesh` itself where it was not
+    recognised; several are numbered, and what belongs to no
     part stays together as one loose mesh."""
     from .mesh_parts import smart_parts
     say = echo or (lambda _text: None)
@@ -127,6 +169,9 @@ def convert_pieces(mesh: MeshShape, name: str, echo=None) -> list:
         if len(parts) <= _NAMED:
             what = ("a straight extrusion" if found.kind == "extrusion"
                     else "flat faces")
+            if found.cavities:
+                what += (", hollow" if found.cavities == 1
+                         else f", {found.cavities} cavities")
             say(f"{label}: {found.triangles:,} triangles became "
                 f"{found.faces:,} faces ({what}).")
         out.append((label, found.shape))
@@ -157,7 +202,7 @@ def split_pieces(mesh: MeshShape) -> list:
     tris = canonical[np.asarray(mesh.triangles, np.int64)]
     if not len(tris):
         return [mesh]
-    from .mesh_parts import components
+    from .mesh_parts import components, submesh
     label = components(len(points), np.concatenate((tris[:, 0], tris[:, 1])),
                        np.concatenate((tris[:, 1], tris[:, 2])))
     owner = label[tris[:, 0]]
@@ -168,10 +213,7 @@ def split_pieces(mesh: MeshShape) -> list:
     piece_of = np.asarray(piece_of).ravel()
     pieces = []
     for k in np.argsort(-sizes, kind="stable"):
-        own = tris[piece_of == k]
-        used, local = np.unique(own, return_inverse=True)
-        pieces.append(MeshShape(points[used],
-                                np.asarray(local).reshape(-1, 3)))
+        pieces.append(submesh(mesh, mesh.triangles[piece_of == k]))
     return pieces
 
 
@@ -427,13 +469,16 @@ def _drop_collinear(pts, tolerance):
 
 def _fit_loop(pts, tolerance):
     """The segments a closed 2D outline is made of."""
+    on_circle = False
     if len(pts) >= _MIN_CIRCLE_POINTS:
         centre, r, miss = _fit_circle(pts)
         extent = float(np.ptp(pts, axis=0).max())
-        if miss <= tolerance and r < extent:
-            chord = float(np.linalg.norm(pts - np.roll(pts, 1, axis=0),
-                                         axis=1).max())
-            return [_Seg("circle", (centre,), r, _sagitta(r, chord))]
+        on_circle = miss <= tolerance and r < extent
+        if on_circle:
+            chords = np.linalg.norm(pts - np.roll(pts, 1, axis=0), axis=1)
+            if chords.max() <= _FLAT_CHORD * np.median(chords):
+                return [_Seg("circle", (centre,), r,
+                             _sagitta(r, float(chords.max())))]
     pts = _drop_collinear(pts, tolerance * 0.1)
     n = len(pts)
     before = pts - np.roll(pts, 1, axis=0)
@@ -444,6 +489,11 @@ def _fit_loop(pts, tolerance):
                                  (before * after).sum(axis=1)))
     ratio = np.maximum(lb, la) / np.maximum(np.minimum(lb, la), 1e-300)
     smooth = (np.abs(turn) < _SMOOTH_TURN_DEG) & (ratio < _SIMILAR_CHORDS)
+    if on_circle:
+        # round but for a flat or two: the flats' ends are corners, however
+        # gently a shallow one meets the arc
+        flat = la > _FLAT_CHORD * np.median(la)
+        smooth &= ~(flat | np.roll(flat, 1))
     if smooth.all() or not smooth.any():
         return [_Seg("line", (pts[i], pts[(i + 1) % n])) for i in range(n)]
     # start at a corner so no run of smooth points wraps past the end

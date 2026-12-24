@@ -262,6 +262,16 @@ def cmd_pointcloud(ctx):
         ctx.echo(f"{o.name}: {thinned.count:,} points kept.")
 
 
+def _put_pieces(ctx, o, pieces):
+    """Put [(name, shape)] in the scene in place of the object they came
+    from, each with its layer, colour, material and user text."""
+    with ctx.scene.batched():
+        for name, shape in pieces:
+            made = ctx.scene.add_from(shape, o)
+            ctx.scene.update(made.id, name=name)
+        ctx.scene.remove(o.id)
+
+
 @command("meshtobrep")
 def cmd_meshtobrep(ctx):
     """Convert closed meshes into solids with their flat faces and holes.
@@ -290,12 +300,10 @@ def cmd_meshtobrep(ctx):
     for o in objs:
         results = convert_pieces(o.shape, o.name, ctx.echo)
         if len(results) == 1:
-            ctx.scene.replace_shape(o.id, results[0][1])
+            if results[0][1] is not o.shape:    # else left as it was
+                ctx.scene.replace_shape(o.id, results[0][1])
         else:
-            with ctx.scene.batched():
-                for name, shape in results:
-                    ctx.scene.add(shape, name=name, layer_id=o.layer_id)
-                ctx.scene.remove(o.id)
+            _put_pieces(ctx, o, results)
         for _name, shape in results:
             if isinstance(shape, MeshShape):
                 meshes += 1
@@ -328,18 +336,17 @@ def cmd_meshparts(ctx):
         if len(found.parts) == 1 and found.loose is None:
             ctx.echo(f"{o.name} is one part.")
             continue
-        with ctx.scene.batched():
-            for k, part in enumerate(found.parts, 1):
-                ctx.scene.add(part, name=f"{o.name} part {k}",
-                              layer_id=o.layer_id)
-            if found.loose is not None:
-                ctx.scene.add(found.loose, name=f"{o.name} loose",
-                              layer_id=o.layer_id)
-            ctx.scene.remove(o.id)
+        pieces = [(f"{o.name} part {k}", part)
+                  for k, part in enumerate(found.parts, 1)]
+        if found.loose is not None:
+            pieces.append((f"{o.name} loose", found.loose))
+        _put_pieces(ctx, o, pieces)
         ctx.echo(f"{o.name}: {found.pieces:,} pieces make "
                  f"{len(found.parts):,} parts ({found.closed:,} closed "
                  f"pieces; {found.folded:,} open pieces and fragments "
                  f"joined the part around them"
+                 + (f"; {found.cavities:,} hollows kept inside theirs"
+                    if found.cavities else "")
                  + (", the rest kept as loose" if found.loose is not None
                     else "") + ").")
 
@@ -355,11 +362,8 @@ def cmd_splitdisjointmesh(ctx):
         if len(pieces) == 1:
             ctx.echo(f"{o.name} is already one piece.")
             continue
-        with ctx.scene.batched():
-            for k, piece in enumerate(pieces, 1):
-                ctx.scene.add(piece, name=f"{o.name} {k}",
-                              layer_id=o.layer_id)
-            ctx.scene.remove(o.id)
+        _put_pieces(ctx, o, [(f"{o.name} {k}", piece)
+                             for k, piece in enumerate(pieces, 1)])
         made += len(pieces)
         ctx.echo(f"{o.name}: split into {len(pieces)} pieces.")
     if made:

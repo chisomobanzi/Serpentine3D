@@ -184,3 +184,119 @@ def test_method_faceted_still_gives_one_face_per_triangle(tmp_path):
     doc.add(mesh, name="Box")
     doc.run("meshtobrep", ["Method=Faceted", "Box", ""])
     assert len(g.faces_of(doc.get("Box").shape)) == len(mesh.triangles)
+
+
+def _half_round(cut_at=0.0):
+    """A radius-10, height-20 cylinder with everything past x = cut_at gone."""
+    return g.boolean_difference(g.make_cylinder((0, 0, 0), 10, 20),
+                                g.make_box((cut_at, -20, -1), 40, 40, 22))
+
+
+def test_a_half_cylinder_keeps_its_flat_side(tmp_path):
+    # the flat side's ends are on the circle too, so the whole outline fits
+    # one: it came back as the full cylinder, twice the volume
+    mesh = _as_stl(_half_round(), tmp_path)
+    found = recognise(mesh)
+    assert found.kind == "extrusion"
+    assert found.faces == 4                 # two caps, the round, the flat
+    assert _cylinder_radii(found.shape) == pytest.approx([10], abs=1e-3)
+    assert g.volume(found.shape) == pytest.approx(math.pi * 100 * 20 / 2,
+                                                  rel=1e-4)
+    assert g.volume(found.shape) == pytest.approx(mesh.volume(), rel=5e-3)
+
+
+@pytest.mark.parametrize("cut_at", [-5.0, 5.0, 9.0, 9.8])
+def test_a_round_bar_with_a_flat_keeps_it(cut_at, tmp_path):
+    shape = _half_round(cut_at)
+    found = recognise(_as_stl(shape, tmp_path))
+    assert found.faces == 4
+    assert g.volume(found.shape) == pytest.approx(g.volume(shape), rel=1e-4)
+
+
+def test_a_d_shaped_hole_keeps_its_flat(tmp_path):
+    hole = g.boolean_difference(g.make_cylinder((20, 20, -1), 6, 12),
+                                g.make_box((23, 0, -2), 20, 40, 14))
+    plate = g.boolean_difference(g.make_box((0, 0, 0), 40, 40, 10), hole)
+    found = recognise(_as_stl(plate, tmp_path))
+    assert found.faces == 8
+    assert g.volume(found.shape) == pytest.approx(g.volume(plate), rel=1e-4)
+
+
+def _hollow_box():
+    return g.boolean_difference(g.make_box((-5, -5, -5), 10, 10, 10),
+                                g.make_box((-4, -4, -4), 8, 8, 8))
+
+
+def test_an_enclosed_cavity_stays_empty(tmp_path):
+    # the inner wall is a closed piece of its own; taken for a part, it came
+    # back as a second solid filling the hole
+    mesh = _as_stl(_hollow_box(), tmp_path)
+    assert mesh.volume() == pytest.approx(488)
+    doc = Document()
+    doc.add(mesh, name="Box")
+    said = doc.run("meshtobrep", ["Box", ""])
+    assert len(doc.scene.all()) == 1
+    shape = doc.get("Box").shape
+    assert doc.get("Box").kind == "solid"
+    assert g.is_valid(shape)
+    assert g.volume(shape) == pytest.approx(488)
+    assert len(g.faces_of(shape)) == 12
+    assert any("hollow" in s for s in said)
+
+
+def test_a_mesh_wound_inside_out_keeps_its_cavity_too(tmp_path):
+    mesh = _as_stl(_hollow_box(), tmp_path)
+    found = recognise(MeshShape(mesh.vertices, mesh.triangles[:, ::-1]))
+    assert found.cavities == 1
+    assert g.volume(found.shape) == pytest.approx(488)
+
+
+def test_a_hollow_part_whose_cavity_cannot_be_rebuilt_stays_a_mesh(tmp_path):
+    shape = g.boolean_difference(g.make_box((-5, -5, -5), 10, 10, 10),
+                                 g.make_sphere((0, 0, 0), 4))
+    mesh = _as_stl(shape, tmp_path)
+    doc = Document()
+    doc.add(mesh, name="Box")
+    said = doc.run("meshtobrep", ["Box", ""])
+    assert len(doc.scene.all()) == 1
+    assert doc.get("Box").shape is mesh
+    assert any("left as a mesh, the cavity inside it" in s for s in said)
+
+
+def _with_looks(doc, shape, name):
+    obj = doc.scene.add(shape, name=name)
+    doc.scene.update(obj.id, color=(0.9, 0.2, 0.1),
+                     material={"metallic": 0.7},
+                     user_text={"supplier": "Acme"})
+
+
+@pytest.mark.parametrize("command, answers", [
+    ("meshtobrep", ["Pair", ""]),
+    ("meshparts", ["Pair", "", ""]),
+    ("splitdisjointmesh", ["Pair", ""]),
+])
+def test_what_is_split_off_keeps_the_objects_attributes(command, answers,
+                                                        tmp_path):
+    from serpentine3d.core.mesh import merge
+    doc = Document()
+    _with_looks(doc, merge([
+        _as_stl(g.make_box((0, 0, 0), 10, 10, 10), tmp_path, "a"),
+        _as_stl(g.make_box((50, 0, 0), 10, 10, 10), tmp_path, "b")]), "Pair")
+    doc.run(command, answers)
+    made = doc.scene.all()
+    assert len(made) == 2
+    for obj in made:
+        assert obj.name.startswith("Pair ")
+        assert obj.color == (0.9, 0.2, 0.1)
+        assert obj.material == {"metallic": 0.7}
+        assert obj.user_text == {"supplier": "Acme"}
+
+
+def test_a_mesh_that_is_not_converted_is_left_untouched():
+    normals = np.array([[0, 0.6, 0.8]] * 3)
+    mesh = MeshShape([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]], normals)
+    doc = Document()
+    doc.add(mesh, name="Sheet")
+    doc.run("meshtobrep", ["Sheet", ""])
+    assert doc.get("Sheet").shape is mesh
+    assert np.array_equal(doc.get("Sheet").shape.normals, normals)
