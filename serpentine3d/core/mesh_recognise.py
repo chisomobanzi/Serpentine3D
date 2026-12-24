@@ -322,6 +322,33 @@ def _boundary_loops(tris: np.ndarray, n_points: int) -> list | None:
 
 # --- pass 1: a straight extrusion -------------------------------------------
 
+def _on_outline(points, edges, tolerance):
+    """Does every projected wall vertex lie on a segment of the cap?"""
+    # Split large batches and discard edges outside each batch's box.
+    # A mesh with many holes should not need a points x edges array.
+    if len(points) > 1 and len(points) * len(edges) > 16384:
+        axis = np.ptp(points, axis=0).argmax()
+        mid = len(points) // 2
+        order = np.argpartition(points[:, axis], mid)
+        for indices in (order[:mid], order[mid:]):
+            pts = points[indices]
+            lo, hi = pts.min(0) - tolerance, pts.max(0) + tolerance
+            near = ((edges.min(axis=1) <= hi) &
+                    (edges.max(axis=1) >= lo)).all(axis=1)
+            if not _on_outline(pts, edges[near], tolerance):
+                return False
+        return True
+
+    # The opposite cap may split a straight edge at different points.
+    delta = edges[:, 1] - edges[:, 0]
+    length2 = np.einsum("ij,ij->i", delta, delta)
+    offset = points[:, None, :] - edges[:, 0]
+    dot = np.einsum("ijk,jk->ij", offset, delta)
+    t = np.divide(dot, length2, out=np.zeros_like(dot), where=length2 > 0)
+    gap = offset - np.clip(t, 0, 1)[:, :, None] * delta
+    return (np.linalg.norm(gap, axis=2) <= tolerance).any(axis=1).all()
+
+
 def _extrusion(m: _Prepared, axis: np.ndarray, tolerance: float):
     heights = m.points @ axis
     low, high = float(heights.min()), float(heights.max())
@@ -332,12 +359,14 @@ def _extrusion(m: _Prepared, axis: np.ndarray, tolerance: float):
     top = np.all(np.abs(at - high) <= tolerance, axis=1)
     if not bottom.any() or not top.any():
         return None
-    # A wall stands square to the caps: seen along the axis it has no area.
-    # Measured as a width rather than an angle, because the narrow triangles
-    # walls are made of turn float32 rounding into large angular errors.
+    # Seen along the axis a square wall projects to a line. Measure the
+    # triangle's width in that same plane: its 3D span can be the entire
+    # depth of a bore, hiding a sizeable sideways shift at the far end.
+    frame = _Frame(axis, low)
+    uv = frame.flatten(m.points)
     walls = ~(bottom | top)
     if walls.any():
-        p = m.points[m.tris[walls]]
+        p = uv[m.tris[walls]]
         span = np.linalg.norm(p - np.roll(p, 1, axis=1), axis=2).max(axis=1)
         flat = np.abs(m.cross[walls] @ axis)
         if np.any(flat > 2 * tolerance * np.maximum(span, tolerance)):
@@ -345,8 +374,15 @@ def _extrusion(m: _Prepared, axis: np.ndarray, tolerance: float):
     loops = _boundary_loops(m.tris[bottom], len(m.points))
     if not loops:
         return None
-    frame = _Frame(axis, low)
-    outlines = [frame.flatten(m.points[loop]) for loop in loops]
+    outlines = [uv[loop] for loop in loops]
+    # Small shifts across successive strips can add up. The far rim and
+    # every intermediate row must still project onto the bottom outline.
+    rim = np.unique(m.tris[walls])
+    rim = rim[heights[rim] > low + tolerance]
+    edges = np.concatenate([np.stack((o, np.roll(o, -1, axis=0)), axis=1)
+                            for o in outlines])
+    if not _on_outline(uv[rim], edges, tolerance):
+        return None
     profile = _nest(outlines)
     if profile is None:
         return None

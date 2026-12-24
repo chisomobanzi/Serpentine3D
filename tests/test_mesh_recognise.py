@@ -222,6 +222,67 @@ def test_a_d_shaped_hole_keeps_its_flat(tmp_path):
     assert g.volume(found.shape) == pytest.approx(g.volume(plate), rel=1e-4)
 
 
+@pytest.mark.parametrize("enclosed", [False, True])
+def test_an_angled_bore_keeps_its_offset_or_stays_a_mesh(tmp_path, enclosed):
+    """Straightening a bore can move its exit by a radius at the same volume."""
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.TopAbs import TopAbs_State
+    from OCP.gp import gp_Pnt
+
+    block = g.make_box((-20, -20, 0), 40, 40, 100)
+    radius, shift = (6, 0.15) if enclosed else (1, 1)
+    drill = g.make_cylinder((-shift / 100, 0, -1), radius, 102,
+                            (shift, 0, 100))
+    if enclosed:
+        drill = g.boolean_intersection(
+            drill, g.make_box((-12, -12, 1), 24, 24, 98))
+    part = g.boolean_difference(block, drill)
+    mesh = _as_stl(part, tmp_path)
+    doc = Document()
+    doc.add(mesh, name="Part")
+    doc.run("meshtobrep", ["Part", ""])
+    assert len(doc.objects()) == 1
+    result = doc.get("Part").shape
+    if result is mesh:
+        return
+
+    # Near the far end, these points swap sides of the wall if the bore
+    # is rebuilt from its bottom circle alone.
+    def inside(shape, x):
+        return BRepClass3d_SolidClassifier(
+            shape, gp_Pnt(x, 0, 98), 1e-6).State() == TopAbs_State.TopAbs_IN
+
+    probes = (radius + shift / 2, -radius + shift / 2)
+    assert [inside(part, x) for x in probes] == [False, True]
+    assert [inside(result, x) for x in probes] == [False, True]
+
+
+@pytest.mark.parametrize("shift", [0.0, 0.01])
+def test_small_offsets_between_strips_of_a_wall_do_not_add_up(shift):
+    # Each of 20 strips leans by less than the fitting tolerance.
+    # The top as a whole can still be well away from the bottom.
+    n = 32
+    angles = np.arange(n) * (2 * math.pi / n)
+    points = [(10 * math.cos(a) + t * shift, 10 * math.sin(a), 50 * t)
+              for t in np.linspace(0, 1, 21) for a in angles]
+    triangles = []
+    for i in range(20):
+        for j in range(n):
+            a, b = i * n + j, i * n + (j + 1) % n
+            triangles.extend([(a, b, b + n), (a, b + n, a + n)])
+    end = 20 * n
+    for j in range(1, n - 1):
+        triangles.extend([(0, j + 1, j), (end, end + j, end + j + 1)])
+    mesh = MeshShape(points, triangles)
+    doc = Document()
+    doc.add(mesh, name="Bar")
+    doc.run("meshtobrep", ["Bar", ""])
+    bar = doc.get("Bar")
+    if not shift:
+        assert bar.kind == "solid" and len(g.faces_of(bar.shape)) == 3
+    assert g.bbox(bar.shape)[1][0] == pytest.approx(10 + shift, abs=1e-3)
+
+
 def _hollow_box():
     return g.boolean_difference(g.make_box((-5, -5, -5), 10, 10, 10),
                                 g.make_box((-4, -4, -4), 8, 8, 8))
