@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- **Split a mesh into parts** with `meshparts` (#270). Each closed part keeps
+  its cavities and nearby fragments. Set a minimum size to group smaller
+  pieces with the part around them, or use `splitdisjointmesh` to get every
+  disconnected piece separately.
+
 ### Changed
+
+- **`meshtobrep` rebuilds editable solids from closed meshes** (#184, #270).
+  It recognises straight extrusions with round holes and slots, merges flat
+  faces, and keeps parts it cannot rebuild as meshes. Choose `Method=Faceted`
+  for the previous conversion with one face per triangle.
 
 - **The Windows installer is signed**, with a certificate from SignPath
   Foundation, so Windows shows a verified publisher instead of an unknown one.

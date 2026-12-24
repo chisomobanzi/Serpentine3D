@@ -272,20 +272,112 @@ def cmd_pointcloud(ctx):
         ctx.echo(f"{o.name}: {thinned.count:,} points kept.")
 
 
+def _put_pieces(ctx, o, pieces):
+    """Put [(name, shape)] in the scene in place of the object they came
+    from, each with its layer, colour, material and user text."""
+    with ctx.scene.batched():
+        for name, shape in pieces:
+            made = ctx.scene.add_from(shape, o)
+            ctx.scene.update(made.id, name=name)
+        ctx.scene.remove(o.id)
+
+
 @command("meshtobrep", label="Mesh to polysurface")
 def cmd_meshtobrep(ctx):
-    """Sew meshes into polysurfaces, one flat face to a triangle (slow for
-    big meshes)."""
-    objs = yield SelectReq("Select meshes to convert", kinds=("mesh",))
+    """Convert closed meshes into solids with their flat faces and holes.
+
+    The mesh is split into its parts first (as meshparts does). A straight
+    extrusion comes back as its outline extruded, holes as true cylinders;
+    otherwise coplanar triangles merge into single faces. A piece with too
+    little to find stays a mesh. Method=Faceted converts triangle by
+    triangle instead, as this command always used to."""
+    objs = yield SelectReq("Select meshes to convert", kinds=("mesh",),
+                           choices={"Method": ["Recognise", "Faceted"]})
     from ..core.mesh import brep_from_mesh
-    done = 0
+    if ctx.opt("Method", "Recognise") == "Faceted":
+        done = 0
+        for o in objs:
+            try:
+                ctx.scene.replace_shape(o.id, brep_from_mesh(o.shape))
+                done += 1
+            except g.GeometryError as exc:
+                ctx.echo(f"{o.name}: {exc}")
+        ctx.echo(f"Converted {done} mesh(es) to BREP.")
+        return
+    from ..core.mesh import MeshShape
+    from ..core.mesh_recognise import convert_pieces
+    solids = meshes = 0
     for o in objs:
-        try:
-            ctx.scene.replace_shape(o.id, brep_from_mesh(o.shape))
-            done += 1
-        except g.GeometryError as exc:
-            ctx.echo(f"{o.name}: {exc}")
-    ctx.echo(f"Converted {done} mesh(es) to BREP.")
+        results = convert_pieces(o.shape, o.name, ctx.echo)
+        if len(results) == 1:
+            if results[0][1] is not o.shape:    # else left as it was
+                ctx.scene.replace_shape(o.id, results[0][1])
+        else:
+            _put_pieces(ctx, o, results)
+        for _name, shape in results:
+            if isinstance(shape, MeshShape):
+                meshes += 1
+            else:
+                solids += 1
+    ctx.echo(f"{solids} solid(s) made"
+             + (f", {meshes} part(s) left as meshes." if meshes else "."))
+
+
+@command("meshparts")
+def cmd_meshparts(ctx):
+    """Split meshes into their parts: each closed piece with what belongs
+    to it.
+
+    An STL of an assembly holds far more pieces than parts: open surfaces
+    and fragments left by the export. Each closed piece is a part, and
+    every other piece joins the smallest part around it. Asks for the
+    smallest part to keep separate: a closed piece smaller than that (its
+    box's diagonal) joins the part around it too; Enter keeps every one.
+    Unlike splitdisjointmesh, which makes one object of every piece."""
+    from ..core.mesh_parts import smart_parts
+    from .base import LengthReq
+    objs = yield SelectReq("Select meshes to split into parts",
+                           kinds=("mesh",))
+    smallest = yield LengthReq("Smallest part to keep separate (Enter "
+                               "keeps every closed piece)", default=0.0,
+                               minimum=0.0)
+    for o in objs:
+        found = smart_parts(o.shape, smallest=float(smallest or 0.0))
+        if len(found.parts) == 1 and found.loose is None:
+            ctx.echo(f"{o.name} is one part.")
+            continue
+        pieces = [(f"{o.name} part {k}", part)
+                  for k, part in enumerate(found.parts, 1)]
+        if found.loose is not None:
+            pieces.append((f"{o.name} loose", found.loose))
+        _put_pieces(ctx, o, pieces)
+        ctx.echo(f"{o.name}: {found.pieces:,} pieces make "
+                 f"{len(found.parts):,} parts ({found.closed:,} closed "
+                 f"pieces; {found.folded:,} open pieces and fragments "
+                 f"joined the part around them"
+                 + (f"; {found.cavities:,} hollows kept inside theirs"
+                    if found.cavities else "")
+                 + (", the rest kept as loose" if found.loose is not None
+                    else "") + ").")
+
+
+@command("splitdisjointmesh")
+def cmd_splitdisjointmesh(ctx):
+    """Split meshes into their separate pieces, one object each."""
+    objs = yield SelectReq("Select meshes to split", kinds=("mesh",))
+    from ..core.mesh_recognise import split_pieces
+    made = 0
+    for o in objs:
+        pieces = split_pieces(o.shape)
+        if len(pieces) == 1:
+            ctx.echo(f"{o.name} is already one piece.")
+            continue
+        _put_pieces(ctx, o, [(f"{o.name} {k}", piece)
+                             for k, piece in enumerate(pieces, 1)])
+        made += len(pieces)
+        ctx.echo(f"{o.name}: split into {len(pieces)} pieces.")
+    if made:
+        ctx.echo(f"Made {made} mesh(es).")
 
 
 @command("breptomesh", aliases=("meshify",), label="To mesh")
