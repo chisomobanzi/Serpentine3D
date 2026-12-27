@@ -38,6 +38,39 @@ CI runs the suite on Python 3.12 plus a `serp3d-batch` smoke test.
 PRs need green CI; if you change behaviour, add or update a test that
 would have caught the regression.
 
+## Building a portable Windows ZIP
+
+From an x86-64 Windows Python 3.12 environment with the project and its
+dependencies installed, run:
+
+```powershell
+cd packaging/windows
+powershell -ExecutionPolicy Bypass -File build-installer.ps1 -Package Portable
+```
+
+Find the ZIP in `packaging/windows/Output`. Extract it and run `serp3d.exe`.
+The portable ZIP starts with Mesa Zink over Vulkan. Run
+`launch-with-direct3d.cmd` to select Mesa over Direct3D 12. The build downloads
+the pinned Mesa archives, checks their SHA-256 hashes, and includes the
+license notices. It checks the executable architecture and runs the bundled
+self-test from a fresh extraction with each renderer selected. The
+**Build Windows installer** workflow provides an x86-64 ZIP artifact
+and attaches it when a release is published.
+
+To use your own app-local renderers, pass `-OpenGLDirectory` and
+`-Direct3DDirectory`. Supply the target architecture's `opengl32.dll`,
+companion libraries and license notices in each directory.
+
+On a Windows desktop with GPU drivers, the extracted executable can capture
+the Shaded and Rendered modes of a model in a hidden viewport:
+
+```powershell
+Start-Process .\serp3d.exe -Wait -ArgumentList '--selftest-graphics "C:\models\vase.serp" "C:\captures\vulkan"'
+Start-Process .\serp3d.exe -Wait -ArgumentList '--direct3d12 --selftest-graphics "C:\models\vase.serp" "C:\captures\direct3d"'
+```
+
+Each output folder includes `renderer.txt` and the two PNGs.
+
 ## Where things live
 
 ```
