@@ -1,6 +1,6 @@
 name: Build Windows installer
 
-# Builds the PyInstaller bundle + Inno Setup installer on a Windows runner.
+# Builds a portable ZIP and the Inno Setup installer on a Windows runner.
 # - workflow_dispatch: build and expose the .exe as a downloadable artifact.
 # - release published: also attach the .exe straight to that release.
 #
@@ -53,11 +53,18 @@ jobs:
       - name: Install Inno Setup 6
         run: choco install innosetup --no-progress -y
 
-      - name: Build installer
+      - name: Build installer and portable ZIP
         working-directory: packaging/windows
         env:
           QT_QPA_PLATFORM: offscreen     # headless runner: no display for the selftest
-        run: powershell -ExecutionPolicy Bypass -File build-installer.ps1 -Python python
+        run: powershell -ExecutionPolicy Bypass -File build-installer.ps1 -Python python -Package Both
+
+      - name: Upload portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Serpentine3D-Portable-x86_64
+          path: packaging/windows/Output/Serpentine3D-Portable-x86_64.zip
+          if-no-files-found: error
 
       - name: Read the version from pyproject.toml
         id: version

@@ -8,7 +8,10 @@ from PyInstaller.utils.hooks import collect_dynamic_libs
 
 # OCP.pyd links against the VTK runtime shipped in the vtkmodules wheel;
 # nothing imports vtk from Python, so collect the DLLs explicitly.
-vtk_bins = collect_dynamic_libs("vtkmodules")
+vtk_bins = (collect_dynamic_libs("vtkmodules")
+            if importlib.util.find_spec("vtkmodules") else [])
+# A locally built OCP wheel can carry its DLLs alongside the extension.
+ocp_bins = collect_dynamic_libs("OCP")
 # libE57 needs the Xerces XML runtime shipped beside its extension.
 e57_bins = collect_dynamic_libs("pye57")
 
@@ -23,7 +26,7 @@ version_file = str(make_version_info.main())
 a = Analysis(
     ["serp3d_entry.py"],
     pathex=[],
-    binaries=vtk_bins + e57_bins,
+    binaries=vtk_bins + ocp_bins + e57_bins,
     datas=[],
     hiddenimports=[],
     # A hook here replaces contrib's hook of the same name: hook-OpenGL.py

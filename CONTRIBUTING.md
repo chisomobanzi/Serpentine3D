@@ -38,6 +38,50 @@ CI runs the suite on Python 3.12 plus a `serp3d-batch` smoke test.
 PRs need green CI; if you change behaviour, add or update a test that
 would have caught the regression.
 
+## Building a portable Windows ZIP
+
+From a Windows Python 3.12 environment that matches the target architecture
+and has the project and its dependencies installed, run:
+
+```powershell
+cd packaging/windows
+powershell -ExecutionPolicy Bypass -File build-installer.ps1 -Package Portable
+```
+
+Find the ZIP in `packaging/windows/Output`. Extract it and run `serp3d.exe`.
+The portable ZIP starts with Mesa Zink over Vulkan. Run
+`launch-with-direct3d.cmd` to select Mesa over Direct3D 12. The build downloads
+the pinned Mesa archives, checks their SHA-256 hashes, and includes the
+license notices. It checks the executable architecture and runs the bundled
+self-test from a fresh extraction with each renderer selected. The
+**Build Windows installer** workflow provides an x86-64 ZIP artifact.
+
+For ARM64, supply native OCP, pye57 and Shapely wheels built from source.
+Build OCP against upstream [Open CASCADE 7.9.3][occt-793]. In particular,
+use an upstream `libTKBool.dll` with the CLANGARM64 OCP build. The MSYS2
+7.9.3-3 [edge-list patch][occt-edge-patch] removes an edge twice when Patch
+closes a boundary. For an existing 7.9.3 CLANGARM64 OCP build, rebuild the
+`TKBool` target from the upstream 7.9.3 source with the same toolchain
+and use that DLL in the wheel's `OCP` directory. The packaged self-test
+fits a surface to that four-curve boundary.
+
+To use your own app-local renderers, pass `-OpenGLDirectory` and
+`-Direct3DDirectory`. Supply the target architecture's `opengl32.dll`,
+companion libraries and license notices in each directory.
+
+On a Windows desktop with GPU drivers, the extracted executable can capture
+the Shaded and Rendered modes of a model in a hidden viewport:
+
+```powershell
+Start-Process .\serp3d.exe -Wait -ArgumentList '--selftest-graphics "C:\models\vase.serp" "C:\captures\vulkan"'
+Start-Process .\serp3d.exe -Wait -ArgumentList '--direct3d12 --selftest-graphics "C:\models\vase.serp" "C:\captures\direct3d"'
+```
+
+Each output folder includes `renderer.txt` and the two PNGs.
+
+[occt-793]: https://github.com/Open-Cascade-SAS/OCCT/tree/V7_9_3
+[occt-edge-patch]: https://github.com/msys2/MINGW-packages/blob/master/mingw-w64-opencascade/0003-BRepFill_Filling-WireFromList-We-can-t-assume-that-a.patch
+
 ## Where things live
 
 ```
