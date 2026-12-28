@@ -8,6 +8,14 @@ $ErrorActionPreference = "Stop"
 $source = (Resolve-Path -LiteralPath $SourceDirectory).Path
 $toolchain = (Resolve-Path -LiteralPath $ClangArm64Directory).Path
 $build = (New-Item -ItemType Directory -Force $BuildDirectory).FullName
+
+# BRepFill_Filling.cxx is identical across several 7.9 releases.
+$versionFile = Join-Path $source "adm/cmake/version.cmake"
+$versionHash = "4ba0a252e976cb19d342baa80166bf24c17329c3c565bf337d85399e4aa99eea"
+if (!(Test-Path -LiteralPath $versionFile -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $versionFile).Hash -ne $versionHash) {
+    throw "Expected adm/cmake/version.cmake from the upstream Open CASCADE 7.9.3 (V7_9_3) source archive."
+}
 $filling = Join-Path $source "src/BRepFill/BRepFill_Filling.cxx"
 $upstreamHash = "2219157cad723a4bd2d052303aace0c1636958aa0da23cad4911d01c978a4eb7"
 if ((Get-FileHash -LiteralPath $filling).Hash -ne $upstreamHash) {

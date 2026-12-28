@@ -7,8 +7,10 @@ upstream Open CASCADE 7.9.3 in the CLANGARM64 OCP wheel.
 
 Extract the [upstream source archive][upstream] into a fresh directory.
 Use the same CLANGARM64 toolchain and dependencies used for the native OCP
-wheel. The build script adjusts the aligned allocator guards for MinGW
-in the extracted source directory and builds the `TKBool` target.
+wheel. The script checks `adm/cmake/version.cmake` and
+`src/BRepFill/BRepFill_Filling.cxx` against the 7.9.3 archive. It then
+adjusts the aligned allocator guards for MinGW in the extracted source
+directory and builds the `TKBool` target.
 
 ```powershell
 cd packaging/windows
