@@ -3543,6 +3543,19 @@ def _selftest() -> int:
         scene = Scene()
         obj = scene.add(g.make_box((0, 0, 0), 10, 10, 10), name="Box")
         scene.replace_shape(obj.id, g.fillet_edges(obj.shape, radius=1.0))
+        # A downstream OCCT edge-list patch can crash the Windows ARM64
+        # kernel while it closes the boundary of a Patch surface.
+        points = [
+            [(0, 0, 0), (5, 0, 2), (10, 0, 0)],
+            [(10, 0, 0), (10, 5, 3), (10, 10, 0)],
+            [(10, 10, 0), (5, 10, 2), (0, 10, 0)],
+            [(0, 10, 0), (0, 5, 3), (0, 0, 0)],
+        ]
+        patch = g.patch_surface([g.make_interp_curve(edge) for edge in points])
+        area = g.surface_area(patch)
+        if g.shape_kind(patch) != "surface" or not area > 100:
+            raise RuntimeError(f"unexpected Patch surface area: {area}")
+        lines.append(f"patch: {area:.1f}")
         with tempfile.TemporaryDirectory() as tmp:
             step = os.path.join(tmp, "selftest.step")
             fileio.export_file(scene, step)
