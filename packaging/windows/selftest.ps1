@@ -6,6 +6,7 @@
 # Start-Process -Wait waits, and the report has to say SELFTEST OK.
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
+    [switch]$CheckRenderer,
     [switch]$Direct3D
 )
 $ErrorActionPreference = "Stop"
@@ -22,4 +23,11 @@ if ($run.ExitCode -ne 0) { throw "selftest of $Exe exited $($run.ExitCode)" }
 if (-not (Test-Path $report) -or
     -not (Select-String -Path $report -Pattern "SELFTEST OK" -SimpleMatch -Quiet)) {
     throw "selftest of $Exe failed"
+}
+
+if ($CheckRenderer) {
+    $folder = if ($Direct3D) { "graphics-direct3d" } else { "graphics" }
+    if ((Get-Content -LiteralPath $report) -notcontains "renderer: $folder") {
+        throw "The self-test did not load $folder/opengl32.dll"
+    }
 }

@@ -52,24 +52,33 @@ Find the ZIP in `packaging/windows/Output`. Extract it and run `serp3d.exe`.
 The portable ZIP starts with Mesa Zink over Vulkan. Run
 `launch-with-direct3d.cmd` to select Mesa over Direct3D 12. The build downloads
 the pinned Mesa archives, checks their SHA-256 hashes, and includes the
-license notices. It checks the executable architecture and runs the bundled
-self-test from a fresh extraction with each renderer selected. The
-**Build Windows installer** workflow provides an x86-64 ZIP artifact
-and attaches it when a release is published.
+license notices. It reuses verified downloads, replaces corrupt archives
+and stages both drivers in clean directories. The build checks the
+executable architecture, extracts the ZIP, runs the application self-test,
+and loads each selected DLL to check its OpenGL and WGL entry points.
+These checks run without a GPU. The **Build Windows installer** workflow
+provides an x86-64 ZIP artifact and attaches it when a release is published.
 
 To use your own app-local renderers, pass `-OpenGLDirectory` and
 `-Direct3DDirectory`. Supply the target architecture's `opengl32.dll`,
 companion libraries and license notices in each directory.
 
-On a Windows desktop with GPU drivers, the extracted executable can capture
-the Shaded and Rendered modes of a model in a hidden viewport:
+On a Windows desktop with Vulkan and Direct3D 12 drivers, add
+`-TestGraphics` to the portable build command. Before publishing the ZIP,
+the build draws `website/samples/vase.serp` in Shaded and Rendered modes
+with each driver. It checks the active renderer name and both images,
+allowing up to one minute per driver.
+
+To keep the images or test another model, run the extracted executable
+from the folder containing `serp3d.exe`.
 
 ```powershell
 Start-Process .\serp3d.exe -Wait -ArgumentList '--selftest-graphics "C:\models\vase.serp" "C:\captures\vulkan"'
 Start-Process .\serp3d.exe -Wait -ArgumentList '--direct3d12 --selftest-graphics "C:\models\vase.serp" "C:\captures\direct3d"'
 ```
 
-Each output folder includes `renderer.txt` and the two PNGs.
+Each successful run writes `renderer.txt` and the two PNGs. A failed
+capture exits with a nonzero code and writes `error.txt` when possible.
 
 ## Where things live
 

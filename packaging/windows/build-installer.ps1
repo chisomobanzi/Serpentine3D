@@ -6,7 +6,8 @@ param(
     [ValidateSet("Installer", "Portable", "Both")]
     [string]$Package = "Installer",
     [string]$OpenGLDirectory,
-    [string]$Direct3DDirectory
+    [string]$Direct3DDirectory,
+    [switch]$TestGraphics
 )
 $ErrorActionPreference = "Stop"
 
@@ -49,7 +50,8 @@ Write-Host "=== bundle selftest ==="
 
 if ($Package -ne "Installer") {
     & (Join-Path $PSScriptRoot "package-portable.ps1") -Architecture $architecture `
-        -OpenGLDirectory $OpenGLDirectory -Direct3DDirectory $Direct3DDirectory
+        -OpenGLDirectory $OpenGLDirectory -Direct3DDirectory $Direct3DDirectory `
+        -TestGraphics:$TestGraphics
     if ($Package -eq "Portable") { return }
 }
 

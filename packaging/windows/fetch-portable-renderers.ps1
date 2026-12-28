@@ -22,25 +22,46 @@ $cache = (New-Item -ItemType Directory -Force $Directory).FullName
 
 function Get-Archive([string]$Url, [string]$Hash) {
     $file = Join-Path $cache ($Url.Split("/")[-1])
-    if (-not (Test-Path -LiteralPath $file)) {
-        & curl.exe -fsSL --retry 2 -o $file $Url
-        if ($LASTEXITCODE -ne 0) { throw "Could not download $Url" }
+    if ((Test-Path -LiteralPath $file -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $Hash) {
+        return $file
     }
-    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $Hash) {
-        throw "Unexpected SHA-256 for $file"
+    # Only publish a complete, verified download. A cache left by an older
+    # interrupted build is replaced on the next successful fetch.
+    $partial = Join-Path $cache ([IO.Path]::GetRandomFileName())
+    try {
+        & curl.exe -fsSL --retry 2 -o $partial $Url
+        if ($LASTEXITCODE -ne 0) { throw "Could not download $Url" }
+        if ((Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $Hash) {
+            throw "Unexpected SHA-256 for $Url"
+        }
+        Move-Item -LiteralPath $partial -Destination $file -Force
+    } finally {
+        Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue
     }
     return $file
 }
 
+# Only archives are reusable. Packaging copies each generated directory
+# recursively, so even the license tree must start empty.
+function New-Stage([string]$Name) {
+    $path = Join-Path $cache "$Name-$Architecture"
+    if (Test-Path -LiteralPath $path) {
+        Remove-Item -LiteralPath $path -Recurse -Force
+    }
+    return (New-Item -ItemType Directory -Path $path).FullName
+}
+
 $sourceArchive = Get-Archive $source "36d5dd6f96244ceb3ab27e93cd20da63c8c57800151d032955d4d7adc81df025"
-& tar.exe -xf $sourceArchive -C $cache "mesa-$version/docs/license.rst" "mesa-$version/licenses"
+$stage = New-Stage "notices"
+& tar.exe -xf $sourceArchive -C $stage "mesa-$version/docs/license.rst" "mesa-$version/licenses"
 if ($LASTEXITCODE -ne 0) { throw "Could not extract the Mesa license notices" }
-$notices = Join-Path $cache "mesa-$version"
+$notices = Join-Path $stage "mesa-$version"
 
 foreach ($renderer in "zink", "d3d12") {
     $hash = $hashes["$renderer-$platform"]
     $archive = Get-Archive "$release/download/$version/mesa-$renderer-$platform-$version.7z" $hash
-    $destination = (New-Item -ItemType Directory -Force (Join-Path $cache "$renderer-$Architecture")).FullName
+    $destination = New-Stage $renderer
     & tar.exe -xf $archive -C $destination opengl32.dll
     if ($LASTEXITCODE -ne 0) { throw "Could not extract $archive" }
     Copy-Item -LiteralPath "$notices/docs/license.rst" -Destination $destination -Force

@@ -5,6 +5,7 @@ param(
     [string]$Architecture,
     [string]$OpenGLDirectory,
     [string]$Direct3DDirectory,
+    [switch]$TestGraphics,
     [string]$BundleDirectory = (Join-Path $PSScriptRoot "dist\serp3d")
 )
 $ErrorActionPreference = "Stop"
@@ -23,6 +24,32 @@ function Assert-PeArchitecture([string]$Path) {
     } finally {
         $binary.Dispose()
     }
+}
+
+# A headless runner can load a DLL but cannot prove that Qt draws with it.
+function Test-Viewport([string]$Exe, [string]$Model, [string]$Backend) {
+    $capture = Join-Path $stage.FullName $Backend
+    $arguments = '--selftest-graphics "{0}" "{1}"' -f $Model, $capture
+    if ($Backend -eq "d3d12") { $arguments = "--direct3d12 $arguments" }
+    $run = Start-Process -FilePath $Exe -ArgumentList $arguments -PassThru
+    if (-not $run.WaitForExit(60000)) {
+        $run.Kill()
+        throw "Timed out rendering with $Backend"
+    }
+    if ($run.ExitCode -ne 0) {
+        Get-Content -LiteralPath "$capture/error.txt" -ErrorAction SilentlyContinue
+        throw "Graphics self-test failed for $Backend"
+    }
+    $renderer = Get-Content -LiteralPath "$capture/renderer.txt" -Raw
+    if ($renderer -notmatch $Backend) {
+        throw "Expected $Backend, got $renderer"
+    }
+    foreach ($mode in "shaded", "rendered") {
+        if ((Get-Item -LiteralPath "$capture/$mode.png").Length -eq 0) {
+            throw "Empty $mode capture for $Backend"
+        }
+    }
+    Write-Host "Graphics self-test passed for $renderer"
 }
 
 Assert-PeArchitecture (Join-Path $bundle "serp3d.exe")
@@ -61,9 +88,15 @@ try {
     $extracted = Join-Path $stage.FullName "check"
     [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $extracted)
     $exe = Join-Path $extracted "Serpentine3D\serp3d.exe"
-    & (Join-Path $PSScriptRoot "selftest.ps1") -Exe $exe
+    $test = Join-Path $PSScriptRoot "selftest.ps1"
+    & $test -Exe $exe -CheckRenderer:([bool]$OpenGLDirectory)
     if ($Direct3DDirectory) {
-        & (Join-Path $PSScriptRoot "selftest.ps1") -Exe $exe -Direct3D
+        & $test -Exe $exe -Direct3D -CheckRenderer
+    }
+    if ($TestGraphics) {
+        $model = (Resolve-Path -LiteralPath "$PSScriptRoot/../../website/samples/vase.serp").Path
+        if ($OpenGLDirectory) { Test-Viewport $exe $model "zink" }
+        if ($Direct3DDirectory) { Test-Viewport $exe $model "d3d12" }
     }
 
     $destination = Join-Path $out.FullName $name
