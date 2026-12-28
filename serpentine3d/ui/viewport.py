@@ -244,6 +244,9 @@ out vec3 vNormal;
 out vec3 vPosView;
 out float vCurv;
 out float vWorldZ;
+uniform vec3 uColor;
+uniform float uAlpha;
+flat out vec4 vColor;
 uniform int uClipCount;
 uniform vec4 uClips[4];
 out float gl_ClipDistance[4];
@@ -256,6 +259,7 @@ void main() {
     vPosView = (uView * vec4(pos, 1.0)).xyz;
     vCurv = curv;
     vWorldZ = nrm.z;
+    vColor = vec4(uColor, uAlpha);
 }
 """
 
@@ -265,8 +269,11 @@ in vec3 vNormal;
 in vec3 vPosView;
 in float vCurv;
 in float vWorldZ;
-uniform vec3 uColor;
-uniform float uAlpha;
+// Move the per-draw color through the vertex stage. On Zink, reading
+// these uniforms in this fragment shader can produce gray or see-through triangles.
+flat in vec4 vColor;
+#define uColor vColor.rgb
+#define uAlpha vColor.a
 uniform int uZebra;
 uniform int uDraft;         // 1 = draft-angle analysis
 uniform float uDraftCos;    // cos(90deg - required draft)

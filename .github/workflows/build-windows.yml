@@ -1,8 +1,8 @@
 name: Build Windows installer
 
-# Builds the PyInstaller bundle + Inno Setup installer on a Windows runner.
-# - workflow_dispatch: build and expose the .exe as a downloadable artifact.
-# - release published: also attach the .exe straight to that release.
+# Builds a portable ZIP and the Inno Setup installer on a Windows runner.
+# - workflow_dispatch: expose the installer and x86-64 ZIP as artifacts.
+# - release published: also attach those builds to that release.
 #
 # The installer is signed through SignPath (see packaging/windows/signpath/
 # and docs/code-signing-policy.md). Signing needs the SIGNPATH_API_TOKEN
@@ -53,11 +53,18 @@ jobs:
       - name: Install Inno Setup 6
         run: choco install innosetup --no-progress -y
 
-      - name: Build installer
+      - name: Build installer and portable ZIP
         working-directory: packaging/windows
         env:
           QT_QPA_PLATFORM: offscreen     # headless runner: no display for the selftest
-        run: powershell -ExecutionPolicy Bypass -File build-installer.ps1 -Python python
+        run: powershell -ExecutionPolicy Bypass -File build-installer.ps1 -Python python -Package Both
+
+      - name: Upload portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Serpentine3D-Portable-x86_64
+          path: packaging/windows/Output/Serpentine3D-Portable-x86_64.zip
+          if-no-files-found: error
 
       - name: Read the version from pyproject.toml
         id: version
@@ -169,4 +176,8 @@ jobs:
           } else {
             gh release upload $tag "packaging/windows/Output/Serpentine3D-Setup-x86_64.exe"
             if ($LASTEXITCODE -ne 0) { throw "Could not upload installer" }
+          }
+          if ($assets -notcontains 'Serpentine3D-Portable-x86_64.zip') {
+            gh release upload $tag "packaging/windows/Output/Serpentine3D-Portable-x86_64.zip"
+            if ($LASTEXITCODE -ne 0) { throw "Could not upload portable ZIP" }
           }
