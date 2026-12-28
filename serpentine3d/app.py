@@ -8,7 +8,9 @@ import signal
 import sys
 
 import numpy as np
-from PySide6.QtCore import QEvent, QObject, QProcess, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent, QObject, QProcess, QProcessEnvironment, Qt, QTimer, Signal,
+)
 from PySide6.QtGui import QAction, QCursor, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QDialog, QDockWidget, QFileDialog, QInputDialog, QMainWindow,
@@ -3823,7 +3825,16 @@ def _relaunch(window, handoff: str | None, origin: str | None):
         cmd += [handoff]
     elif origin:
         cmd += [origin]
-    if not QProcess.startDetached(cmd[0], cmd[1:]):
+    process = QProcess()
+    process.setProgram(cmd[0])
+    process.setArguments(cmd[1:])
+    if getattr(sys, "frozen", False) and "SERP3D_EMBEDDED_RENDERER" in os.environ:
+        # A detached restart must extract its own copy of the one-file
+        # bundle. The old bootloader removes its copy when this app exits.
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert("PYINSTALLER_RESET_ENVIRONMENT", "1")
+        process.setProcessEnvironment(environment)
+    if not process.startDetached():
         if handoff:
             window.autosave.discard_handoff()   # this session keeps it
         window.command_line.echo(

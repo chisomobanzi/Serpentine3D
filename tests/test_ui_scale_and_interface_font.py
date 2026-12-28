@@ -12,6 +12,7 @@ dialog, and read from the saved settings at startup.
 import json
 import os
 import sys
+import time
 
 import pytest
 from PySide6.QtGui import QColor, QFontDatabase
@@ -402,10 +403,15 @@ class _Proc:
     started = []
     works = True
 
-    @staticmethod
-    def startDetached(program, arguments):
-        _Proc.started.append((program, arguments))
-        return _Proc.works
+    def setProgram(self, program):
+        self.program = program
+
+    def setArguments(self, arguments):
+        self.arguments = arguments
+
+    def startDetached(self):
+        self.started.append((self.program, self.arguments))
+        return self.works
 
 
 class _NoQuestions:
@@ -478,6 +484,46 @@ def test_a_restart_that_cannot_start_keeps_this_session(restart):
     assert not os.path.exists(win.autosave.handoff_path)
     assert win.echoes == ["Could not start Serpentine3D again, "
                           "so it was not restarted."]
+
+
+def test_onefile_restart_starts_an_independent_process(tmp_path, monkeypatch):
+    # Use the actual Qt binding. The instance and static overloads of
+    # startDetached have different return types in PySide6.
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setenv("SERP3D_EMBEDDED_RENDERER", "direct3d12")
+    monkeypatch.delenv("PYINSTALLER_RESET_ENVIRONMENT", raising=False)
+    received = tmp_path / "child.txt"
+    probe = ("import os, pathlib, sys; "
+             "pathlib.Path(sys.argv[1]).write_text("
+             "os.environ['PYINSTALLER_RESET_ENVIRONMENT'] + ' ' + sys.argv[2])")
+    monkeypatch.setattr(app_mod, "_restart_command",
+                        lambda: [sys.executable, "-c", probe, str(received)])
+    win = _FakeWindow(Scene(), False, "my model.serp", str(tmp_path))
+    app_mod.restart_app(win)
+    assert win.closed and win._restarting
+    assert "PYINSTALLER_RESET_ENVIRONMENT" not in os.environ
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if received.exists() and received.read_text():
+            break
+        time.sleep(0.02)
+    assert received.read_text() == "1 my model.serp"
+
+
+@pytest.mark.parametrize("embedded", [False, True])
+def test_real_failed_restart_keeps_the_window_and_unsaved_work(
+        tmp_path, monkeypatch, embedded):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delenv("SERP3D_EMBEDDED_RENDERER", raising=False)
+    if embedded:
+        monkeypatch.setenv("SERP3D_EMBEDDED_RENDERER", "vulkan")
+    monkeypatch.setattr(app_mod, "_restart_command",
+                        lambda: [str(tmp_path / "missing.exe")])
+    win = _FakeWindow(Scene(), True, None, str(tmp_path))
+    app_mod.restart_app(win)
+    assert not win.closed and not win._restarting
+    assert not os.path.exists(win.autosave.handoff_path)
+    assert "Could not start" in win.echoes[-1]
 
 
 def test_restart_command_knows_where_it_runs_from(monkeypatch):

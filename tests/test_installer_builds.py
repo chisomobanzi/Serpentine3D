@@ -39,15 +39,19 @@ def test_macos_clears_setuptools_staging_before_installing():
     assert purge < install, "clearing staging after the install is useless"
 
 
-def test_windows_clears_setuptools_staging_before_installing():
-    text = WINDOWS.read_text()
+@pytest.mark.parametrize("script", [
+    WINDOWS, WINDOWS.with_name("build-arm64-portable.ps1")
+], ids=["x86_64", "arm64"])
+def test_windows_clears_setuptools_staging_before_installing(script):
+    text = script.read_text()
     purge = text.find(r"..\..\build")
     install = text.find(r"--no-deps ..\..")
     assert purge != -1, (
-        "build-installer.ps1 must clear the repo's build/ staging directory, "
+        f"{script.name} must clear the repo's build/ staging directory, "
         "or a renamed package keeps being installed into the build venv")
     assert install != -1, "the non-editable install line has changed shape"
-    assert purge < install, "clearing staging after the install is useless"
+    assert purge < install < text.index("-m PyInstaller")
+    assert "--force-reinstall" in text[purge:install]
 
 
 @pytest.mark.parametrize("spec", [
