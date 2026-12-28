@@ -87,10 +87,15 @@ function tar.exe {
 
 
 @pytest.mark.parametrize("direct3d", [False, True])
+@pytest.mark.parametrize("embedded", [False, True], ids=["zip", "onefile"])
 def test_portable_selftest_loads_the_selected_wgl_driver(
-        tmp_path, monkeypatch, direct3d):
+        tmp_path, monkeypatch, direct3d, embedded):
     monkeypatch.syspath_prepend(str(WINDOWS))
-    main = runpy.run_path(str(WINDOWS / "serp3d_entry.py"))["main"]
+    entry = "serp3d_arm64_exe_entry.py" if embedded else "serp3d_entry.py"
+    root = tmp_path / "_MEItest" if embedded else tmp_path
+    if embedded:
+        monkeypatch.setattr(sys, "_MEIPASS", str(root), raising=False)
+        monkeypatch.setenv("SERP3D_EMBEDDED_RENDERER", "external")
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     report = tmp_path / "serp3d-selftest.txt"
 
@@ -106,12 +111,12 @@ def test_portable_selftest_loads_the_selected_wgl_driver(
     monkeypatch.setenv("QT_OPENGL_DLL", "inherited.dll")
     folder = "graphics-direct3d" if direct3d else "graphics"
     for name in ("graphics", "graphics-direct3d"):
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "opengl32.dll").touch()
+        (root / name).mkdir(parents=True)
+        (root / name / "opengl32.dll").touch()
 
     def run(library):
         def load(path):
-            assert Path(path) == tmp_path / folder / "opengl32.dll"
+            assert Path(path) == root / folder / "opengl32.dll"
             return library
 
         monkeypatch.setattr(ctypes, "WinDLL", load, raising=False)
@@ -119,7 +124,9 @@ def test_portable_selftest_loads_the_selected_wgl_driver(
         if direct3d:
             args.append("--direct3d12")
         monkeypatch.setattr(sys, "argv", args)
-        return main()
+        with pytest.raises(SystemExit) as exit_info:
+            runpy.run_path(str(WINDOWS / entry), run_name="__main__")
+        return exit_info.value.code
 
     assert run(SimpleNamespace()) == 1  # loads, but has no WGL exports
     assert "SELFTEST FAILED" in report.read_text()

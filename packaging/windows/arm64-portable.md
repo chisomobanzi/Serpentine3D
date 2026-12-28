@@ -1,10 +1,11 @@
 # Portable Windows ARM64 builds
 
-Use native Windows ARM64 Python 3.12 with the project installed, alongside
-native OCP, pye57, and Shapely wheels and PyInstaller. The OCP wheel needs
-the upstream Open CASCADE 7.9.3 [TKBool build](occt-arm64.md).
-The script uses the same pinned Mesa archives and portable ZIP packaging
-as the x86-64 build.
+Use a dedicated Windows ARM64 Python 3.12 environment with pip, PyInstaller,
+and the project dependencies, including native OCP, pye57, and Shapely wheels.
+The OCP wheel needs the upstream Open CASCADE 7.9.3 [TKBool build](occt-arm64.md).
+The script reinstalls Serpentine3D from this checkout, leaving dependencies
+in place. It uses the same pinned Mesa archives as the x86-64 build and
+checks that both renderers load in each package.
 
 ```powershell
 cd packaging/windows

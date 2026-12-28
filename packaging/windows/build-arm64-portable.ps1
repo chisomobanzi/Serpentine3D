@@ -19,6 +19,13 @@ $work = New-Item -ItemType Directory (Join-Path $env:TEMP ([IO.Path]::GetRandomF
 
 Push-Location $PSScriptRoot
 try {
+    # Freeze this checkout without replacing the native ARM64 dependencies.
+    if (Test-Path -LiteralPath ..\..\build) {
+        Remove-Item -LiteralPath ..\..\build -Recurse -Force
+    }
+    & $Python -m pip install --quiet --force-reinstall --no-deps ..\..
+    if ($LASTEXITCODE -ne 0) { throw "Could not install Serpentine3D from this checkout" }
+
     if ($Package -in @("Zip", "Both")) {
         & $Python -m PyInstaller -y --workpath "$work\zip-build" --distpath "$work\zip-dist" serp3d.spec
         if ($LASTEXITCODE -ne 0) { throw "Could not freeze the ARM64 bundle" }
@@ -31,8 +38,8 @@ try {
             serp3d.spec -- --embedded-renderers $vulkan $direct3d
         if ($LASTEXITCODE -ne 0) { throw "Could not freeze the standalone ARM64 EXE" }
         $exe = Join-Path $work.FullName "exe-dist\Serpentine3D-Portable-arm64.exe"
-        & .\selftest.ps1 -Exe $exe
-        & .\selftest.ps1 -Exe $exe -Direct3D
+        & .\selftest.ps1 -Exe $exe -CheckRenderer
+        & .\selftest.ps1 -Exe $exe -CheckRenderer -Direct3D
         $out = New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot "Output")
         Move-Item -LiteralPath $exe -Destination $out.FullName -Force
     }
