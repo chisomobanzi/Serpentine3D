@@ -42,6 +42,11 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - name: Install
         run: uv sync --extra dev --locked --python 3.12
+      - name: Replay the three public issue 277 scenes
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:/Windows/Fonts
+        run: uv run python check277.py
       - name: Cycles renderer from a serpcycles run
         if: inputs.serpcycles_run != ''
         uses: actions/download-artifact@v4
