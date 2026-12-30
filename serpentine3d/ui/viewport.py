@@ -152,6 +152,17 @@ def cv_marker_size(points, eye, width, height, half_px):
     return half_px / np.maximum(px, 1e-9)
 
 
+def _marker_depths(mvp, points, distance):
+    """Clip w gives each point's forward depth in the anchored draw matrix.
+
+    Parallel views and previews without a projection use the same scale
+    everywhere.
+    """
+    if mvp is not None and mvp[3, :3].any():
+        return points @ mvp[3, :3] + mvp[3, 3]
+    return np.full(len(points), distance, np.float32)
+
+
 def _cv_corners(points, right, up, half):
     """The four corners of a screen-facing square round each point."""
     pts = np.asarray(points, float).reshape(-1, 3)
@@ -3170,12 +3181,13 @@ class Viewport(QOpenGLWidget):
         georeferenced model away as soon as it was zoomed in on.
         """
         key = (self.scene.revision, self.scene.showing_only,
-               self._grid_params, self.grid_visible)
+               self._visible_layers(), self._grid_params, self.grid_visible)
         if self._cam_bounds_key == key:
             return
         self._cam_bounds_key = key
-        box = self.scene.bbox()
-        self.camera.drawing_bounds = box
+        self._camera_objects = self.scene.visible_objects()
+        self.camera.set_drawing_boxes([o.bbox() for o in self._camera_objects])
+        box = self.camera.drawing_bounds
         if self.grid_visible:
             extent = float(self._grid_params[0])
             grid = ((-extent, -extent, 0.0), (extent, extent, 0.0))
@@ -3385,6 +3397,7 @@ class Viewport(QOpenGLWidget):
         GL.glUniform1i(self._uloc(self._mesh_prog, "uRendered"),
                        1 if mode == "rendered" else 0)
         from ..core.text_object import TextShape
+        point_marks = []
         for obj in objects:
             if isinstance(obj, _Batch):
                 self._draw_batch(obj, flat, flat_view, fill_alpha,
@@ -3605,13 +3618,22 @@ class Viewport(QOpenGLWidget):
                                  color[2] * 0.30, 0.8)
                 self._draw_isos(gpu, omvp, iso_color)
             if len(obj.mesh.points) and not obj.annotation:
-                self._draw_point_markers(omvp, obj.mesh.points,
-                                         (*line_color, 1.0), selected,
-                                         anchor=gpu.anchor)
+                point_marks.append((omvp, obj.mesh.points, (*line_color, 1.0),
+                                    selected, gpu.anchor))
         self._line_width(1.0)
         if clips and mode in CAP_MODES:
             self._draw_section_caps(mvp, view, clips, objects, locked_layers,
                                     mode)
+        # Points sit on top. Disabling the depth test alone still let a
+        # face drawn later paint over a point on it (#277).
+        for matrix, points, color, selected, anchor in point_marks:
+            if clips:
+                self._set_clip_uniforms(self._line_prog,
+                                        anchored_clips(clips, anchor))
+            self._draw_point_markers(matrix, points, color, selected,
+                                     anchor=anchor)
+        if point_marks:
+            self._line_width(1.0)
 
     def _ambient_occlusion(self, objects, visible, mvp, view, clips):
         """Build visibility for just the faces that can hide ambient light."""
@@ -4016,19 +4038,18 @@ class Viewport(QOpenGLWidget):
 
     def _draw_point_markers(self, mvp, points, color, selected: bool,
                             anchor=None):
-        """Point objects as fixed-ish size crosses (always visible)."""
-        size = self.camera.distance * (0.009 if selected else 0.007)
-        segs = []
-        axes = np.eye(3, dtype=np.float32) * size
-        for p in rebased(points, anchor):
-            for axis in axes:
-                segs.append(np.stack([p - axis, p + axis]))
-        self._preview.update(np.concatenate(segs).astype(np.float32))
+        """Point crosses sized at each point's depth, not the orbit plane."""
+        pts = rebased(points, anchor)
+        depth = _marker_depths(mvp, pts, self.camera.distance)
+        sizes = depth * (0.009 if selected else 0.007)
+        axes = np.eye(3, dtype=np.float32) * sizes[:, None, None]
+        segs = np.stack([pts[:, None] - axes, pts[:, None] + axes], axis=2)
+        self._preview.update(segs.reshape(-1, 3).astype(np.float32))
         self._set_line_uniforms(mvp, color)
         self._line_width(2.6 if selected else 1.8)
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glBindVertexArray(self._preview.vao)
-        GL.glDrawArrays(GL.GL_LINES, 0, len(segs) * 2)
+        GL.glDrawArrays(GL.GL_LINES, 0, len(pts) * 6)
         GL.glEnable(GL.GL_DEPTH_TEST)
 
     def _end_clips(self, clips):
@@ -4327,14 +4348,16 @@ class Viewport(QOpenGLWidget):
                 and not guides and not tracked and live is None):
             return
         segs = [pts] if len(pts) else []
-        # screen-scaled cross markers at picked points
-        if self.space != "model":
-            size = 5.0 / max(self.layout_view.px_per_mm, 1e-6)
-        else:
-            size = self.camera.distance * 0.008
+
+        def marker_size(point):
+            if self.space != "model":
+                return 5.0 / max(self.layout_view.px_per_mm, 1e-6)
+            local = rebased([point], self._frame_anchor)
+            return _marker_depths(mvp, local, self.camera.distance)[0] * 0.008
+
         for m in markers:
             m = np.asarray(m, float)
-            for axis in np.eye(3) * size:
+            for axis in np.eye(3) * marker_size(m):
                 segs.append(np.stack([m - axis, m + axis]))
         GL.glDisable(GL.GL_DEPTH_TEST)
         if held is not None:
@@ -4377,11 +4400,11 @@ class Viewport(QOpenGLWidget):
                 # Wider than a detail's corner grip, which is painted over
                 # the top of it: a marker the grip's size was hidden by the
                 # grip it landed on, so a snapped corner looked unsnapped.
-                reach = size * 1.8
+                reach = marker_size(at) * 1.8
             else:
                 at = np.asarray(snap[0], float)
                 axes = self.camera.right_up()
-                reach = size * 0.95
+                reach = marker_size(at) * 0.95
             segs = _snap_marker(snap[1], at, *axes, reach)
             self._preview.update(rebased(segs, self._frame_anchor))
             self._draw_lines(self._preview, mvp,
@@ -7752,6 +7775,66 @@ class Viewport(QOpenGLWidget):
         return (Qt.MouseButton.RightButton if name == "right"
                 else Qt.MouseButton.MiddleButton)
 
+    def _wheel_depth(self, px, py, origin, direction):
+        """Forward depth at a perspective pixel, or None in open space.
+
+        Use the visible meshes, including locked layers. Clicks apply
+        selection filters and bias points and curves ahead of faces, and
+        mix ray distance with forward depth, none of which suits a dolly.
+        """
+        from ..core.snaps import in_sight
+
+        cam = self.camera
+        w, h = self.width(), self.height()
+        r = PICK_RADIUS_PX
+        rect = px - r, py - r, px + r, py + r, w, h
+        clips = self._clip_vectors()
+        cosine = float(direction @ normalize(cam.target - origin))
+        best = np.inf
+        for i in cam.boxes_at(px, py, w, h, r):
+            obj = self._camera_objects[i]
+            if obj.clip_plane is not None or obj.id in self._tess_pending:
+                continue
+            mesh = self._refine.shown(obj)
+            if mesh.is_cloud:
+                depth = self._nearest_cloud_point(mesh, cam, px, py, w, h)
+                if depth is not None:
+                    best = min(best, depth)
+                continue
+            if mesh.has_faces:
+                tris, _ = self._near_triangles(mesh, *rect)
+                t = ray_triangle_hits(origin - mesh.origin, direction,
+                                      mesh.local[tris[:, 0]].astype(float),
+                                      mesh.local[tris[:, 1]].astype(float),
+                                      mesh.local[tris[:, 2]].astype(float))
+                if clips:
+                    t = t[np.isfinite(t)]
+                    t = t[in_sight(origin + t[:, None] * direction, clips)]
+                best = min(best, t.min(initial=np.inf) * cosine)
+            elif len(mesh.local_edges):
+                segs, _ = self._near_segments(mesh, *rect)
+                scr = cam.project(segs.reshape(-1, 3), w, h)
+                # Undo the perspective divide before interpolating along
+                # a sloping segment (one end can even be behind the eye).
+                offset = (scr[:, :2] - (px, py)) * scr[:, 2:]
+                d2, u = _segment_distance(np.zeros(2), offset[::2],
+                                          offset[1::2])
+                z = scr[::2, 2] * (1 - u) + scr[1::2, 2] * u
+                near = (z > 0) & (d2 < (r * z) ** 2)
+                if clips:
+                    near &= in_sight(segs[:, 0] * (1 - u[:, None])
+                                     + segs[:, 1] * u[:, None], clips)
+                best = min(best, z[near].min(initial=np.inf))
+            if len(mesh.local_points):
+                pts = mesh.points
+                scr = cam.project(pts, w, h)
+                near = ((scr[:, 0] - px) ** 2 + (scr[:, 1] - py) ** 2 < r * r)
+                near &= scr[:, 2] > 0
+                if clips:
+                    near &= in_sight(pts, clips)
+                best = min(best, scr[near, 2].min(initial=np.inf))
+        return float(best) if np.isfinite(best) else None
+
     def wheelEvent(self, ev):
         self.land_flight()          # zoom from where you were going, not from midway
         steps = ev.angleDelta().y() / 120.0
@@ -7765,15 +7848,28 @@ class Viewport(QOpenGLWidget):
             self.update()
             return
         pos = ev.position()
+        to_cursor = self.config is None or self.config.get(
+            "mouse", "zoom_to_cursor", default=True)
+        px, py = ((pos.x(), pos.y()) if to_cursor
+                  else (self.width() / 2, self.height() / 2))
         origin, direction = self.camera.ray_through(
-            pos.x(), pos.y(), self.width(), self.height())
+            px, py, self.width(), self.height())
+        if self.camera.projection == "perspective":
+            if not steps:
+                return
+            depth = None
+            if steps > 0:
+                self._refresh_camera_bounds()
+                depth = self._wheel_depth(px, py, origin, direction)
+            self.camera.dolly(steps, direction, depth)
+            self.update()
+            return
         anchor = ray_plane_any(
             origin, direction, self.camera.target,
             normalize(self.camera.target - self.camera.position))
         before = self.camera.distance
         self.camera.zoom(steps)
-        if anchor is not None and (self.config is None or self.config.get(
-                "mouse", "zoom_to_cursor", default=True)):
+        if anchor is not None and to_cursor:
             f = self.camera.distance / before
             self.camera.target = anchor + (self.camera.target - anchor) * f
         self.update()
@@ -8152,6 +8248,11 @@ def seen_edge_on(vertices, triangles, direction, slant=EDGE_ON_SLANT):
 def _point_segment_dist2(p: np.ndarray, a: np.ndarray,
                          b: np.ndarray) -> np.ndarray:
     """Squared distance from point p to 2D segments a->b (vectorized)."""
+    return _segment_distance(p, a, b)[0]
+
+
+def _segment_distance(p, a, b):
+    """Squared distance and the fraction along each closest segment."""
     ab = b - a
     ap = p[None, :] - a
     denom = np.einsum("ij,ij->i", ab, ab)
@@ -8159,4 +8260,4 @@ def _point_segment_dist2(p: np.ndarray, a: np.ndarray,
     t = np.clip(np.einsum("ij,ij->i", ap, ab) / denom, 0.0, 1.0)
     closest = a + ab * t[:, None]
     d = p[None, :] - closest
-    return np.einsum("ij,ij->i", d, d)
+    return np.einsum("ij,ij->i", d, d), t
