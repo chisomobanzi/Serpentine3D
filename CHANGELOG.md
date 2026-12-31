@@ -2,12 +2,28 @@
 
 ## Unreleased
 
+### Changed
+
+- **The Windows installer is signed**, with a certificate from SignPath
+  Foundation, so Windows shows a verified publisher instead of an unknown one.
+  Every signature is approved by hand; the
+  [code signing policy](docs/code-signing-policy.md) says what is signed and
+  by whom.
+
+## 0.18.0 (2026-12-31)
+
 ### Added
 
 - **Split a mesh into parts** with `meshparts` (#270). Each closed part keeps
   its cavities and nearby fragments. Set a minimum size to group smaller
   pieces with the part around them, or use `splitdisjointmesh` to get every
   disconnected piece separately.
+- **Run Serpentine3D on Windows x86-64 without installing it** (#275).
+  Extract the portable ZIP and run `serp3d.exe` to use Vulkan, or launch
+  `launch-with-direct3d.cmd` for Direct3D 12.
+- **Build native Windows ARM64 packages** as a portable ZIP or a standalone
+  executable with the [ARM64 build instructions](packaging/windows/arm64-portable.md)
+  (#276).
 
 ### Changed
 
@@ -15,12 +31,24 @@
   It recognises straight extrusions with round holes and slots, merges flat
   faces, and keeps parts it cannot rebuild as meshes. Choose `Method=Faceted`
   for the previous conversion with one face per triangle.
+- **Rendered mode** adds ambient occlusion and soft contact shadows to the
+  viewport and exported images. Broader reflections and softer outlines help
+  show where surfaces curve and meet (#268).
+- The website and documentation now live at [serpentine3d.com](https://serpentine3d.com/).
+  Old GitHub Pages bookmarks redirect there (#269).
+- Support the OCP 8 bindings while keeping the packaged kernel on Open CASCADE
+  7.9 (#271).
 
-- **The Windows installer is signed**, with a certificate from SignPath
-  Foundation, so Windows shows a verified publisher instead of an unknown one.
-  Every signature is approved by hand; the
-  [code signing policy](docs/code-signing-policy.md) says what is signed and
-  by whom.
+### Fixed
+
+- **Perspective wheel navigation** keeps moving through open space. Reversing
+  the wheel takes you back along the same path. Zooming near geometry is
+  smoother, and markers stay visible over filled floors (#277, #278).
+- Fixed a crash in `Patch` on Windows ARM64 with a rebuilt Open CASCADE
+  library (#274).
+- Fixed translucent triangles with the Zink renderer. Portable Windows builds
+  keep the selected renderer across restarts, and the current session stays
+  open if a restart fails (#275, #276).
 
 ## 0.17.1 (2026-12-17)
 
