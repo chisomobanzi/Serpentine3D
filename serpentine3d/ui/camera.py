@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections import deque
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -185,6 +187,65 @@ def _corners(bounds) -> np.ndarray:
                      for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
 
 
+_ZOOM_FACTOR = 0.88
+_MIN_DISTANCE = 1e-6
+
+
+def _zoom_distance(distance, steps):
+    # The floor is numerical, not ergonomic: 0.01 stopped a
+    # millimetre-scale detail from ever filling the frame (GitHub #5).
+    return max(_MIN_DISTANCE, min(distance * math.pow(_ZOOM_FACTOR, steps), 1e9))
+
+
+@dataclass
+class _Dolly:
+    """One continuous zoom at a subject or through open space.
+
+    Measure travel from the start, so reversing a run or splitting it into
+    smaller wheel events follows the same curve. No world positions are
+    replayed: the cursor still steers when backing out.
+    """
+    start: float             # orbit radius before acquiring the subject
+    depth: float | None      # subject's forward depth, None in open space
+    floor: float             # orbit radius where walking begins
+    steps: float = 0.0
+
+    def continues(self, depth, radius):
+        """A subject we are already approaching stays on the orbit plane."""
+        if depth is None or self.depth is None:
+            return depth is self.depth
+        return math.isclose(depth, radius, rel_tol=1e-6)
+
+    def at(self, steps):
+        """Orbit radius and forward travel after this many notches."""
+        if steps <= 0:
+            return self.start, 0.0
+        scale = self.depth if self.depth is not None else max(self.start, self.floor)
+        if self.floor > 0:
+            transition = math.log(self.floor / scale, _ZOOM_FACTOR)
+            if steps > transition:
+                stride = self.floor * (1 - _ZOOM_FACTOR)
+                travel = scale - self.floor + stride * (steps - transition)
+                return self.floor, travel
+        radius = _zoom_distance(scale, steps)
+        return radius, scale - radius
+
+    def advance(self, steps):
+        """Return the new radius and signed travel over this part of the run."""
+        _, before = self.at(self.steps)
+        self.steps += steps
+        if self.steps < 1e-10:
+            self.steps = 0.0  # accumulated fractional notches
+        elif not self.floor and steps > 0:
+            # Discard forward input beyond the numerical zoom limit so
+            # the first backward notch moves away immediately.
+            scale = self.start if self.depth is None else self.depth
+            limit = math.log(_MIN_DISTANCE / scale, _ZOOM_FACTOR)
+            self.steps = min(self.steps, max(0.0, limit))
+        radius, after = self.at(self.steps)
+        return radius, after - before
+
+
 class Camera:
     def __init__(self):
         self.target = np.zeros(3)
@@ -196,6 +257,9 @@ class Camera:
         self.projection = "perspective"        # or "parallel" (orthographic)
         self.scene_bounds = None               # ((x,y,z),(x,y,z)); clip_planes
         self.drawing_bounds = None             # the same, without the grid
+        self._boxes = None                     # centres and half sizes
+        self._dollies = deque(maxlen=64)       # one entry per change of subject
+        self._dolly_pose = None
         self._vp_cache = None                  # see _view_proj
         self._eye = None                       # (side, ratio); see as_eye
 
@@ -252,6 +316,48 @@ class Camera:
         step[0, 3] = -side * half
         return step @ view
 
+    def set_drawing_boxes(self, boxes):
+        """Keep the gaps between objects as well as the drawing's extent."""
+        self._vp_cache = None  # a gap can change without moving the outer box
+        if not len(boxes):
+            self._boxes = self.drawing_bounds = None
+            return
+        lo, hi = np.asarray(boxes, float).transpose(1, 0, 2)
+        self._boxes = (np.asfortranarray((lo + hi) / 2),
+                       np.asfortranarray((hi - lo) / 2))
+        self.drawing_bounds = tuple(lo.min(axis=0)), tuple(hi.max(axis=0))
+
+    def clearance(self, eye) -> float:
+        """Conservative distance to geometry. Inside any box we know nothing."""
+        if self._boxes is None:
+            return 0.0
+        centres, half = self._boxes
+        gaps = np.maximum(np.abs(centres - eye) - half, 0)
+        return math.sqrt(float(np.einsum("ij,ij->i", gaps, gaps).min()))
+
+    def boxes_at(self, px, py, width, height, radius):
+        """Indices of drawing boxes that can touch a square about a pixel.
+
+        Test the four sides of the narrow frustum directly. Projecting all
+        eight corners of every box on every notch stalls large drawings.
+        """
+        if self._boxes is None:
+            return ()
+        centres, half = self._boxes
+        mvp, _, _ = self._view_proj(width, height)
+        keep = np.ones(len(centres), bool)
+        for row, pixel, span in ((0, px, max(width, 1)),
+                                 (1, height - py, max(height, 1))):
+            offset = mvp[row] - (2 * pixel / span - 1) * mvp[3]
+            pad = 2 * radius / span * mvp[3]
+            for plane in (pad + offset, pad - offset):
+                # The furthest corner along this plane's inward normal.
+                n = plane[:3]
+                reach = (np.einsum("ij,j->i", centres, n)
+                         + np.einsum("ij,j->i", half, np.abs(n)))
+                keep &= reach + plane[3] >= 0
+        return np.flatnonzero(keep)
+
     def clip_planes(self) -> tuple[float, float]:
         """Near and far planes wrapped around the scene, not the zoom.
 
@@ -307,7 +413,10 @@ class Camera:
             drawn = _corners(self.drawing_bounds)
             reach = max(float(np.linalg.norm(drawn - eye, axis=1).max())
                         * 1.05, d * 1.05, 1e-3)
-        near = max(d * 0.001, reach * 1e-6)
+        # Even a saved view can have its pivot almost at the eye in an
+        # empty street (#277). Use a small fraction of *known empty* space
+        # for depth precision, falling back to the old budget up close.
+        near = max(d * 0.001, reach * 1e-6, self.clearance(eye) * 0.05)
         return near, far
 
     def proj_matrix(self, width: int, height: int) -> np.ndarray:
@@ -381,10 +490,52 @@ class Camera:
         self.zoom(-dy_px / 40.0)
 
     def zoom(self, steps: float):
-        self.distance *= math.pow(0.88, steps)
-        # The floor is numerical, not ergonomic: 0.01 stopped a
-        # millimetre-scale detail from ever filling the frame (GitHub #5).
-        self.distance = max(1e-6, min(self.distance, 1e9))
+        self.distance = _zoom_distance(self.distance, steps)
+
+    def _walking_radius(self, eye):
+        """Limit the stride to the smaller of scene scale and local space."""
+        if self.drawing_bounds is None:
+            return 0.0
+        lo, hi = self.drawing_bounds
+        scale = 0.01 * float(np.linalg.norm(np.subtract(hi, lo)))
+        # Inside a box (e.g. a whole building stored as one mesh) a distant
+        # outlier mustn't launch us away from a tiny detail.
+        return max(_MIN_DISTANCE, min(scale, self.clearance(eye) or self.distance))
+
+    def dolly(self, steps, direction, depth):
+        """Move along a perspective ray, keeping its pixel fixed (#277).
+
+        A hit sets the orbit plane at the subject. In a gap the eye eases
+        in, then carries the pivot along at a steady pace. Back out over
+        those same scales before resuming ordinary exponential zoom.
+        """
+        eye = self.position
+        forward = normalize(self.target - eye)
+        runs = self._dollies
+        if self._dolly_pose != (tuple(self.target), self.distance):
+            runs.clear()  # a pan, fit or other move started a new view
+
+        if steps > 0 and (not runs or not runs[-1].continues(depth, self.distance)):
+            floor = self._walking_radius(eye) if depth is None else 0.0
+            runs.append(_Dolly(self.distance, depth, floor))
+
+        # One trackpad event can back out across several changes of subject.
+        travel = 0.0
+        while steps and runs:
+            run = runs[-1]
+            change = max(steps, -run.steps)
+            self.distance, moved = run.advance(change)
+            travel += moved
+            steps -= change
+            if not run.steps:
+                runs.pop()
+        if steps < 0:
+            before = self.distance
+            self.zoom(steps)
+            travel += before - self.distance
+        eye = eye + direction * (travel / np.dot(direction, forward))
+        self.target = eye + self.distance * forward
+        self._dolly_pose = tuple(self.target), self.distance
 
     def zoom_extents(self, bbox: tuple | None, aspect: float = 1.0):
         """Pull back until the box just fills the frame.
